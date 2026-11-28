@@ -47,5 +47,6 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 ## コミット
 
 - テストを実行して通ってからコミットし、変更内容を確認してから push する。
+- 作業ブランチを push したら、PR の作成と CI の結果の確認までは持ち主に聞かずに行ってよい（持ち主の指示、2026-11-28）。マージはしない。
 - コミットメッセージは Conventional Commits（`.githooks/commit-msg` が検査する。`setup-hooks.sh` / `setup-hooks.bat` で有効にする）。
 - `next-release.yml` は、最新の `app-v*` タグ以降の `next/` のコミットメッセージからバージョンを決める: `BREAKING CHANGE` / `!:` なら major、`feat:` なら minor、それ以外は patch。利用者に見える機能追加だけを `feat:` にする。
