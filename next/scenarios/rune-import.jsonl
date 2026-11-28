@@ -1,0 +1,11 @@
+// synthetic: Rune import (M-043). Lobby -> ChampSelect (Aatrox, Teleport + Flash) -> hover Darius -> InProgress.
+// Three rune pages (a preset, the user's Page A, the app's LoL Viewer page) and no free slot: the app page is reused.
+{"t":0,"uri":"/lol-gameflow/v1/gameflow-phase","eventType":"Update","data":"Lobby"}
+{"t":0,"uri":"/lol-perks/v1/inventory","eventType":"Update","data":{"ownedPageCount":2}}
+{"t":0,"uri":"/lol-perks/v1/pages","eventType":"Update","data":[{"id":1,"name":"Preset 1","isEditable":false,"isDeletable":false,"current":false,"primaryStyleId":8000,"subStyleId":8400,"selectedPerkIds":[8005,9111,9104,8299,8444,8451,5005,5008,5001]},{"id":50,"name":"Page A","isEditable":true,"isDeletable":true,"current":true,"primaryStyleId":8100,"subStyleId":8300,"selectedPerkIds":[8112,8126,8138,8135,8304,8347,5008,5008,5001]},{"id":51,"name":"LoL Viewer","isEditable":true,"isDeletable":true,"current":false,"primaryStyleId":8200,"subStyleId":8300,"selectedPerkIds":[8214,8226,8210,8237,8304,8347,5008,5008,5001]}]}
+{"t":1000,"uri":"/lol-gameflow/v1/gameflow-phase","eventType":"Update","data":"ChampSelect"}
+{"t":1000,"uri":"/lol-gameflow/v1/session","eventType":"Update","data":{"phase":"ChampSelect","gameData":{"gameId":1,"queue":{"id":420,"gameMode":"CLASSIC"}}}}
+{"t":1000,"uri":"/lol-champ-select/v1/session","eventType":"Update","data":{"gameId":1,"localPlayerCellId":0,"myTeam":[{"cellId":0,"championId":266,"championPickIntent":0,"assignedPosition":"top","spell1Id":12,"spell2Id":4,"summonerId":1000001,"puuid":"player-1"}],"theirTeam":[]}}
+{"t":5000,"uri":"/lol-champ-select/v1/session","eventType":"Update","data":{"gameId":1,"localPlayerCellId":0,"myTeam":[{"cellId":0,"championId":122,"championPickIntent":0,"assignedPosition":"top","spell1Id":12,"spell2Id":4,"summonerId":1000001,"puuid":"player-1"}],"theirTeam":[]}}
+{"t":9000,"uri":"/lol-gameflow/v1/gameflow-phase","eventType":"Update","data":"InProgress"}
+{"t":9000,"uri":"/lol-gameflow/v1/session","eventType":"Update","data":{"phase":"InProgress","gameData":{"gameId":1,"queue":{"id":420,"gameMode":"CLASSIC"},"teamOne":[{"championId":266,"summonerId":1000001,"puuid":"player-1"}],"teamTwo":[]}}}

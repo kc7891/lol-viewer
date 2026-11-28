@@ -32,3 +32,12 @@ describe("generated rune and spell data", () => {
     expect(styleSlotPerks(1, 0)).toEqual([]);
   });
 });
+
+describe("the generated files belong together", () => {
+  it("rune and spell data are from the champion data's patch", async () => {
+    const { CHAMPION_DATA } = await import("../champions.ts");
+    const { SPELL_DATA: spells } = await import("./data.ts");
+    expect(RUNE_DATA.patch).toBe(CHAMPION_DATA.patch);
+    expect(spells.patch).toBe(CHAMPION_DATA.patch);
+  });
+});

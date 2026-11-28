@@ -2,12 +2,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:net";
 import { startFakeLcu, type FakeLcu } from "@lol-viewer/fake-lcu";
+import type { LcuWrite } from "@lol-viewer/protocol";
+import * as lcuModule from "./index.ts";
 import {
   buildProbePath,
   findCredentials,
   isProbePath,
+  liveClientPortState,
   PROBE_ROUTES,
+  WRITE_ROUTES,
   parseClientCommandLine,
   READ_ONLY_PATHS,
   startLcuConnector,
@@ -242,7 +247,7 @@ describe("buildProbePath", () => {
       expect(isProbePath(p), p).toBe(false);
   });
   it("only has GET-shaped route templates", () => {
-    expect(Object.keys(PROBE_ROUTES)).toHaveLength(13);
+    expect(Object.keys(PROBE_ROUTES)).toHaveLength(15);
   });
 });
 
@@ -293,5 +298,263 @@ describe("LcuClient probe with fake LCU", () => {
     await expect(conn.probe("/lol-chat/v1/me")).rejects.toThrow();
     conn.stop();
     expect(await conn.probe("/lol-lobby/v2/lobby")).toEqual({ status: 0, ms: 0, body: null, error: "network" });
+  });
+});
+
+// ── Rune import writes (M-043) ──
+
+describe("the write surface", () => {
+  it("is exactly three routes", () => {
+    expect(WRITE_ROUTES).toEqual({
+      createPerkPage: { method: "POST", path: "/lol-perks/v1/pages" },
+      deletePerkPage: { method: "DELETE", path: "/lol-perks/v1/pages/{id}" },
+      setSummonerSpells: { method: "PATCH", path: "/lol-champ-select/v1/session/my-selection" },
+    });
+  });
+  it("has no generic request()", () => {
+    expect(Object.keys(lcuModule)).not.toContain("request");
+    expect(Object.keys(lcuModule).filter((k) => /request|send|fetch|post|put|patch|delete/i.test(k))).toEqual([]);
+  });
+});
+
+describe("liveClientPortState", () => {
+  it("open for a listening port, closed for a refused one, unknown for another host or a bad URL", async () => {
+    const srv = createServer().listen(0, "127.0.0.1");
+    await new Promise((r) => srv.once("listening", r));
+    const port = (srv.address() as { port: number }).port;
+    expect(await liveClientPortState(`https://127.0.0.1:${port}`)).toBe("open");
+    await new Promise((r) => srv.close(r));
+    expect(await liveClientPortState(`https://127.0.0.1:${port}`)).toBe("closed");
+    expect(await liveClientPortState(`https://localhost:${port}`)).toBe("unknown");
+    expect(await liveClientPortState(`https://192.168.0.1:${port}`)).toBe("unknown");
+    expect(await liveClientPortState("nope")).toBe("unknown");
+  });
+});
+
+describe("LcuConnector.write with fake LCU", () => {
+  let fake: FakeLcu | null = null;
+  let stop: (() => void) | null = null;
+  let blocker: ReturnType<typeof createServer> | null = null;
+  afterEach(async () => {
+    stop?.();
+    stop = null;
+    await fake?.close();
+    fake = null;
+    await new Promise((r) => (blocker ? blocker.close(r) : r(null)));
+    blocker = null;
+  });
+  const PAGES = [
+    { id: 1, name: "Preset", isEditable: false, isDeletable: false, current: false },
+    { id: 50, name: "Page A", isEditable: true, isDeletable: true, current: true },
+    { id: 51, name: "LoL Viewer", isEditable: true, isDeletable: true, current: false },
+    { id: 52, name: "LoL Viewer (old)", isEditable: true, isDeletable: false, current: false },
+  ];
+  const SESSION = { gameId: 1, localPlayerCellId: 0, myTeam: [{ cellId: 0, championId: 266, spell1Id: 12, spell2Id: 4 }], theirTeam: [] };
+  const BODY = { name: "LoL Viewer", primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: [8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013], current: true };
+  const WRITES: Record<string, LcuWrite> = {
+    createPerkPage: { route: "createPerkPage", body: BODY as never },
+    deletePerkPage: { route: "deletePerkPage", pageId: 51 },
+    setSummonerSpells: { route: "setSummonerSpells", body: { spell1Id: 14, spell2Id: 4 } },
+  };
+  const closedPort = async () => {
+    const s = createServer().listen(0, "127.0.0.1");
+    await new Promise((r) => s.once("listening", r));
+    const p = (s.address() as { port: number }).port;
+    await new Promise((r) => s.close(r));
+    return p;
+  };
+  const start = async (opts: { phase?: unknown; live?: string; acceptWrites?: boolean; writeStatus?: (w: { method: string }) => number | undefined } = {}) => {
+    const lines: { t: number; uri: string; eventType: "Update"; data: unknown }[] = [
+      { t: 0, uri: "/lol-perks/v1/pages", eventType: "Update", data: PAGES },
+      { t: 0, uri: "/lol-perks/v1/inventory", eventType: "Update", data: { ownedPageCount: 5 } },
+      { t: 0, uri: "/lol-champ-select/v1/session", eventType: "Update", data: SESSION },
+    ];
+    if (opts.phase !== undefined) lines.push({ t: 0, uri: "/lol-gameflow/v1/gameflow-phase", eventType: "Update", data: opts.phase });
+    fake = await startFakeLcu({
+      lines,
+      acceptWrites: opts.acceptWrites ?? true,
+      ...(opts.writeStatus ? { writeStatus: opts.writeStatus } : {}),
+    });
+    await fake.done;
+    const statuses: string[] = [];
+    const conn = startLcuConnector({
+      findCredentials: () => findCredentials([fake!.lockfilePath]),
+      onEvent: () => {},
+      onStatus: (s) => statuses.push(s),
+      retryMs: 20,
+      liveClientUrl: opts.live ?? `https://127.0.0.1:${await closedPort()}`,
+    });
+    stop = conn.stop;
+    return { conn, statuses, fake: fake! };
+  };
+  const nothingReached = (f: FakeLcu) => {
+    expect(f.acceptedWrites).toEqual([]);
+    expect(f.rejectedWrites).toEqual([]);
+  };
+
+  it("is not-connected before and after the connection", async () => {
+    const { conn, statuses, fake: f } = await start({ phase: "Lobby" });
+    expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "not-connected" });
+    await until(() => statuses.includes("connected"));
+    conn.stop();
+    expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "not-connected" });
+    nothingReached(f);
+  });
+
+  it("checks the input first; a bad write never reaches the client", async () => {
+    const { conn, statuses, fake: f } = await start({ phase: "Lobby" });
+    await until(() => statuses.includes("connected"));
+    await new Promise((r) => setTimeout(r, 150)); // the first resync is done
+    const requestsBefore = f.getRequests.length;
+    const bad: unknown[] = [
+      { route: "createPerkPage", body: { ...BODY, name: "Mine" } },
+      { route: "createPerkPage", body: { ...BODY, selectedPerkIds: [1] } },
+      { route: "deletePerkPage", pageId: -1 },
+      { route: "deletePerkPage", pageId: 51, extra: true },
+      { route: "setSummonerSpells", body: { spell1Id: 4, spell2Id: 4 } },
+      { route: "putCurrentPage", pageId: 51 },
+      null,
+    ];
+    for (const w of bad) expect(await conn.write(w as LcuWrite)).toEqual({ ok: false, reason: "invalid" });
+    nothingReached(f);
+    expect(f.getRequests.length).toBe(requestsBefore); // not even the phase is read for invalid input
+  });
+
+  describe("the phase gate", () => {
+    const PHASES: [unknown, boolean, boolean][] = [
+      // [phase, runes allowed, spells allowed]
+      ["None", true, false],
+      ["Lobby", true, false],
+      ["Matchmaking", true, false],
+      ["ReadyCheck", true, false],
+      ["ChampSelect", true, true],
+      ["GameStart", false, false],
+      ["InProgress", false, false],
+      ["Reconnect", false, false],
+      ["WaitingForStats", false, false],
+      ["PreEndOfGame", false, false],
+      ["EndOfGame", false, false],
+      ["CheckedIntoTournament", false, false],
+      ["TerminatedInError", false, false],
+      ["", false, false],
+      ["champselect", false, false],
+    ];
+    for (const [phase, runes, spells] of PHASES) {
+      for (const route of ["createPerkPage", "deletePerkPage", "setSummonerSpells"] as const) {
+        const allowed = route === "setSummonerSpells" ? spells : runes;
+        it(`${route} in ${JSON.stringify(phase)}: ${allowed ? "sent" : "not sent"}`, async () => {
+          const { conn, statuses, fake: f } = await start({ phase });
+          await until(() => statuses.includes("connected"));
+          const r = await conn.write(WRITES[route]!);
+          if (allowed) {
+            expect(r.ok).toBe(true);
+            expect(f.acceptedWrites).toHaveLength(1);
+          } else {
+            expect(r).toEqual({ ok: false, reason: "phase", phase });
+            nothingReached(f);
+          }
+        });
+      }
+    }
+    it("an unknown phase (not in the client's answers, or not a string) sends nothing", async () => {
+      for (const phase of [undefined, 1, null]) {
+        await fake?.close();
+        const { conn, statuses, fake: f } = await start(phase === undefined ? {} : { phase });
+        await until(() => statuses.includes("connected"));
+        for (const route of ["createPerkPage", "deletePerkPage", "setSummonerSpells"] as const) {
+          expect(await conn.write(WRITES[route]!)).toEqual({ ok: false, reason: "phase-unknown" });
+        }
+        nothingReached(f);
+        stop?.();
+      }
+    });
+    it("reads the phase again for every write (a change between two writes stops the second)", async () => {
+      const { conn, statuses, fake: f } = await start({ phase: "Lobby" });
+      await until(() => statuses.includes("connected"));
+      expect((await conn.write(WRITES.deletePerkPage!)).ok).toBe(true);
+      f.set("/lol-gameflow/v1/gameflow-phase", "GameStart");
+      expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "phase", phase: "GameStart" });
+      expect(f.acceptedWrites.map((w) => w.method)).toEqual(["DELETE"]);
+    });
+  });
+
+  describe("the Live Client port gate", () => {
+    it("an open port stops every write, even in a fine phase", async () => {
+      blocker = createServer().listen(0, "127.0.0.1");
+      await new Promise((r) => blocker!.once("listening", r));
+      const port = (blocker.address() as { port: number }).port;
+      const { conn, statuses, fake: f } = await start({ phase: "ChampSelect", live: `https://127.0.0.1:${port}` });
+      await until(() => statuses.includes("connected"));
+      for (const route of ["createPerkPage", "deletePerkPage", "setSummonerSpells"] as const) {
+        expect(await conn.write(WRITES[route]!)).toEqual({ ok: false, reason: "game-running" });
+      }
+      nothingReached(f);
+    });
+    it("a host other than 127.0.0.1 stops the write", async () => {
+      const { conn, statuses, fake: f } = await start({ phase: "ChampSelect", live: "https://localhost:2999" });
+      await until(() => statuses.includes("connected"));
+      expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "game-running" });
+      nothingReached(f);
+    });
+    it("a closed port lets it through", async () => {
+      const { conn, statuses } = await start({ phase: "ChampSelect" });
+      await until(() => statuses.includes("connected"));
+      expect(await conn.write(WRITES.setSummonerSpells!)).toEqual({ ok: true, status: 204 });
+    });
+  });
+
+  describe("deletePerkPage only deletes the app's deletable page", () => {
+    it("refuses a page of the user, a preset, a page that is not deletable and a missing id", async () => {
+      const { conn, statuses, fake: f } = await start({ phase: "Lobby" });
+      await until(() => statuses.includes("connected"));
+      for (const pageId of [50, 1, 52, 999]) {
+        expect(await conn.write({ route: "deletePerkPage", pageId })).toEqual({ ok: false, reason: "not-app-page" });
+      }
+      nothingReached(f);
+    });
+    it("reads the pages again at write time: a page renamed since is not deleted", async () => {
+      const { conn, statuses, fake: f } = await start({ phase: "Lobby" });
+      await until(() => statuses.includes("connected"));
+      f.set("/lol-perks/v1/pages", PAGES.map((p) => (p.id === 51 ? { ...p, name: "My best page" } : p)));
+      expect(await conn.write(WRITES.deletePerkPage!)).toEqual({ ok: false, reason: "not-app-page" });
+      nothingReached(f);
+    });
+    it("deletes the app's page", async () => {
+      const { conn, statuses, fake: f } = await start({ phase: "Lobby" });
+      await until(() => statuses.includes("connected"));
+      expect(await conn.write(WRITES.deletePerkPage!)).toEqual({ ok: true, status: 204 });
+      expect(f.acceptedWrites.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /lol-perks/v1/pages/51"]);
+    });
+  });
+
+  it("sends the three bodies as JSON", async () => {
+    const { conn, statuses, fake: f } = await start({ phase: "ChampSelect" });
+    await until(() => statuses.includes("connected"));
+    expect(await conn.write(WRITES.deletePerkPage!)).toEqual({ ok: true, status: 204 });
+    expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: true, status: 200 });
+    expect(await conn.write(WRITES.setSummonerSpells!)).toEqual({ ok: true, status: 204 });
+    expect(f.acceptedWrites.map((w) => [w.method, w.path, w.body])).toEqual([
+      ["DELETE", "/lol-perks/v1/pages/51", null],
+      ["POST", "/lol-perks/v1/pages", BODY],
+      ["PATCH", "/lol-champ-select/v1/session/my-selection", { spell1Id: 14, spell2Id: 4 }],
+    ]);
+    expect(f.rejectedWrites).toEqual([]);
+  });
+
+  it("maps the client's answers: 400 and 500 are http, a dead socket is network", async () => {
+    const { conn, statuses } = await start({ phase: "ChampSelect", writeStatus: (w) => (w.method === "POST" ? 400 : w.method === "PATCH" ? 500 : undefined) });
+    await until(() => statuses.includes("connected"));
+    expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "http", status: 400 });
+    expect(await conn.write(WRITES.setSummonerSpells!)).toEqual({ ok: false, reason: "http", status: 500 });
+    await fake!.close();
+    const r = await conn.write(WRITES.setSummonerSpells!);
+    expect(r.ok).toBe(false);
+  });
+
+  it("never puts the token in a result", async () => {
+    const { conn, statuses, fake: f } = await start({ phase: "ChampSelect", writeStatus: () => 400 });
+    await until(() => statuses.includes("connected"));
+    const r = await conn.write(WRITES.createPerkPage!);
+    expect(JSON.stringify(r)).not.toContain(f.password);
   });
 });
