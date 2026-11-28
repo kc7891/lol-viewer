@@ -152,6 +152,15 @@ export const FEATURE_FLAGS = {
       "On: reads ranks and match history from the League Client and caches them on this PC. Off: nothing is read or stored.",
     default: false,
   },
+  runeImport: {
+    label: "Rune import (LoLalytics)",
+    description:
+      "Adds a Runes row to viewers. On a LoLalytics build page it sets the runes and summoner spells shown in the open tab " +
+      "in the League Client, reusing one rune page named \"LoL Viewer\". Only when you press it, and never during a game. " +
+      "While on, LoL Viewer reads an open LoLalytics build page when it loads and after you click in it, to show whether this works. " +
+      "Off: nothing is read or written.",
+    default: false,
+  },
 } as const satisfies Record<string, FeatureFlagDef>;
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;
 export const FEATURE_FLAG_KEYS = Object.keys(FEATURE_FLAGS) as FeatureFlagKey[];

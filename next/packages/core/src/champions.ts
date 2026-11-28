@@ -31,3 +31,10 @@ export function getChampionByDdragonId(id: string): Champion | undefined {
 export function championIconUrl(c: Champion): string {
   return `https://ddragon.leagueoflegends.com/cdn/${CHAMPION_DATA.patch}/img/champion/${c.ddragonId}.png`;
 }
+
+const bySlug = new Map(CHAMPIONS.map((c) => [c.slug, c]));
+
+/** URL name used by lolalytics / u.gg ("wukong"); undefined for a slug that is not in the data. */
+export function getChampionBySlug(slug: string): Champion | undefined {
+  return bySlug.get(slug);
+}

@@ -118,9 +118,20 @@ describe("feature flags (M-025)", () => {
       liveClientData: false,
       inGameOverlay: false,
       teamBalancer: false,
+      runeImport: false,
       unknown: true,
     });
     expect(flagsAtDefaults({ ...DEFAULT_SETTINGS, featureFlags: { inGameOverlay: true } })).toBe(false);
+  });
+});
+
+describe("Rune import flag (M-043)", () => {
+  it("is off by default and says what it does", () => {
+    expect(FEATURE_FLAGS.runeImport.default).toBe(false);
+    expect(FEATURE_FLAGS.runeImport.label).toBe("Rune import (LoLalytics)");
+    expect(isFeatureOn(DEFAULT_SETTINGS, "runeImport")).toBe(false);
+    expect(isFeatureOn({ ...DEFAULT_SETTINGS, featureFlags: { runeImport: true } }, "runeImport")).toBe(true);
+    expect(FEATURE_FLAGS.runeImport.description).toContain("never during a game");
   });
 });
 

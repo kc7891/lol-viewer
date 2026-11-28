@@ -1,0 +1,197 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import type { LcuWrite, LcuWriteResult, ProbeResponse, RuneApplyResult } from "@lol-viewer/protocol";
+import { applyLolalyticsBuild, type RuneApplyDeps } from "./apply.ts";
+import type { LolalyticsScan, ScanResult } from "./scan.ts";
+import { scanHtml, withoutSummary } from "./test-helpers.ts";
+
+const html = readFileSync(new URL("./fixtures/lolalytics-aatrox-build-win.html", import.meta.url), "utf8");
+const URL_BUILD = "https://lolalytics.com/lol/aatrox/build/?lane=top";
+const okScan = { url: URL_BUILD, raw: scanHtml(html, URL_BUILD) };
+const PERKS = [8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013];
+
+const pageRow = (id: number, name: string, over: Record<string, unknown> = {}) => ({
+  id, name, isEditable: true, isDeletable: true, current: false, primaryStyleId: 8100, subStyleId: 8300, selectedPerkIds: [1, 2, 3, 4, 5, 6, 7, 8, 9], ...over,
+});
+const session = (championId: number, spells: [number, number] = [12, 4]) => ({
+  localPlayerCellId: 0,
+  myTeam: [{ cellId: 0, championId, spell1Id: spells[0], spell2Id: spells[1] }],
+  theirTeam: [],
+});
+
+type Setup = {
+  phase?: unknown;
+  phaseStatus?: number;
+  scan?: ScanResult;
+  session?: unknown;
+  pages?: unknown;
+  pagesStatus?: number;
+  inventory?: unknown;
+  write?: (w: LcuWrite, n: number) => LcuWriteResult;
+};
+function deps(s: Setup = {}) {
+  const calls: string[] = [];
+  const writes: LcuWrite[] = [];
+  const d: RuneApplyDeps = {
+    scan: async () => (calls.push("scan"), s.scan ?? okScan),
+    get: async (path): Promise<ProbeResponse> => {
+      calls.push(`GET ${path}`);
+      const r = (status: number, body: unknown): ProbeResponse => ({ status, ms: 1, body });
+      if (path === "/lol-gameflow/v1/gameflow-phase") return r(s.phaseStatus ?? 200, s.phase ?? "ChampSelect");
+      if (path === "/lol-champ-select/v1/session") return r(200, s.session ?? session(266));
+      if (path === "/lol-perks/v1/pages")
+        return r(s.pagesStatus ?? 200, s.pages ?? [pageRow(1, "Preset", { isEditable: false, isDeletable: false }), pageRow(50, "Page A", { current: true }), pageRow(51, "LoL Viewer")]);
+      if (path === "/lol-perks/v1/inventory") return r(200, s.inventory ?? { ownedPageCount: 2 });
+      throw new Error(`unexpected GET ${path}`);
+    },
+    write: async (w) => {
+      writes.push(w);
+      calls.push(`WRITE ${w.route}`);
+      return s.write ? s.write(w, writes.length) : { ok: true, status: 200 };
+    },
+    buildPath: (id) => (id === "perkPages" ? "/lol-perks/v1/pages" : id === "perkInventory" ? "/lol-perks/v1/inventory" : `/x/${id}`),
+  };
+  return { d, calls, writes };
+}
+const run = (s: Setup = {}) => {
+  const x = deps(s);
+  return applyLolalyticsBuild(x.d, { viewId: "viewer-1" }).then((r) => ({ r, ...x }));
+};
+const err = (r: RuneApplyResult) => (r.status === "error" ? r : (() => { throw new Error("expected an error"); })());
+
+describe("applyLolalyticsBuild", () => {
+  it("replaces the app's page and sets the spells, reading in the documented order", async () => {
+    const { r, calls, writes } = await run();
+    expect(r).toEqual({
+      status: "applied",
+      build: "win",
+      championId: 266,
+      runes: { status: "written", replaced: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400 },
+      spells: { status: "written", spellIds: [14, 4] },
+    });
+    expect(writes).toEqual([
+      { route: "deletePerkPage", pageId: 51 },
+      { route: "createPerkPage", body: { name: "LoL Viewer", primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: PERKS, current: true } },
+      { route: "setSummonerSpells", body: { spell1Id: 14, spell2Id: 4 } },
+    ]);
+    expect(calls).toEqual([
+      "GET /lol-gameflow/v1/gameflow-phase",
+      "scan",
+      "GET /lol-champ-select/v1/session",
+      "GET /lol-perks/v1/pages",
+      "GET /lol-perks/v1/inventory",
+      "WRITE deletePerkPage",
+      "WRITE createPerkPage",
+      "WRITE setSummonerSpells",
+    ]);
+  });
+  it("writes nothing when everything is already set", async () => {
+    const pages = [pageRow(51, "LoL Viewer", { current: true, primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: PERKS })];
+    const { r, writes } = await run({ pages, session: session(266, [14, 4]) });
+    expect(writes).toEqual([]);
+    expect(r).toMatchObject({ status: "applied", runes: { status: "unchanged", replaced: false }, spells: { status: "unchanged", spellIds: [14, 4] } });
+  });
+  it("creates the page when there is a free slot and no app page", async () => {
+    const { r, writes } = await run({ pages: [pageRow(50, "Page A")], inventory: { ownedPageCount: 3 } });
+    expect(writes.map((w) => w.route)).toEqual(["createPerkPage", "setSummonerSpells"]);
+    expect(r).toMatchObject({ status: "applied", runes: { status: "written", replaced: false } });
+  });
+  it("does nothing in a game: no scan, no write", async () => {
+    const { r, calls } = await run({ phase: "InProgress" });
+    expect(r).toEqual({ status: "error", error: "game-in-progress" });
+    expect(calls).toEqual(["GET /lol-gameflow/v1/gameflow-phase"]);
+  });
+  it("answers not-connected and lcu-unavailable for the phase", async () => {
+    expect(err((await run({ phaseStatus: 0 })).r).error).toBe("not-connected");
+    expect(err((await run({ phaseStatus: 404 })).r).error).toBe("lcu-unavailable");
+    expect(err((await run({ phase: 3 })).r).error).toBe("lcu-unavailable");
+  });
+  it("champion-mismatch: nothing is written and the pages are not even read", async () => {
+    const { r, calls, writes } = await run({ session: session(122) });
+    expect(r).toEqual({ status: "error", error: "champion-mismatch", pageChampionId: 266, myChampionId: 122 });
+    expect(writes).toEqual([]);
+    expect(calls).not.toContain("GET /lol-perks/v1/pages");
+  });
+  it("an unpicked champion (hover 0) does not stop it", async () => {
+    expect((await run({ session: session(0) })).r.status).toBe("applied");
+  });
+  it("outside champ select only the runes are set, and the session is not read", async () => {
+    const { r, calls, writes } = await run({ phase: "Lobby" });
+    expect(r).toMatchObject({ status: "applied", spells: { status: "skipped", reason: "not-in-champ-select" } });
+    expect(writes.map((w) => w.route)).toEqual(["deletePerkPage", "createPerkPage"]);
+    expect(calls).not.toContain("GET /lol-champ-select/v1/session");
+  });
+  it("an unreadable session skips the spells but still sets the runes", async () => {
+    const { r } = await run({ session: { nope: 1 } });
+    expect(r).toMatchObject({ status: "applied", spells: { status: "skipped" } });
+  });
+  it("a phase change after the delete: game-in-progress with afterDelete, no further write", async () => {
+    const { r, writes } = await run({ write: (w) => (w.route === "createPerkPage" ? { ok: false, reason: "phase", phase: "GameStart" } : { ok: true, status: 204 }) });
+    expect(r).toEqual({ status: "error", error: "game-in-progress", afterDelete: true });
+    expect(writes.map((w) => w.route)).toEqual(["deletePerkPage", "createPerkPage"]);
+  });
+  it("a phase change before the delete leaves everything as it was", async () => {
+    const { r, writes } = await run({ write: () => ({ ok: false, reason: "game-running" }) });
+    expect(r).toEqual({ status: "error", error: "game-in-progress" });
+    expect(writes).toHaveLength(1);
+  });
+  it("a phase change after the runes: applied, spells failed", async () => {
+    const { r } = await run({ write: (w) => (w.route === "setSummonerSpells" ? { ok: false, reason: "phase-unknown" } : { ok: true, status: 200 }) });
+    expect(r).toMatchObject({ status: "applied", spells: { status: "failed", error: "game-in-progress" } });
+  });
+  it("the spell PATCH answered 400: applied, spells failed with the status", async () => {
+    const { r } = await run({ write: (w) => (w.route === "setSummonerSpells" ? { ok: false, reason: "http", status: 400 } : { ok: true, status: 200 }) });
+    expect(r).toMatchObject({ status: "applied", spells: { status: "failed", error: "lcu-rejected", httpStatus: 400 } });
+  });
+  it("a refused POST after the delete: lcu-rejected with afterDelete", async () => {
+    const { r } = await run({ write: (w) => (w.route === "createPerkPage" ? { ok: false, reason: "http", status: 400 } : { ok: true, status: 204 }) });
+    expect(r).toEqual({ status: "error", error: "lcu-rejected", httpStatus: 400, afterDelete: true });
+  });
+  it("maps the other write failures", async () => {
+    const fail = (reason: Extract<LcuWriteResult, { ok: false }>["reason"]) => ({ write: () => ({ ok: false, reason }) as LcuWriteResult });
+    expect(err((await run(fail("not-connected"))).r).error).toBe("not-connected");
+    expect(err((await run(fail("network"))).r).error).toBe("lcu-unavailable");
+    expect(err((await run(fail("timeout"))).r).error).toBe("lcu-unavailable");
+    expect(err((await run(fail("not-app-page"))).r).error).toBe("lcu-rejected");
+    expect(err((await run(fail("invalid"))).r).error).toBe("lcu-rejected");
+  });
+  it("pages-full writes nothing", async () => {
+    const { r, writes } = await run({ pages: [pageRow(50, "Page A"), pageRow(52, "Page B")], inventory: { ownedPageCount: 2 } });
+    expect(r).toEqual({ status: "error", error: "pages-full" });
+    expect(writes).toEqual([]);
+  });
+  it("unreadable pages are lcu-unavailable", async () => {
+    expect(err((await run({ pagesStatus: 500 })).r).error).toBe("lcu-unavailable");
+    expect(err((await run({ pages: { nope: 1 } })).r).error).toBe("lcu-unavailable");
+  });
+  it("scan outcomes", async () => {
+    expect(await run({ scan: { error: "no-view" } }).then((x) => x.r)).toEqual({ status: "error", error: "no-view" });
+    expect(await run({ scan: { error: "timeout" } }).then((x) => x.r)).toEqual({ status: "error", error: "page-not-ready", pageReason: "scan-failed" });
+    expect(await run({ scan: { url: "https://u.gg/", raw: null } }).then((x) => x.r)).toEqual({ status: "error", error: "not-build-page" });
+    expect(await run({ scan: { url: "https://lolalytics.com/lol/newchamp/build/", raw: okScan.raw } }).then((x) => x.r)).toEqual({
+      status: "error",
+      error: "page-not-ready",
+      pageReason: "unknown-champion",
+    });
+  });
+  it("every page reason is returned with its part and nothing is written", async () => {
+    const broken = (fn: (s: LolalyticsScan) => void): ScanResult => {
+      const raw = JSON.parse(JSON.stringify(okScan.raw)) as LolalyticsScan;
+      fn(raw);
+      return { url: URL_BUILD, raw };
+    };
+    const cases: [ScanResult, string, string | undefined][] = [
+      [{ url: URL_BUILD, raw: scanHtml(withoutSummary(html), URL_BUILD) }, "summary-not-found", undefined],
+      [broken((s) => (s.blocks[0]!.visible = false)), "summary-hidden", undefined],
+      [broken((s) => (s.blocks[0]!.shards![0]![0]!.id = 4999)), "validation-failed", "shards"],
+      [broken((s) => (s.blocks[0]!.secondary = null)), "runes-incomplete", "secondary"],
+      [broken((s) => (s.markers = [])), "summary-not-found", undefined], // no comment: the box after the tabs is needed
+      [broken((s) => ((s.markers = []), (s.activeTabs = []))), "tab-not-found", undefined],
+    ];
+    for (const [scan, reason, part] of cases) {
+      const { r, writes } = await run({ scan });
+      expect(r).toEqual({ status: "error", error: "page-not-ready", pageReason: reason, ...(part ? { part } : {}) });
+      expect(writes).toEqual([]);
+    }
+  });
+});
