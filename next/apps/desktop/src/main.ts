@@ -12,7 +12,8 @@
  *   LOL_VIEWER_RECORDINGS_DIR  where session recordings go (default Documents/LoL Viewer Next/recordings)
  *   LOL_VIEWER_UPDATE_URL        update feed base URL (default: the app-latest GitHub Release); tests point it at a local server
  *   LOL_VIEWER_DISABLE_UPDATES=1 never check for updates (also off when not packaged or LOL_VIEWER_E2E=1)
- *   LOL_LIVE_CLIENT_URL   Live Client Data API base URL (fake in tests). Used by the recorder and, with the liveClientData flag on, in game
+ *   LOL_LIVE_CLIENT_URL   Live Client Data API base URL (fake in tests). Used by the recorder and, with the liveClientData flag on, in game;
+ *                         the rune import write gate (packages/lcu) uses it only when LOL_VIEWER_E2E=1, else the fixed 127.0.0.1:2999
  *   LOL_OVERLAY_FAKE_KEYS=<file>  in-game overlay: read Tab from this file (`tab` / `none`) instead of Windows (E2E only)
  *   LOL_VIEWER_USER_DATA_DIR  use this folder instead of the user's profile data (E2E: never touch real settings)
  */
@@ -29,6 +30,7 @@ import { createKeySource } from "./win-keys.ts";
 import { RecordingController } from "./recording.ts";
 import { createUpdater } from "./updater.ts";
 import { LOBBY_URI } from "./teams-core.ts";
+import { e2eLiveClientGateUrl } from "./e2e-env.ts";
 import { setupRunes } from "./runes.ts";
 import { setupTeams } from "./teams.ts";
 import { attachRendererLogging, initLogging, installProcessHandlers, log } from "./log.ts";
@@ -133,7 +135,10 @@ if (gotLock) void app.whenReady().then(async () => {
 
   let recording: RecordingController | null = null;
   let teams: ReturnType<typeof setupTeams> | null = null;
+  // The write gate's Live Client port is the fixed 127.0.0.1:2999; LOL_LIVE_CLIENT_URL moves it only when LOL_VIEWER_E2E=1.
+  const gateUrl = e2eLiveClientGateUrl(process.env);
   const connector = startLcuConnector({
+    ...(gateUrl ? { liveClientUrl: gateUrl } : {}),
     onEvent: (raw) => {
       recording?.onLcuEvent(raw);
       // M-038: the lobby goes to Teams only. It carries PUUIDs, so it never enters MatchState / the Hub.

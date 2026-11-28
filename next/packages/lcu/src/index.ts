@@ -87,14 +87,19 @@ const PHASE_PATH = "/lol-gameflow/v1/gameflow-phase" satisfies ReadOnlyPath;
 const WRITE_TIMEOUT_MS = 5000;
 const WRITE_DRAIN_MAX_BYTES = 1024 * 1024;
 
+/** Windows refuses a connect to a closed loopback port only after about 1-2 s (SYN retransmits), so this must stay well above that. */
+export const LIVE_CLIENT_PORT_TIMEOUT_MS = 3000;
+const LIVE_CLIENT_DEFAULT_URL = "https://127.0.0.1:2999";
+
 /**
  * Is the game itself running? A single TCP connect to the Live Client Data API port (127.0.0.1:2999), no HTTP request.
  * "closed" (connection refused) is the only answer that lets a write go on; "open" and "unknown" (timeout, any other error,
- * a host other than 127.0.0.1) both stop it.
+ * a host other than 127.0.0.1) both stop it. The default target is fixed: the environment is never read here (a variable
+ * must not be able to switch the in-game check off); only an explicit `baseUrl` from the caller (E2E) moves it.
  */
 export function liveClientPortState(
-  baseUrl: string = process.env.LOL_LIVE_CLIENT_URL ?? "https://127.0.0.1:2999",
-  timeoutMs = 500,
+  baseUrl: string = LIVE_CLIENT_DEFAULT_URL,
+  timeoutMs = LIVE_CLIENT_PORT_TIMEOUT_MS,
 ): Promise<"open" | "closed" | "unknown"> {
   let u: URL;
   try {
@@ -477,8 +482,9 @@ export class LcuClient {
   /**
    * One of the three writes of M-043 (never anything else). In this order, and without sending anything when a step fails:
    * 1. the input is checked against LcuWriteSchema (invalid);
-   * 2. the gameflow phase is read again right now, not taken from a cache (phase-unknown / phase);
-   * 3. the game's Live Client Data port must be closed (game-running);
+   * 2. the gameflow phase is read again right now, not taken from a cache (phase-unknown / phase), while the game's Live Client
+   *    Data port is probed at the same time; reasons are reported in this order: phase-unknown, phase, then
+   * 3. the port must be closed (game-running);
    * 4. deletePerkPage only: the pages are read again and the page must be named like the app's page and deletable (not-app-page);
    * 5. the request is sent.
    * The auth token is never part of a result.
@@ -488,11 +494,11 @@ export class LcuClient {
     if (!parsed.success) return { ok: false, reason: "invalid" };
     const write = parsed.data;
 
-    const phase = await this.get(PHASE_PATH);
+    // Both checks run at the same time (a refused connect can take seconds on Windows); both must pass before anything is sent.
+    const [phase, port] = await Promise.all([this.get(PHASE_PATH), liveClientPortState(opts.liveClientUrl)]);
     if (typeof phase !== "string") return { ok: false, reason: "phase-unknown" };
     if (!writeAllowedInPhase(write.route, phase)) return { ok: false, reason: "phase", phase };
-
-    if ((await liveClientPortState(opts.liveClientUrl)) !== "closed") return { ok: false, reason: "game-running" };
+    if (port !== "closed") return { ok: false, reason: "game-running" };
 
     let method: "POST" | "DELETE" | "PATCH";
     let path: string;
@@ -643,7 +649,7 @@ export type LcuConnectorOptions = LcuClientOptions & {
   retryMs?: number;
   /** Backoff ceiling. Default 60000. */
   maxRetryMs?: number;
-  /** Tests: where the game's Live Client Data port is (default https://127.0.0.1:2999, or env LOL_LIVE_CLIENT_URL). */
+  /** E2E only (the caller must gate it): where the game's Live Client Data port is. Default: https://127.0.0.1:2999, never the environment. */
   liveClientUrl?: string;
 };
 

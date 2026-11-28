@@ -15,6 +15,8 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createServer } from "node:net";
+import { LIVE_CLIENT_PORT_TIMEOUT_MS, liveClientPortState } from "../packages/lcu/src/index.ts";
 import { parseScenario } from "../packages/core/src/index.ts";
 import { PICK_MUTATION_SCRIPT, withoutSummary } from "../packages/core/src/runes/test-helpers.ts";
 import { startFakeLcu, type FakeLcu } from "../tools/fake-lcu/src/server.ts";
@@ -40,6 +42,8 @@ function grabScreen(name: string) {
   }
 }
 
+// One apply = up to 3 gated writes; on Windows each waits ~1-2 s for the refused Live Client port probe.
+const APPLY_WAIT_MS = 20_000;
 const tab = (name: string) => page.getByRole("button", { name, exact: true });
 const flagSwitch = () => page.getByRole("region", { name: "Feature flags" }).getByRole("switch", { name: "Rune import (LoLalytics)" });
 const pane = (champion: string) => page.locator(`article[aria-label="${champion} viewer"]`);
@@ -78,6 +82,20 @@ test.afterAll(async () => {
   await fake?.close();
 });
 
+// Runs on Windows CI too (next-windows.yml runs every electron spec): a refused connect to a closed loopback port must
+// come back as "closed" before the probe's timeout there (Windows takes ~1-2 s to refuse), or every write would be blocked.
+test("the write gate sees a closed loopback port as closed within its timeout", async () => {
+  const srv = createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => srv.once("listening", r));
+  const port = (srv.address() as { port: number }).port;
+  await new Promise((r) => srv.close(r));
+  const t0 = Date.now();
+  expect(await liveClientPortState(`https://127.0.0.1:${port}`)).toBe("closed");
+  const ms = Date.now() - t0;
+  test.info().annotations.push({ type: "refused-connect-ms", description: String(ms) });
+  expect(ms).toBeLessThan(LIVE_CLIENT_PORT_TIMEOUT_MS);
+});
+
 test("flag off (default): no Runes row, runes:apply is refused, nothing is scanned", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
   fake.advanceTo(1000); // ChampSelect, my pick is Aatrox: its viewer opens
@@ -107,7 +125,7 @@ test("flag on: the row becomes ready by itself and then nothing is read", async 
 
 test("pressing Runes writes DELETE, POST and PATCH; pressing again changes nothing", async () => {
   await row("Aatrox").getByRole("button", { name: "Apply runes: Highest Win" }).click();
-  await expect(toast()).toHaveText("Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash");
+  await expect(toast()).toHaveText("Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash", { timeout: APPLY_WAIT_MS });
   expect(fake.acceptedWrites.map((w) => [w.method, w.path, w.body])).toEqual([
     ["DELETE", "/lol-perks/v1/pages/51", null],
     ["POST", "/lol-perks/v1/pages", { name: "LoL Viewer", primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: [8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013], current: true }],
@@ -117,7 +135,7 @@ test("pressing Runes writes DELETE, POST and PATCH; pressing again changes nothi
   await expect(row("Aatrox")).toHaveAttribute("data-ready", "true");
   grabScreen("runes-ready");
   await row("Aatrox").getByRole("button", { name: "Apply runes: Highest Win" }).click();
-  await expect(toast()).toHaveText("Already set: Conqueror + Resolve, Ignite + Flash");
+  await expect(toast()).toHaveText("Already set: Conqueror + Resolve, Ignite + Flash", { timeout: APPLY_WAIT_MS });
   expect(fake.acceptedWrites).toHaveLength(3);
 });
 
@@ -154,7 +172,7 @@ test("a real click on the Most Common tab updates the row without polling", asyn
 
   const writes = fake.acceptedWrites.length;
   await r.getByRole("button", { name: "Apply runes: Most Common" }).click();
-  await expect(toast()).toHaveText("Applied Most Common Build: Conqueror + Resolve, Teleport + Flash");
+  await expect(toast()).toHaveText("Applied Most Common Build: Conqueror + Resolve, Teleport + Flash", { timeout: APPLY_WAIT_MS });
   const fresh = fake.acceptedWrites.slice(writes);
   expect(fresh.map((w) => w.method)).toEqual(["DELETE", "POST", "PATCH"]);
   expect(fresh[1]!.body).toMatchObject({ selectedPerkIds: [8010, 9101, 9104, 8299, 8444, 8451, 5008, 5008, 5013] });

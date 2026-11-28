@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import {
   findCredentials,
   isProbePath,
   liveClientPortState,
+  LIVE_CLIENT_PORT_TIMEOUT_MS,
   PROBE_ROUTES,
   WRITE_ROUTES,
   parseClientCommandLine,
@@ -18,6 +20,20 @@ import {
   startLcuConnector,
   type RawLcuEvent,
 } from "./index.ts";
+
+// Lets a test replace node:net's connect (a refusal that takes seconds, like Windows). Unset: the real one.
+const netHook = vi.hoisted(() => ({ connect: null as null | ((...a: unknown[]) => unknown) }));
+vi.mock("node:net", async (orig) => {
+  const actual = await orig<typeof import("node:net")>();
+  return { ...actual, connect: (...a: unknown[]) => (netHook.connect ?? (actual.connect as (...x: unknown[]) => unknown))(...a) };
+});
+/** A fake socket that is refused (or never answers) after `ms`. */
+const slowSocket = (ms: number, code: string | null) => {
+  const s = new EventEmitter() as EventEmitter & { destroy: () => void };
+  s.destroy = () => {};
+  if (code) setTimeout(() => s.emit("error", Object.assign(new Error(code), { code })), ms);
+  return s;
+};
 
 const until = async (cond: () => boolean, ms = 4000) => {
   const end = Date.now() + ms;
@@ -331,6 +347,47 @@ describe("liveClientPortState", () => {
   });
 });
 
+describe("liveClientPortState timing", () => {
+  afterEach(() => {
+    netHook.connect = null;
+    vi.useRealTimers();
+  });
+  it("waits for a refusal that takes 1.5 s (Windows) before saying closed", async () => {
+    vi.useFakeTimers();
+    netHook.connect = () => slowSocket(1500, "ECONNREFUSED");
+    const p = liveClientPortState("https://127.0.0.1:2999");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await p).toBe("closed");
+  });
+  it("a connect that never answers is unknown at the timeout, never closed", async () => {
+    vi.useFakeTimers();
+    netHook.connect = () => slowSocket(0, null);
+    const p = liveClientPortState("https://127.0.0.1:2999");
+    await vi.advanceTimersByTimeAsync(LIVE_CLIENT_PORT_TIMEOUT_MS);
+    expect(await p).toBe("unknown");
+  });
+  it("other errors are unknown", async () => {
+    vi.useFakeTimers();
+    netHook.connect = () => slowSocket(10, "ETIMEDOUT");
+    const p = liveClientPortState("https://127.0.0.1:2999");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await p).toBe("unknown");
+  });
+  it("without an explicit URL it probes 127.0.0.1:2999 even when LOL_LIVE_CLIENT_URL is set", async () => {
+    const seen: unknown[] = [];
+    netHook.connect = (o) => (seen.push(o), slowSocket(0, "ECONNREFUSED"));
+    const prev = process.env.LOL_LIVE_CLIENT_URL;
+    process.env.LOL_LIVE_CLIENT_URL = "http://127.0.0.1:45678";
+    try {
+      expect(await liveClientPortState()).toBe("closed");
+    } finally {
+      if (prev === undefined) delete process.env.LOL_LIVE_CLIENT_URL;
+      else process.env.LOL_LIVE_CLIENT_URL = prev;
+    }
+    expect(seen).toEqual([{ host: "127.0.0.1", port: 2999 }]);
+  });
+});
+
 describe("LcuConnector.write with fake LCU", () => {
   let fake: FakeLcu | null = null;
   let stop: (() => void) | null = null;
@@ -494,6 +551,31 @@ describe("LcuConnector.write with fake LCU", () => {
       const { conn, statuses, fake: f } = await start({ phase: "ChampSelect", live: "https://localhost:2999" });
       await until(() => statuses.includes("connected"));
       expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "game-running" });
+      nothingReached(f);
+    });
+    it("the phase GET and the port probe run at the same time, and both must pass", async () => {
+      const { conn, statuses, fake: f } = await start({ phase: "ChampSelect" });
+      await until(() => statuses.includes("connected"));
+      const base = f.getRequests.length;
+      let seenAtConnect = -1;
+      netHook.connect = () => {
+        seenAtConnect = f.getRequests.length - base; // the phase GET has not even reached the fake yet
+        return slowSocket(50, "ECONNREFUSED");
+      };
+      try {
+        expect(await conn.write(WRITES.setSummonerSpells!)).toEqual({ ok: true, status: 204 });
+      } finally {
+        netHook.connect = null;
+      }
+      expect(seenAtConnect).toBe(0);
+    });
+    it("reasons stay in order when both fail: a bad phase is reported before game-running", async () => {
+      blocker = createServer().listen(0, "127.0.0.1");
+      await new Promise((r) => blocker!.once("listening", r));
+      const port = (blocker.address() as { port: number }).port;
+      const { conn, statuses, fake: f } = await start({ phase: "InProgress", live: `https://127.0.0.1:${port}` });
+      await until(() => statuses.includes("connected"));
+      expect(await conn.write(WRITES.createPerkPage!)).toEqual({ ok: false, reason: "phase", phase: "InProgress" });
       nothingReached(f);
     });
     it("a closed port lets it through", async () => {
