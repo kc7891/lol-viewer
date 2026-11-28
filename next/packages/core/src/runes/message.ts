@@ -9,6 +9,7 @@ export type RuneMessage = { kind: "info" | "success" | "warn"; text: string };
 const TAB_NAME: Record<RuneBuildTab, string> = { win: "Highest Win Build", pick: "Most Common Build" };
 const championName = (id: number | undefined): string => (id === undefined ? "?" : (getChampion(id)?.name ?? `#${id}`));
 
+const AFTER_DELETE_NO_ANSWER = "The LoL Viewer page was removed and the new one may or may not have been created. Check your rune page.";
 const AFTER_DELETE_HTTP = "The LoL Viewer page was removed; it will be created on the next apply.";
 
 export function runeResultMessage(result: RuneApplyResult): RuneMessage {
@@ -30,7 +31,9 @@ export function runeResultMessage(result: RuneApplyResult): RuneMessage {
         ? "a game is starting."
         : spells.error === "lcu-rejected"
           ? `the League Client refused (HTTP ${spells.httpStatus ?? "?"}).`
-          : "the League Client did not answer.";
+          : spells.noAnswer
+            ? "the League Client did not answer in time (they may have been set, check the game)."
+            : "the League Client did not answer.";
     return { kind: "warn", text: `Applied ${tab} runes: ${r}. Summoner spells were not set: ${why}` };
   }
 
@@ -65,6 +68,12 @@ export function runeResultMessage(result: RuneApplyResult): RuneMessage {
         `The League Client refused the rune page (HTTP ${result.httpStatus ?? "?"}). ${result.afterDelete ? AFTER_DELETE_HTTP : "Nothing was changed."}`,
       );
     case "lcu-unavailable":
+      if (result.noAnswer) {
+        // The request was sent: it may have been applied.
+        return warn(
+          `The League Client did not answer in time. ${result.afterDelete ? AFTER_DELETE_NO_ANSWER : "The change may have been applied. Check your rune page."}`,
+        );
+      }
       return warn(`The League Client did not answer. ${result.afterDelete ? AFTER_DELETE_HTTP : "Nothing was changed."}`);
   }
 }

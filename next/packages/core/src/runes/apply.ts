@@ -33,7 +33,7 @@ export const PHASE_PATH = "/lol-gameflow/v1/gameflow-phase";
 export const CHAMP_SELECT_PATH = "/lol-champ-select/v1/session";
 
 type WriteFailure = Extract<LcuWriteResult, { ok: false }>;
-type MappedFailure = { error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable" | "not-connected"; httpStatus?: number };
+type MappedFailure = { error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable" | "not-connected"; httpStatus?: number; noAnswer?: boolean };
 
 function mapFailure(f: WriteFailure): MappedFailure {
   switch (f.reason) {
@@ -50,7 +50,8 @@ function mapFailure(f: WriteFailure): MappedFailure {
       return { error: "not-connected" };
     case "network":
     case "timeout":
-      return { error: "lcu-unavailable" };
+      // These two come only from the request itself, after it was sent: the client may have done it anyway.
+      return { error: "lcu-unavailable", noAnswer: true };
   }
 }
 
@@ -119,7 +120,7 @@ export async function applyLolalyticsBuild(deps: RuneApplyDeps, _req: RuneApplyR
     const d = await deps.write({ route: "deletePerkPage", pageId: plan.deleteId });
     if (!d.ok) {
       const m = mapFailure(d);
-      return err(m.error, m.httpStatus !== undefined ? { httpStatus: m.httpStatus } : {});
+      return err(m.error, { ...(m.httpStatus !== undefined ? { httpStatus: m.httpStatus } : {}), ...(m.noAnswer ? { noAnswer: true } : {}) });
     }
     deleted = true;
   }
@@ -127,7 +128,11 @@ export async function applyLolalyticsBuild(deps: RuneApplyDeps, _req: RuneApplyR
     const c = await deps.write({ route: "createPerkPage", body: plan.body });
     if (!c.ok) {
       const m = mapFailure(c);
-      return err(m.error, { ...(m.httpStatus !== undefined ? { httpStatus: m.httpStatus } : {}), ...(deleted ? { afterDelete: true } : {}) });
+      return err(m.error, {
+        ...(m.httpStatus !== undefined ? { httpStatus: m.httpStatus } : {}),
+        ...(m.noAnswer ? { noAnswer: true } : {}),
+        ...(deleted ? { afterDelete: true } : {}),
+      });
     }
   }
 
@@ -148,6 +153,7 @@ export async function applyLolalyticsBuild(deps: RuneApplyDeps, _req: RuneApplyR
           status: "failed",
           error: m.error === "not-connected" ? "lcu-unavailable" : m.error,
           ...(m.httpStatus !== undefined ? { httpStatus: m.httpStatus } : {}),
+          ...(m.noAnswer ? { noAnswer: true } : {}),
         };
       }
     }

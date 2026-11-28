@@ -789,7 +789,7 @@ export type RunesOutcome = { status: "written" | "unchanged"; replaced: boolean;
 export type SpellsOutcome =
   | { status: "written" | "unchanged"; spellIds: [number, number] }
   | { status: "skipped"; reason: "not-in-champ-select" }
-  | { status: "failed"; error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable"; httpStatus?: number };
+  | { status: "failed"; error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable"; httpStatus?: number; /** the request was sent and got no answer: it may have been applied */ noAnswer?: boolean };
 export type RuneApplyResult =
   | { status: "applied"; build: RuneBuildTab; championId: number; runes: RunesOutcome; spells: SpellsOutcome }
   | {
@@ -801,6 +801,8 @@ export type RuneApplyResult =
       myChampionId?: number;
       httpStatus?: number;
       afterDelete?: boolean;
+      /** lcu-unavailable after a write was sent (timeout / connection lost): the change may have been applied. Not set when nothing was sent. */
+      noAnswer?: boolean;
     };
 
 // Readiness pushed by main (design 10.1). Validated by the renderer with safeParse (a bad push is ignored).

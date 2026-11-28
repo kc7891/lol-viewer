@@ -28,8 +28,9 @@ describe("runeResultMessage", () => {
     });
   });
   it("spells failed", () => {
-    const f = (error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable", httpStatus?: number) =>
-      m(applied({ spells: { status: "failed", error, ...(httpStatus ? { httpStatus } : {}) } }));
+    const f = (error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable", httpStatus?: number, noAnswer?: boolean) =>
+      m(applied({ spells: { status: "failed", error, ...(httpStatus ? { httpStatus } : {}), ...(noAnswer ? { noAnswer } : {}) } }));
+    expect(f("lcu-unavailable", undefined, true).text).toBe("Applied Highest Win Build runes: Conqueror + Resolve. Summoner spells were not set: the League Client did not answer in time (they may have been set, check the game).");
     expect(f("game-in-progress")).toEqual({ kind: "warn", text: "Applied Highest Win Build runes: Conqueror + Resolve. Summoner spells were not set: a game is starting." });
     expect(f("lcu-rejected", 400).text).toBe("Applied Highest Win Build runes: Conqueror + Resolve. Summoner spells were not set: the League Client refused (HTTP 400).");
     expect(f("lcu-unavailable").text).toBe("Applied Highest Win Build runes: Conqueror + Resolve. Summoner spells were not set: the League Client did not answer.");
@@ -50,5 +51,9 @@ describe("runeResultMessage", () => {
     expect(m(error("lcu-rejected", { httpStatus: 400, afterDelete: true }))).toEqual(w("The League Client refused the rune page (HTTP 400). The LoL Viewer page was removed; it will be created on the next apply."));
     expect(m(error("lcu-unavailable"))).toEqual(w("The League Client did not answer. Nothing was changed."));
     expect(m(error("lcu-unavailable", { afterDelete: true }))).toEqual(w("The League Client did not answer. The LoL Viewer page was removed; it will be created on the next apply."));
+    expect(m(error("lcu-unavailable", { noAnswer: true }))).toEqual(w("The League Client did not answer in time. The change may have been applied. Check your rune page."));
+    expect(m(error("lcu-unavailable", { noAnswer: true, afterDelete: true }))).toEqual(
+      w("The League Client did not answer in time. The LoL Viewer page was removed and the new one may or may not have been created. Check your rune page."),
+    );
   });
 });

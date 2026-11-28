@@ -152,8 +152,19 @@ describe("applyLolalyticsBuild", () => {
     expect(err((await run(fail("not-connected"))).r).error).toBe("not-connected");
     expect(err((await run(fail("network"))).r).error).toBe("lcu-unavailable");
     expect(err((await run(fail("timeout"))).r).error).toBe("lcu-unavailable");
+    expect(err((await run(fail("not-connected"))).r).noAnswer).toBeUndefined();
     expect(err((await run(fail("not-app-page"))).r).error).toBe("lcu-rejected");
     expect(err((await run(fail("invalid"))).r).error).toBe("lcu-rejected");
+  });
+  it("a write that timed out or lost the connection after it was sent says there was no answer; reads and gate refusals do not", async () => {
+    const fail = (reason: "network" | "timeout", route?: string) => ({
+      write: (w: LcuWrite) => ((route ? w.route === route : true) ? ({ ok: false, reason } as LcuWriteResult) : ({ ok: true, status: 204 } as LcuWriteResult)),
+    });
+    expect((await run(fail("timeout"))).r).toEqual({ status: "error", error: "lcu-unavailable", noAnswer: true });
+    expect((await run(fail("network", "createPerkPage"))).r).toEqual({ status: "error", error: "lcu-unavailable", noAnswer: true, afterDelete: true });
+    expect((await run(fail("timeout", "setSummonerSpells"))).r).toMatchObject({ status: "applied", spells: { status: "failed", error: "lcu-unavailable", noAnswer: true } });
+    expect((await run({ phaseStatus: 404 })).r).toEqual({ status: "error", error: "lcu-unavailable" });
+    expect((await run({ pagesStatus: 500 })).r).toEqual({ status: "error", error: "lcu-unavailable" });
   });
   it("pages-full writes nothing", async () => {
     const { r, writes } = await run({ pages: [pageRow(50, "Page A"), pageRow(52, "Page B")], inventory: { ownedPageCount: 2 } });

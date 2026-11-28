@@ -61,7 +61,8 @@ export function setupRunes({ connector, views, fromApp, windowVisible, push }: R
       : r.error === "lcu-rejected" ? ` http=${r.httpStatus ?? 0} afterDelete=${r.afterDelete === true}`
       : r.afterDelete ? " afterDelete=true"
       : "";
-    log.warn("runes", `error ${r.error}${detail} (${viewId})`);
+    const noAnswer = r.noAnswer ? " noAnswer=true" : "";
+    log.warn("runes", `error ${r.error}${detail}${noAnswer} (${viewId})`);
   };
 
   ipcMain.handle("runes:apply", async (e, raw: unknown): Promise<RuneApplyResult | null> => {
