@@ -1088,7 +1088,7 @@ README.md（docs/spec）の表には、この文書の行を設計時に追加�
 
 ## 12. PR に書くこと
 
-- **🔴 `apps/desktop`**（人間のレビュー必須）:
+- **🔴 `apps/desktop`**（注意深くレビューすべき箇所）:
   - `main.ts`: Live Client のゲート（`live-core.ts`）を作り、`hub.subscribe` でフェーズを渡す。IPC `live:set-enabled` を 1 つ足した（自分の renderer から、`boolean` のときだけ受け付ける）。終了時に止める。
   - `preload.ts`: `bridge.live.setEnabled(boolean)` を 1 つ足した（`ipcRenderer.send` だけ。新しい権限、Node、外部ビューへの露出は無い）。
   - `live-core.ts`（新規）: フラグ ON かつ `InProgress` の間だけポーラーを動かす。既定は OFF。単体テストあり。
