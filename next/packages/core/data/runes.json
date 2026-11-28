@@ -1,0 +1,202 @@
+{
+  "source": "Data Dragon",
+  "patch": "16.23.1",
+  "styles": [
+    {
+      "id": 8000,
+      "name": "Precision",
+      "slots": [
+        [
+          8005,
+          8008,
+          8021,
+          8010
+        ],
+        [
+          9101,
+          9111,
+          8009
+        ],
+        [
+          9104,
+          9105,
+          9103
+        ],
+        [
+          8014,
+          8017,
+          8299
+        ]
+      ]
+    },
+    {
+      "id": 8100,
+      "name": "Domination",
+      "slots": [
+        [
+          8112,
+          8128,
+          9923
+        ],
+        [
+          8126,
+          8139,
+          8143
+        ],
+        [
+          8137,
+          8140,
+          8141
+        ],
+        [
+          8135,
+          8105,
+          8106
+        ]
+      ]
+    },
+    {
+      "id": 8200,
+      "name": "Sorcery",
+      "slots": [
+        [
+          8214,
+          8229,
+          8230,
+          8992
+        ],
+        [
+          8224,
+          8226,
+          8275
+        ],
+        [
+          8210,
+          8234,
+          8233
+        ],
+        [
+          8237,
+          8232,
+          8236
+        ]
+      ]
+    },
+    {
+      "id": 8300,
+      "name": "Inspiration",
+      "slots": [
+        [
+          8351,
+          8360,
+          8369
+        ],
+        [
+          8306,
+          8304,
+          8321
+        ],
+        [
+          8313,
+          8352,
+          8345
+        ],
+        [
+          8347,
+          8410,
+          8316
+        ]
+      ]
+    },
+    {
+      "id": 8400,
+      "name": "Resolve",
+      "slots": [
+        [
+          8437,
+          8439,
+          8465
+        ],
+        [
+          8446,
+          8463,
+          8401
+        ],
+        [
+          8429,
+          8444,
+          8473
+        ],
+        [
+          8451,
+          8453,
+          8242
+        ]
+      ]
+    }
+  ],
+  "names": {
+    "8005": "Press the Attack",
+    "8008": "Lethal Tempo",
+    "8009": "Presence of Mind",
+    "8010": "Conqueror",
+    "8014": "Coup de Grace",
+    "8017": "Cut Down",
+    "8021": "Fleet Footwork",
+    "8105": "Relentless Hunter",
+    "8106": "Ultimate Hunter",
+    "8112": "Electrocute",
+    "8126": "Cheap Shot",
+    "8128": "Dark Harvest",
+    "8135": "Treasure Hunter",
+    "8137": "Sixth Sense",
+    "8139": "Taste of Blood",
+    "8140": "Grisly Mementos",
+    "8141": "Deep Ward",
+    "8143": "Sudden Impact",
+    "8210": "Transcendence",
+    "8214": "Summon Aery",
+    "8224": "Axiom Arcanist",
+    "8226": "Manaflow Band",
+    "8229": "Arcane Comet",
+    "8230": "Stormraider's Surge",
+    "8232": "Waterwalking",
+    "8233": "Absolute Focus",
+    "8234": "Celerity",
+    "8236": "Gathering Storm",
+    "8237": "Scorch",
+    "8242": "Unflinching",
+    "8275": "Nimbus Cloak",
+    "8299": "Last Stand",
+    "8304": "Magical Footwear",
+    "8306": "Hextech Flashtraption",
+    "8313": "Triple Tonic",
+    "8316": "Jack Of All Trades",
+    "8321": "Cash Back",
+    "8345": "Biscuit Delivery",
+    "8347": "Cosmic Insight",
+    "8351": "Glacial Augment",
+    "8352": "Time Warp Tonic",
+    "8360": "Unsealed Spellbook",
+    "8369": "First Strike",
+    "8401": "Shield Bash",
+    "8410": "Approach Velocity",
+    "8429": "Conditioning",
+    "8437": "Grasp of the Undying",
+    "8439": "Aftershock",
+    "8444": "Second Wind",
+    "8446": "Demolish",
+    "8451": "Overgrowth",
+    "8453": "Revitalize",
+    "8463": "Font of Life",
+    "8465": "Guardian",
+    "8473": "Bone Plating",
+    "8992": "Deathfire Touch",
+    "9101": "Absorb Life",
+    "9103": "Legend: Bloodline",
+    "9104": "Legend: Alacrity",
+    "9105": "Legend: Haste",
+    "9111": "Triumph",
+    "9923": "Hail of Blades"
+  }
+}

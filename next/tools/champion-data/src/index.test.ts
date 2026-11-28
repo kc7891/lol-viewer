@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ChampionDataSchema } from "@lol-viewer/protocol";
+import { ChampionDataSchema, RuneDataSchema, SpellDataSchema } from "@lol-viewer/protocol";
 import { readFileSync } from "node:fs";
-import { diff, format, parseLaneCsv, slugFor, transform, transformItems, itemDiffLine, unknownLaneNames, type DDragonChampionFull } from "./index.ts";
+import { diff, format, parseLaneCsv, slugFor, transform, transformItems, transformRunes, transformSpells, formatRunes, formatSpells, runesSummaryLine, spellsSummaryLine, itemDiffLine, unknownLaneNames, type DDragonChampionFull } from "./index.ts";
 
 const spells = (prefix: string, cds: number[][]) =>
   cds.map((cooldown, i) => ({ id: `${prefix}${i}`, name: `${prefix} spell ${i}`, maxrank: cooldown.length, cooldown }));
@@ -135,5 +135,61 @@ describe("transformItems", () => {
     const b = transformItems({ ...file, data: { ...file.data, "3031": { name: "IE", gold: { total: 3400 } } } });
     expect(itemDiffLine(null, a)).toBe("Items: 4");
     expect(itemDiffLine(a, b)).toBe("Items: 4 (1 changed)");
+  });
+});
+
+describe("transformRunes / transformSpells (M-043)", () => {
+  const styles = [
+    {
+      id: 8400,
+      name: "Resolve",
+      slots: [
+        { runes: [{ id: 8437, name: "Grasp of the Undying" }] },
+        { runes: [{ id: 8446, name: "Demolish" }, { id: 8463, name: "Font of Life" }] },
+        { runes: [{ id: 8429, name: "Conditioning" }] },
+        { runes: [{ id: 8451, name: "Overgrowth" }] },
+      ],
+    },
+    {
+      id: 8000,
+      name: "Precision",
+      slots: [
+        { runes: [{ id: 8005, name: "Press the Attack" }] },
+        { runes: [{ id: 9111, name: "Triumph" }] },
+        { runes: [{ id: 9104, name: "Legend: Alacrity" }] },
+        { runes: [{ id: 8014, name: "Coup de Grace" }] },
+      ],
+    },
+  ];
+  it("sorts styles by id and keeps the slots and every rune name", () => {
+    const d = transformRunes(styles.concat(styles, styles, styles, styles).slice(0, 2).concat(
+      [8100, 8200, 8300].map((id) => ({ id, name: `S${id}`, slots: [0, 1, 2, 3].map((n) => ({ runes: [{ id: id + n + 1, name: `P${id + n + 1}` }] })) })),
+    ), "16.23.1");
+    expect(d.styles.map((s) => s.id)).toEqual([8000, 8100, 8200, 8300, 8400]);
+    expect(d.styles[0]!.slots).toEqual([[8005], [9111], [9104], [8014]]);
+    expect(d.styles[4]!.slots[1]).toEqual([8446, 8463]);
+    expect(d.names["9111"]).toBe("Triumph");
+    expect(Object.keys(d.names)).toEqual([...Object.keys(d.names)].sort((a, b) => Number(a) - Number(b)));
+    expect(RuneDataSchema.safeParse(d).success).toBe(true);
+    expect(formatRunes(d).endsWith("}\n")).toBe(true);
+    expect(runesSummaryLine(d)).toMatch(/^Runes: 5 styles, \d+ perks$/);
+  });
+  it("rejects fewer than 5 styles", () => expect(() => transformRunes(styles, "16.23.1")).toThrow());
+  it("maps spell key to name, by id", () => {
+    const d = transformSpells({
+      version: "16.23.1",
+      data: { SummonerFlash: { key: "4", name: "Flash" }, SummonerBarrier: { key: "21", name: "Barrier" }, SummonerBoost: { key: "1", name: "Cleanse" } },
+    });
+    expect(Object.keys(d.spells)).toEqual(["1", "4", "21"]);
+    expect(d.spells["4"]).toBe("Flash");
+    expect(SpellDataSchema.safeParse(d).success).toBe(true);
+    expect(spellsSummaryLine(d)).toBe("Spells: 3");
+    expect(formatSpells(d).endsWith("}\n")).toBe(true);
+  });
+  it("the committed runes.json and spells.json match the schemas", () => {
+    const runes = RuneDataSchema.parse(JSON.parse(readFileSync(new URL("../../../packages/core/data/runes.json", import.meta.url), "utf8")));
+    const spells = SpellDataSchema.parse(JSON.parse(readFileSync(new URL("../../../packages/core/data/spells.json", import.meta.url), "utf8")));
+    expect(runes.styles).toHaveLength(5);
+    expect(spells.spells["4"]).toBe("Flash");
   });
 });

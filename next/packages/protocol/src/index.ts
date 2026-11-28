@@ -308,6 +308,8 @@ export interface LolViewerBridge {
   readonly overlay?: OverlayControlApi;
   /** Present only in the desktop app (Teams, M-038). */
   readonly teams?: TeamsApi;
+  /** Present only in the desktop app (and the mock bridges for stories): Rune import, M-043. */
+  readonly runes?: RunesApi;
 }
 
 /** Matchup rows the in-game overlay draws: champion ids in lane order (top, jungle, middle, bottom, support). */
@@ -371,6 +373,8 @@ export const PROBE_ROUTE_IDS = [
   "summonerByName",
   "summonerByPuuid",
   "summonerByPuuidCached",
+  "perkPages",
+  "perkInventory",
 ] as const;
 export type ProbeRouteId = (typeof PROBE_ROUTE_IDS)[number];
 
@@ -682,3 +686,187 @@ export interface TeamsApi {
   /** Save the preferences file (M-040): main asks where with a save dialog and writes `json`. saved is false when the person cancels. */
   exportPrefs(json: string): Promise<{ saved: boolean; path?: string }>;
 }
+
+// ── Rune import (M-043) ──
+
+/** Gameflow phases in which the rune page may be written. Default deny: anything else (and anything unknown) is refused. */
+export const RUNE_WRITE_PHASES = ["None", "Lobby", "Matchmaking", "ReadyCheck", "ChampSelect"] as const;
+/** Summoner spells can only be changed in champ select. */
+export const SPELL_WRITE_PHASES = ["ChampSelect"] as const;
+/** UI wording only (the "In game" reason). Not used to allow anything. */
+export const IN_GAME_PHASES = ["GameStart", "InProgress", "Reconnect", "WaitingForStats", "PreEndOfGame", "EndOfGame"] as const;
+export type LcuWriteRoute = "createPerkPage" | "deletePerkPage" | "setSummonerSpells";
+
+/** Default deny: true only for a phase string in the route's list (createPerkPage / deletePerkPage: RUNE_WRITE_PHASES; setSummonerSpells: SPELL_WRITE_PHASES). */
+export function writeAllowedInPhase(route: LcuWriteRoute, phase: unknown): boolean {
+  if (typeof phase !== "string") return false;
+  switch (route) {
+    case "createPerkPage":
+    case "deletePerkPage":
+      return (RUNE_WRITE_PHASES as readonly string[]).includes(phase);
+    case "setSummonerSpells":
+      return (SPELL_WRITE_PHASES as readonly string[]).includes(phase);
+    default:
+      return false;
+  }
+}
+
+/** Every rune page this app creates has exactly this name. A page whose name starts with it counts as the app's page. */
+export const RUNE_PAGE_NAME = "LoL Viewer";
+export const RUNE_PAGE_NAME_PREFIX = RUNE_PAGE_NAME;
+const PerkIdSchema = z.number().int().min(1).max(99_999);
+const StyleIdSchema = z.number().int().min(8000).max(8999);
+const SpellIdSchema = z.number().int().min(1).max(99_999);
+
+export const PerkPageBodySchema = z
+  .strictObject({
+    name: z.literal(RUNE_PAGE_NAME),
+    primaryStyleId: StyleIdSchema,
+    subStyleId: StyleIdSchema,
+    selectedPerkIds: z.array(PerkIdSchema).length(9),
+    current: z.literal(true),
+  })
+  .refine((b) => b.primaryStyleId !== b.subStyleId);
+export type PerkPageBody = z.infer<typeof PerkPageBodySchema>;
+
+export const SummonerSpellsBodySchema = z
+  .strictObject({ spell1Id: SpellIdSchema, spell2Id: SpellIdSchema })
+  .refine((b) => b.spell1Id !== b.spell2Id);
+export type SummonerSpellsBody = z.infer<typeof SummonerSpellsBodySchema>;
+
+export const LcuWriteSchema = z.discriminatedUnion("route", [
+  z.strictObject({ route: z.literal("createPerkPage"), body: PerkPageBodySchema }),
+  z.strictObject({ route: z.literal("deletePerkPage"), pageId: z.number().int().positive().max(2 ** 53 - 1) }),
+  z.strictObject({ route: z.literal("setSummonerSpells"), body: SummonerSpellsBodySchema }),
+]);
+export type LcuWrite = z.infer<typeof LcuWriteSchema>;
+
+export type LcuWriteFailure =
+  | "invalid"
+  | "not-connected"
+  | "phase-unknown"
+  | "phase"
+  | "game-running"
+  | "not-app-page"
+  | "http"
+  | "network"
+  | "timeout";
+export type LcuWriteResult = { ok: true; status: number } | { ok: false; reason: LcuWriteFailure; status?: number; phase?: string };
+
+export const RuneApplyRequestSchema = z.strictObject({ viewId: ViewIdSchema });
+export type RuneApplyRequest = z.infer<typeof RuneApplyRequestSchema>;
+
+export type RuneBuildTab = "win" | "pick";
+/** Why a page cannot be used (design 8.3, 10.3). The DOM ones tell which part of LoLalytics' layout changed. */
+export const RUNE_PAGE_REASONS = [
+  "unknown-champion",
+  "scan-failed",
+  "tab-not-found",
+  "tab-ambiguous",
+  "summary-not-found",
+  "summary-hidden",
+  "runes-incomplete",
+  "spells-incomplete",
+  "validation-failed",
+] as const;
+export type RunePageReason = (typeof RUNE_PAGE_REASONS)[number];
+export const RUNE_PARTS = ["primary", "secondary", "shards", "spells"] as const;
+export type RunePart = (typeof RUNE_PARTS)[number];
+
+export type RuneApplyError =
+  | "disabled"
+  | "busy"
+  | "not-connected"
+  | "no-view"
+  | "not-build-page"
+  | "page-not-ready"
+  | "champion-mismatch"
+  | "game-in-progress"
+  | "pages-full"
+  | "lcu-rejected"
+  | "lcu-unavailable";
+export type RunesOutcome = { status: "written" | "unchanged"; replaced: boolean; keystoneId: number; primaryStyleId: number; subStyleId: number };
+export type SpellsOutcome =
+  | { status: "written" | "unchanged"; spellIds: [number, number] }
+  | { status: "skipped"; reason: "not-in-champ-select" }
+  | { status: "failed"; error: "game-in-progress" | "lcu-rejected" | "lcu-unavailable"; httpStatus?: number };
+export type RuneApplyResult =
+  | { status: "applied"; build: RuneBuildTab; championId: number; runes: RunesOutcome; spells: SpellsOutcome }
+  | {
+      status: "error";
+      error: RuneApplyError;
+      /** page-not-ready */ pageReason?: RunePageReason;
+      part?: RunePart;
+      /** champion-mismatch */ pageChampionId?: number;
+      myChampionId?: number;
+      httpStatus?: number;
+      afterDelete?: boolean;
+    };
+
+// Readiness pushed by main (design 10.1). Validated by the renderer with safeParse (a bad push is ignored).
+const ScanUrlSchema = z.string().max(2048);
+export const RunesPageStatusSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("ready"),
+    /** wc.getURL() when scanned; the renderer treats the status as stale (loading) when the view's URL differs. */
+    url: ScanUrlSchema,
+    build: z.enum(["win", "pick"]),
+    championId: z.number().int().positive(),
+    keystoneId: PerkIdSchema,
+    primaryStyleId: StyleIdSchema,
+    subStyleId: StyleIdSchema,
+    /** As the page lists them. */
+    spellIds: z.tuple([SpellIdSchema, SpellIdSchema]),
+  }),
+  z.strictObject({
+    state: z.literal("unavailable"),
+    url: ScanUrlSchema,
+    reason: z.enum(RUNE_PAGE_REASONS),
+    part: z.enum(RUNE_PARTS).optional(),
+    /** Counts only (core.scanDiagnostics): what "Copy diagnostics" copies and what the log gets. */
+    diag: z.string().max(600),
+  }),
+]);
+export type RunesPageStatus = z.infer<typeof RunesPageStatusSchema>;
+export const RunesStatusSchema = z.strictObject({
+  enabled: z.boolean(),
+  /** From GET pages + inventory; "unknown" when they could not be read (not connected, error). */
+  pages: z.enum(["has-app-page", "free-slot", "full", "unknown"]),
+  views: z.record(ViewIdSchema, RunesPageStatusSchema),
+});
+export type RunesStatus = z.infer<typeof RunesStatusSchema>;
+
+export interface RunesApi {
+  /** Feature flag runeImport (from the renderer's settings). Main neither scans nor applies while false. */
+  setEnabled(enabled: boolean): void;
+  /** Current readiness, then every change (like TeamsApi.onState: a push that arrives first wins). */
+  onStatus(cb: (s: RunesStatus) => void): () => void;
+  apply(req: RuneApplyRequest): Promise<RuneApplyResult>;
+}
+
+// ── Static rune and summoner spell data (generated from Data Dragon; see tools/champion-data) ──
+
+export const RuneDataSchema = z.object({
+  source: z.literal("Data Dragon"),
+  patch: z.string().regex(/^\d+\.\d+\.\d+$/),
+  styles: z
+    .array(
+      z.object({
+        id: StyleIdSchema,
+        name: z.string().min(1),
+        /** slots[0] = keystones; slots[1..3] = the rows below. */
+        slots: z.array(z.array(PerkIdSchema).min(1)).length(4),
+      }),
+    )
+    .min(5),
+  /** perk id -> English name (keystones and minor runes). */
+  names: z.record(z.string().regex(/^\d+$/), z.string().min(1)),
+});
+export type RuneData = z.infer<typeof RuneDataSchema>;
+export const SpellDataSchema = z.object({
+  source: z.literal("Data Dragon"),
+  patch: z.string().regex(/^\d+\.\d+\.\d+$/),
+  /** spell id (summoner.json `key`) -> English name. Every id of summoner.json. */
+  spells: z.record(z.string().regex(/^\d+$/), z.string().min(1)),
+});
+export type SpellData = z.infer<typeof SpellDataSchema>;
