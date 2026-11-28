@@ -4,7 +4,7 @@ import { formatProbeReport } from "@lol-viewer/core";
 import { MOCK_PROBE_REPORT, mockUpdates } from "../bridge/mock.ts";
 import { scenes, updateStatuses } from "../fixtures.ts";
 import { Harness } from "../storyHelpers.tsx";
-import { DisplayCard, FeatureFlagsCard, LcuCard, LcuCheckCard, UrlsCard, VersionCard } from "./SettingsPage.tsx";
+import { DisplayCard, OverlayCard, LcuCard, LcuCheckCard, UrlsCard, VersionCard } from "./SettingsPage.tsx";
 
 const Wrap = ({ children, options, settings }: { children: React.ReactNode; options?: Parameters<typeof Harness>[0]["bridgeOptions"]; settings?: Settings }) => (
   <Harness match={scenes.idle.match} bridgeOptions={options} settings={settings} height="auto" width={680}>
@@ -48,36 +48,25 @@ export const LeagueClientBrowser: Story = { render: () => <Wrap><LcuCard connect
 export const Display: Story = { render: () => <Wrap><DisplayCard /></Wrap> };
 const win = { info: async () => ({ version: "0.1.0", platform: "win32" }) };
 const mac = { info: async () => ({ version: "0.1.0", platform: "darwin" }) };
-/** Desktop app on Windows, defaults: the overlay switch is disabled until Live game data is on. */
-export const FeatureFlags: Story = { render: () => <Wrap options={{ live: true, overlay: true, app: win }}><FeatureFlagsCard notify={() => {}} /></Wrap> };
-/** Live game data on: the overlay switch can be turned on. */
-export const FeatureFlagsLiveOn: Story = {
+/** Desktop app on Windows, defaults: the overlay is off and its position picker is disabled. */
+export const Overlay: Story = { render: () => <Wrap options={{ live: true, overlay: true, app: win }}><OverlayCard notify={() => {}} /></Wrap> };
+/** Overlay on, Top right selected (M-036). */
+export const OverlayOn: Story = {
   render: () => (
-    <Wrap options={{ live: true, overlay: true, app: win }} settings={{ ...DEFAULT_SETTINGS, featureFlags: { liveClientData: true } }}>
-      <FeatureFlagsCard notify={() => {}} />
+    <Wrap options={{ live: true, overlay: true, app: win }} settings={{ ...DEFAULT_SETTINGS, inGameOverlay: true, overlayPosition: { horizontal: "right", vertical: "top" } }}>
+      <OverlayCard notify={() => {}} />
     </Wrap>
   ),
 };
-/** Both flags on, Top right selected (M-036); with the flags off the position picker is disabled (see FeatureFlags). */
-export const FeatureFlagsOn: Story = {
+/** Not Windows: the card says "Windows only" (main does nothing there). */
+export const OverlayNotWindows: Story = {
   render: () => (
-    <Wrap
-      options={{ live: true, overlay: true, app: win }}
-      settings={{ ...DEFAULT_SETTINGS, featureFlags: { liveClientData: true, inGameOverlay: true }, overlayPosition: { horizontal: "right", vertical: "top" } }}
-    >
-      <FeatureFlagsCard notify={() => {}} />
+    <Wrap options={{ live: true, overlay: true, app: mac }}>
+      <OverlayCard notify={() => {}} />
     </Wrap>
   ),
 };
-/** Not Windows: the overlay flag says "Windows only" (main does nothing there). */
-export const FeatureFlagsNotWindows: Story = {
-  render: () => (
-    <Wrap options={{ live: true, overlay: true, app: mac }} settings={{ ...DEFAULT_SETTINGS, featureFlags: { liveClientData: true } }}>
-      <FeatureFlagsCard notify={() => {}} />
-    </Wrap>
-  ),
-};
-export const FeatureFlagsBrowser: Story = { render: () => <Wrap><FeatureFlagsCard notify={() => {}} /></Wrap> };
+export const OverlayBrowser: Story = { render: () => <Wrap><OverlayCard notify={() => {}} /></Wrap> };
 export const VersionDev: Story = { render: () => <Wrap><VersionCard /></Wrap> };
 export const VersionDesktop: Story = {
   render: () => (

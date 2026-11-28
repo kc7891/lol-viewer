@@ -103,7 +103,7 @@ export const viewerLimit: Scene = act(
   ]).flat(),
 );
 
-// ── In game with Live Client data (feature flag liveClientData, M-025..M-029) ──
+// ── In game with Live Client data (M-025..M-029) ──
 
 const liveEvents: LcuEvent[] = [connect, ...scenarioEvents(parseScenario(liveText))];
 const livePlayerIdx = liveEvents.flatMap((e, i) => (e.type === "live-players" && e.players ? [i + 1] : []));
@@ -118,11 +118,6 @@ export const liveScenes = {
   liveEarly: replayEvents(liveEvents, liveCount(0)),
   /** Second playerlist (mid game): rows on their real lanes, gold and level differences. */
   liveMid,
-  /** Same moment with the flag off: main never polls, so no live-players event ever arrives. */
-  liveFlagOff: replayEvents(
-    liveEvents.filter((e) => e.type !== "live-players"),
-    liveCount(1) - livePlayerIdx.length,
-  ),
   /** After the correction I swapped two enemy rows; the next playerlist leaves the swap alone (M-027). */
   liveSwappedAfter: ((): Scene => {
     const swapped = act(liveMid, { type: "swapRows", side: "enemy", from: 0, to: 4 });

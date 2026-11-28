@@ -42,7 +42,7 @@ export type OverlayGateDeps = {
 };
 
 export type OverlayGate = {
-  /** inGameOverlay && liveClientData (the renderer computes it). */
+  /** The Settings > In-game overlay switch (M-043). */
   setEnabled(enabled: boolean): void;
   setPhase(phase: string): void;
   readonly enabled: boolean;

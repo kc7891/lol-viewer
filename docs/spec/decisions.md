@@ -250,6 +250,12 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - 保存先は renderer の settings（localStorage）。Roster は最大 50、Matchup は最大 100。デスクトップ（main）と LCU の変更は無い。
 - 設計: [teams-saved-design.md](./teams-saved-design.md)。
 
+## M-043 Feature Flag をやめる: Live game data と Teams は標準機能、オーバーレイは設定（2026-11-28）
+- `liveClientData`（Live game data）と `teamBalancer`（Teams）は標準機能にする。Settings のスイッチも、Feature flags カードも、`FEATURE_FLAGS` / `featureFlags` の仕組みも無くす。renderer は起動時に `live.setEnabled(true)` と `teams.setEnabled(true)` を送る（main の IPC とゲートは変えない）。Teams タブは常に出る。
+- ゲーム内オーバーレイ（M-034）と Overlay position（M-036）は、Settings の新しいカード **In-game overlay**（Display の次）に移す。スイッチ `Show the overlay while holding Tab`（`settings.inGameOverlay`、既定オフ）の直下に Overlay position。「Requires Live game data」の注記は不要になったので無くす。「Windows only」の注記は残す。
+- 保存済みの設定: `featureFlags.inGameOverlay` は `inGameOverlay` に引き継ぐ。`featureFlags` のほかのキーは捨てる。これまでスイッチをオフにしていた人も、Live game data と Teams は今後オンになる。
+- 以前の決定（M-025、M-034、M-036、M-038 ほか）にある「Feature Flag」「既定オフ」の記述は、この決定で置き換わる。
+
 ---
 
 ## 未決事項

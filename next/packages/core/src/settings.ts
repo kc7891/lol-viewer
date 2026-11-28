@@ -104,7 +104,8 @@ export const SettingsSchema = z.object({
   uiSize: UiSizeSchema.default("medium"),
   qrButton: z.boolean().default(true),
   sidebarWidth: z.number().min(SIDEBAR_WIDTH_MIN).max(SIDEBAR_WIDTH_MAX).default(300),
-  featureFlags: z.record(z.string(), z.boolean()).default({}),
+  /** In-game overlay (hold Tab, M-034). Off by default: while off the Tab key is never read. */
+  inGameOverlay: z.boolean().default(false),
   overlayPosition: OverlayPositionSchema.default({ ...DEFAULT_OVERLAY_POSITION }),
   teamPlayers: z.record(z.string(), TeamPlayerPrefSchema).default({}),
   teams: TeamsSettingsSchema.default({ ...DEFAULT_TEAMS_SETTINGS }),
@@ -118,52 +119,13 @@ export const DEFAULT_SETTINGS: Settings = {
   uiSize: "medium",
   qrButton: true,
   sidebarWidth: 300,
-  featureFlags: {},
+  inGameOverlay: false,
   overlayPosition: { ...DEFAULT_OVERLAY_POSITION },
   teamPlayers: {},
   teams: { ...DEFAULT_TEAMS_SETTINGS },
   teamRosters: [],
   teamMatchups: [],
 };
-
-export type FeatureFlagDef = { label: string; description: string; default: boolean };
-
-/** Feature flag definitions. Settings > Feature flags lists them; the stored value wins over the default. */
-export const FEATURE_FLAGS = {
-  liveClientData: {
-    label: "Live game data",
-    description:
-      "During a game, read the game's Live Client Data API on this PC (127.0.0.1:2999) every 2 seconds: " +
-      "item gold differences in the matchup, and rows moved to the real lanes. Off: no requests are made.",
-    default: false,
-  },
-  inGameOverlay: {
-    label: "In-game overlay (hold Tab)",
-    description:
-      "While you hold Tab in a game, show the matchup's item gold differences over the game window. " +
-      "Needs Live game data, Windows, and League's Window Mode set to Windowed or Borderless (not shown over Full Screen). " +
-      "Off: the key is never read.",
-    default: false,
-  },
-  teamBalancer: {
-    label: "Teams (custom match balancer)",
-    description:
-      "Split the members of a custom lobby into teams by rank and preferred lanes. " +
-      "On: reads ranks and match history from the League Client and caches them on this PC. Off: nothing is read or stored.",
-    default: false,
-  },
-} as const satisfies Record<string, FeatureFlagDef>;
-export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;
-export const FEATURE_FLAG_KEYS = Object.keys(FEATURE_FLAGS) as FeatureFlagKey[];
-
-export function isFeatureOn(s: Settings, key: FeatureFlagKey): boolean {
-  return s.featureFlags[key] ?? FEATURE_FLAGS[key].default;
-}
-/** Every defined flag back to its default; unknown stored keys are kept (M-016). */
-export function resetFeatureFlags(flags: Record<string, boolean>): Record<string, boolean> {
-  return { ...flags, ...Object.fromEntries(FEATURE_FLAG_KEYS.map((k) => [k, FEATURE_FLAGS[k].default])) };
-}
-export const flagsAtDefaults = (s: Settings): boolean => FEATURE_FLAG_KEYS.every((k) => isFeatureOn(s, k) === FEATURE_FLAGS[k].default);
 
 /** `--ui-scale` for each UI size. */
 export const UI_SCALE: Record<UiSize, number> = { small: 0.9, medium: 1, large: 1.15 };
@@ -326,10 +288,10 @@ export function parseSettings(input: unknown): Settings {
     typeof raw.sidebarWidth === "number" && Number.isFinite(raw.sidebarWidth)
       ? Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(raw.sidebarWidth)))
       : DEFAULT_SETTINGS.sidebarWidth;
-  const featureFlags: Record<string, boolean> = {};
-  if (isObject(raw.featureFlags)) {
-    for (const [k, v] of Object.entries(raw.featureFlags)) if (typeof v === "boolean") featureFlags[k] = v;
-  }
+  // The overlay used to be the feature flag `inGameOverlay`; keep a stored choice (live game data and Teams are always on now).
+  const oldFlags = isObject(raw.featureFlags) ? raw.featureFlags : {};
+  const inGameOverlay =
+    typeof raw.inGameOverlay === "boolean" ? raw.inGameOverlay : typeof oldFlags.inGameOverlay === "boolean" ? oldFlags.inGameOverlay : DEFAULT_SETTINGS.inGameOverlay;
   const rawPos = isObject(raw.overlayPosition) ? raw.overlayPosition : {};
   const horizontal = OverlayPositionSchema.shape.horizontal.safeParse(rawPos.horizontal);
   const vertical = OverlayPositionSchema.shape.vertical.safeParse(rawPos.vertical);
@@ -342,7 +304,7 @@ export function parseSettings(input: unknown): Settings {
     uiSize: uiSize.success ? uiSize.data : DEFAULT_SETTINGS.uiSize,
     qrButton: typeof raw.qrButton === "boolean" ? raw.qrButton : DEFAULT_SETTINGS.qrButton,
     sidebarWidth,
-    featureFlags,
+    inGameOverlay,
     overlayPosition,
     teamPlayers: parseTeamPlayers(raw.teamPlayers),
     teams: parseTeamsSettings(raw.teams),

@@ -30,8 +30,8 @@
 | CURRENT MATCHUP（5 行、配置規則、DnD、⧉、Refresh） | ✅ | Workspace | ↑↓ は移植しない（M-005） |
 | Cooldowns（PoC で追加した機能） | ✅ | Sidebar | 旧版にはない。既定の対象は `YOU` の行の敵（M-028） |
 | 試合中のゴールド差と対面表の補正（Live Client Data API、Feature Flag） | ✅ | `core/live.ts`、`core/workspace.ts`、`apps/desktop/src/live-core.ts` | M-025〜M-029。既定オフ。実機のゲームでは未確認。チーム合計の差（`TEAM` 行、M-033）も同じフラグで出る |
-| ゲーム内オーバーレイ（Tab を押している間だけ、ゲームの上にゴールド差の表。Feature Flag `inGameOverlay`） | 🔶 | `apps/desktop/src/overlay-core.ts`、`win-keys.ts`、`overlay-preload.ts`、`main.ts`、`apps/web/src/overlay/` | M-034。既定オフ、Windows だけ。ゲートの単体テスト、Storybook、偽のキーでの Electron E2E は済み。**実機（Windows + 本物の LoL）と Windows CI のパッケージ版では未確認**（設計書 §11） |
-| Teams: カスタムロビーのチーム分け（ランクと推定、得意レーン、手動の設定、Discord へのコピー、事前取得とキャッシュ。Feature Flag `teamBalancer`） | 🔶 | `core/teams/`、`apps/desktop/src/teams-core.ts`、`teams.ts`、`apps/web/src/components/teams/`、`scenarios/teams-custom-lobby.jsonl` | M-038、UI は M-040 で Match / People に見直し、M-041 で Match の Add people をモーダルに、M-042 でメンバーの組（`Rosters ▾`、複製を含む）とチーム分けの保存（`☆ Save`、Matchups タブ、`Open in Match`）を追加（行の中のレーンのチップとランクの札、1 案ずつの提案、人の表、好みの JSON の書き出し / 読み込み）。既定オフ。ロビーの人はタブを開かなくても自動で取る。core と desktop の単体テスト、Storybook の操作 E2E、偽の LCU の Electron E2E（フラグ、自動取得、キャッシュ、提案、コピー、People の追加、好みの書き出し → 消す → 読み込み）は済み。**実機（本物のカスタムロビー、観戦枠、LCU の速さの上限）では未確認**（spec §9.1） |
+| ゲーム内オーバーレイ（Tab を押している間だけ、ゲームの上にゴールド差の表。設定 `inGameOverlay`、M-043） | 🔶 | `apps/desktop/src/overlay-core.ts`、`win-keys.ts`、`overlay-preload.ts`、`main.ts`、`apps/web/src/overlay/` | M-034。Settings の `In-game overlay` で入れる（既定オフ）、Windows だけ。ゲートの単体テスト、Storybook、偽のキーでの Electron E2E は済み。**実機（Windows + 本物の LoL）と Windows CI のパッケージ版では未確認**（設計書 §11） |
+| Teams: カスタムロビーのチーム分け（ランクと推定、得意レーン、手動の設定、Discord へのコピー、事前取得とキャッシュ。標準機能、M-043） | 🔶 | `core/teams/`、`apps/desktop/src/teams-core.ts`、`teams.ts`、`apps/web/src/components/teams/`、`scenarios/teams-custom-lobby.jsonl` | M-038、UI は M-040 で Match / People に見直し、M-041 で Match の Add people をモーダルに、M-042 でメンバーの組（`Rosters ▾`、複製を含む）とチーム分けの保存（`☆ Save`、Matchups タブ、`Open in Match`）を追加（行の中のレーンのチップとランクの札、1 案ずつの提案、人の表、好みの JSON の書き出し / 読み込み）。ロビーの人はタブを開かなくても自動で取る。core と desktop の単体テスト、Storybook の操作 E2E、偽の LCU の Electron E2E（自動取得、キャッシュ、提案、コピー、People の追加、好みの書き出し → 消す → 読み込み）は済み。**実機（本物のカスタムロビー、観戦枠、LCU の速さの上限）では未確認**（spec §9.1） |
 | LCU 接続（プロセスのコマンドライン、lockfile、Basic 認証、TLS はループバックだけ緩める） | ✅ | `packages/lcu` | |
 | 再接続とバックオフ（上限 60 秒）、手動 Reconnect | ✅ | `startLcuConnector` | |
 | ポーリング間隔、ウォッチモード、10 体そろった後の一時停止 | ➖ | | WAMP 購読に置き換え（M-010） |
@@ -41,7 +41,7 @@
 | 新しい試合で全ビューアを閉じる | ✅ | Workspace | M-001 |
 | Settings: URL 5 つ（保存・検証・リセット） | ✅ | Settings ページ | 保存失敗で値を変えない（M-016）。https 以外は保存させない。ホストは自由（M-023）。保存すると開いているビューアも開き直す（M-021） |
 | Settings: UI サイズ（すぐ反映）、QR | ✅ | | M-012、M-009 |
-| Settings: Feature Flag の仕組みと画面 | ✅ | `core/settings.ts`、Settings の `Feature flags` カード | `liveClientData`（既定オフ）。即保存・即反映。旧版の再起動の注意は出さない |
+| Settings: In-game overlay カード（スイッチと位置） | ✅ | `core/settings.ts`、Settings の `In-game overlay` カード | M-043 で Feature Flag の仕組みをやめた（Live game data と Teams は標準機能）。即保存・即反映 |
 | Settings: Debug（対面表へ手動追加） | ✅ | | |
 | Settings: LCU check（LCU の API の確認用レポート） | ✅ | M-039。実際の League Client での確認は持ち主が行う | |
 | QR | ✅ | ペインの QR ボタン | 常時表示はしない（M-009） |
