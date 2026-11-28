@@ -395,7 +395,7 @@ export type PageBuild = {
    } as const satisfies Record<LcuWriteRoute, { method: "POST" | "DELETE" | "PATCH"; path: string }>;
    ```
 4. `LcuClient.write(w: LcuWrite, opts?: { liveClientUrl?: string }): Promise<LcuWriteResult>` — §5.2 の手順。要求は `#auth`、`Content-Type: application/json`（DELETE は本文なし）、`rejectUnauthorized: false`（既存と同じく、この要求だけ）、タイムアウト 5 秒、応答の本文は読み捨て（1 MB で打ち切り）。2xx → `{ ok: true, status }`、それ以外 → `{ ok: false, reason: "http", status }`、接続エラー → `network`、時間切れ → `timeout`。トークンは結果にもエラーにも入れない。
-5. `export async function liveClientPortState(baseUrl = process.env.LOL_LIVE_CLIENT_URL ?? "https://127.0.0.1:2999", timeoutMs = 500): Promise<"open" | "closed" | "unknown">` — `node:net` の `connect` だけ。ホストが `127.0.0.1` 以外なら `unknown`（= 拒否）。`connect` → `open`（すぐ `destroy`）、`ECONNREFUSED` → `closed`、それ以外 → `unknown`。ポートが URL に無ければ https 443 / http 80。
+5. `export async function liveClientPortState(baseUrl = "https://127.0.0.1:2999", timeoutMs = LIVE_CLIENT_PORT_TIMEOUT_MS /* 3000 */): Promise<"open" | "closed" | "unknown">` — `node:net` の `connect` だけ。ホストが `127.0.0.1` 以外なら `unknown`（= 拒否）。`connect` → `open`（すぐ `destroy`）、`ECONNREFUSED` → `closed`、それ以外 → `unknown`。ポートが URL に無ければ https 443 / http 80。
 6. `LcuConnectorOptions` に `liveClientUrl?: string`（テスト用）。`LcuConnector` に `write: (w: LcuWrite) => Promise<LcuWriteResult>`（接続していなければ `{ ok: false, reason: "not-connected" }`）。
 7. `READ_ONLY_PATHS`、購読、`get()`、`probe()` は変えない（ルーンページは購読しない。購読すると記録や resync にも乗るため）。
 
@@ -697,7 +697,7 @@ export function scanDiagnostics(url: string, raw: unknown, reason?: string): str
 - アプリのページが無い: 空きがあれば `LoL Viewer` を POST（以後これを使い回す）。**空きが無ければ何も上書きせず**止め、1 つ空けてもらう（§11 の `pages-full`）。上書きのオプションは作らない（持ち主の判断）。
 
 ### 9.3 ポートの確認（`liveClientPortState`）
-§7.3 の 5。`LOL_LIVE_CLIENT_URL` を見るので、E2E では書き込みを試すテストでこの変数を偽 LCU に向けない（向けると `open` になり、書き込みが断られる。それ自体は §13.2 で確かめる）。
+§7.3 の 5。既定の接続先は固定の `https://127.0.0.1:2999` で、環境変数は読まない（変数で門を無効にできないように）。E2E で動かせるのは `LOL_VIEWER_E2E=1` のときの `LOL_LIVE_CLIENT_URL` だけで、書き込みを試すテストではこの変数を偽 LCU に向けない（向けると `open` になり、書き込みが断られる。それ自体は §13.2 で確かめる）。
 
 ### 9.4 ページの計画（`planRunePage`、`pagesState`）
 ```ts
@@ -971,7 +971,7 @@ export function runeReadiness(i: {
 | error `game-in-progress` | warn | `Not available during a game. Nothing was changed.`（`afterDelete`: `A game started while applying: the LoL Viewer rune page was removed and not created again. It will be created on the next apply.`） |
 | error `pages-full` | warn | `Rune pages are full. Delete one page in the League Client — LoL Viewer will then create its own page and reuse it from then on.` |
 | error `lcu-rejected` | warn | `The League Client refused the rune page (HTTP n). Nothing was changed.`（`afterDelete`: `The League Client refused the rune page (HTTP n). The LoL Viewer page was removed; it will be created on the next apply.`） |
-| error `lcu-unavailable` | warn | `The League Client did not answer. Nothing was changed.`（`afterDelete` は lcu-rejected と同じ後半） |
+| error `lcu-unavailable` | warn | `The League Client did not answer. Nothing was changed.`（`afterDelete` は lcu-rejected と同じ後半）。要求を送った後の timeout / 接続切れ（`noAnswer`）は `The League Client did not answer in time. The change may have been applied. Check your rune page.`（`afterDelete`: `… The LoL Viewer page was removed and the new one may or may not have been created. Check your rune page.`） |
 
 ---
 
@@ -1171,3 +1171,9 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 9. **E2E**: `input-event` は `sendInputEvent`（`mouseDown` → `mouseUp`）で Linux の Electron 45.2.2 でも出た（Plan B は不要）。`stats.scans` の増えは 1 か 2。1 回の読み取りの時間は `scan-median-ms` の注記に残る（切り詰めた fixture での値）。
 10. **jsdom**: `packages/core` の devDependencies に `jsdom` 26.1.0 と `@types/jsdom` 21.1.7（jsdom 26 に合う版）を固定で足した。
 11. 実機でしか確かめられないこと（§14）は、すべて未確認のまま。
+12. **PR #180 のレビュー指摘への修正（2026-11-28）**:
+    - **ポートの確認（`packages/lcu`）**: Windows では閉じた 127.0.0.1 のポートへの接続が拒否されるまで 1〜2 秒かかる（SYN の再送）ため、500 ms の打ち切りではすべての書き込みが `game-running` になる。`LIVE_CLIENT_PORT_TIMEOUT_MS = 3000` にした（`ECONNREFUSED` だけが `closed`。`open` と `unknown` は拒否のまま）。`write()` は新しい gameflow-phase の GET とポートの確認を `Promise.all` で同時に走らせ、両方通らなければ何も送らない。理由の順は変えない（invalid → phase-unknown / phase → game-running → not-app-page）。待ちが最大 3 秒 × 書き込み 3 回になるので、E2E の適用待ちを 20 秒にした（適用そのものにタイムアウトは無い）。拒否の時間は Windows の CI でも確かめる: `e2e/electron-runes.spec.ts` の先頭の 1 件が、閉じたループバックのポートで `liveClientPortState` が 3 秒未満で `closed` を返すことを確かめる（`next-windows.yml` は全 Electron spec を流すので、ワークフローは変えていない）。
+    - **環境変数**: 書き込みの門の既定の接続先は固定の `https://127.0.0.1:2999`（`LOL_LIVE_CLIENT_URL` は読まない）。変えられるのは呼び出し側が渡す `liveClientUrl` だけで、`apps/desktop` は `LOL_VIEWER_E2E=1` のときだけ `LOL_LIVE_CLIENT_URL` を渡す（`e2e-env.ts`、`e2eSavePath` と同じ形）。Live Client Data のポーラーは別の処理で、従来どおり環境変数を読む。
+    - **monitor**: 進行中の scan / pages 読み取りに epoch（と view の世代）を付け、古いものが新しいものの進行中フラグを消さないようにした。同じ id で作り直された view の「待っている再スキャン」は捨てない。`navigated` の後は、結果に関わらず 1 秒後に 1 回だけ読み直す（URL が変わるので「変わらなかったら」を判定できない）。DOM と URL のチャンピオンの照合は、scan の結果に DOM 側のチャンピオンの印が無いため入れていない。`loaded` / `navigated` / `shown` / `input` はスキャン対象でない view（隠れている、キャッシュ中、ウィンドウが最小化）ではタイマーを作らず、あるタイマーは消す。
+    - **メッセージ**: 書き込みを送った後の timeout / 接続切れは `noAnswer`（`RuneApplyResult` と `SpellsOutcome.failed`）で、「変更されたかもしれない」と伝える（上の §11 の表）。
+13. **スクリーンショット（変更前後）**: [screenshots/rune-import/](./screenshots/rune-import/)。変更前（`before-*`）は main の同じペイン（Runes の行が無い）、変更後（`after-*`）はこのブランチの E2E / Storybook の画像。

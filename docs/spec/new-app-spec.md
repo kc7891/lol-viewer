@@ -443,7 +443,7 @@ MatchState が届くたびに、次の順に処理する。
 - `LOL_VIEWER_WEB_URL`: UI を開発サーバーから読む。
 - `LOL_VIEWER_HUB_PORT`: MatchState を `127.0.0.1` の WebSocket で配信する（トークン必須、Host / Origin を検査）。ブラウザ（`?hub=`）や別画面から同じ MatchState を見られる。
 - `LOL_LCU_LOCKFILE`: 偽の LCU（`tools/fake-lcu`）を指す lockfile。
-- `LOL_LIVE_CLIENT_URL`: Live Client Data API のベース URL（テストでは偽の LCU。`127.0.0.1` だけ）。記録機能と、フラグ ON の試合中に使う。偽の LCU は `/liveclientdata/` への GET を `liveClientRequests` に記録する。
+- `LOL_LIVE_CLIENT_URL`: Live Client Data API のベース URL（テストでは偽の LCU。`127.0.0.1` だけ）。記録機能と、フラグ ON の試合中に使う。偽の LCU は `/liveclientdata/` への GET を `liveClientRequests` に記録する。Rune import の書き込みの門が見るゲームのポート（127.0.0.1:2999、3 秒以内に接続が拒否されたときだけ「閉じている」）は、`LOL_VIEWER_E2E=1` のときだけこの変数で動かせる（本番では固定）。
 - `LOL_VIEWER_E2E=1` のとき `globalThis.__lolViewer.live`（`enabled`、`polling`）を公開する。
 - `LOL_VIEWER_E2E=1`: 多重起動のロックを使わず、診断用のオブジェクトを公開する。
 - ブラウザ単体（Vite / Storybook）では、`scenarios/*.jsonl` を本物の reducer で再生するモックで動く。外部ページは「External page」のプレースホルダー（URL と新しいタブで開くリンク）。
