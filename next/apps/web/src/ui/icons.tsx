@@ -149,3 +149,17 @@ export const IconMore = (p: P) => (
     <circle cx="19" cy="12" r="1.8" />
   </Icon>
 );
+
+/** Rune import (M-043): a keystone-like diamond with a dot. */
+export const IconRunes = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 3l8 9-8 9-8-9z" />
+    <circle cx="12" cy="12" r="2" />
+  </Icon>
+);
+export const IconInfo = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v6M12 7.5v.01" />
+  </Icon>
+);

@@ -1001,6 +1001,121 @@ code {
 .quick-pick:disabled {
   opacity: 0.35;
 }
+/* Runes row (Rune import, M-043): the fourth row of the pane header */
+.runes-row {
+  gap: 0.2rem;
+}
+.runes-group {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.runes-btn {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  height: 1.7rem;
+  padding: 0 0.55rem;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.runes-btn svg {
+  flex: none;
+}
+.runes-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.runes-btn:hover:not([aria-disabled="true"]) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.runes-btn[aria-disabled="true"] {
+  background: var(--bg-3);
+  border-color: var(--line-strong);
+  color: var(--text-3);
+  cursor: default;
+}
+.runes-row[data-applying="true"] .runes-btn {
+  cursor: progress;
+}
+.runes-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: var(--radius-s);
+  cursor: help;
+}
+.runes-status[data-kind="warn"] {
+  color: var(--warn);
+}
+.runes-status[data-kind="info"] {
+  color: var(--text-2);
+}
+.runes-status:hover,
+.runes-status:focus-visible {
+  background: var(--bg-3);
+}
+.runes-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.runes-reasons {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  overflow-y: auto;
+  background: var(--bg-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--text-1);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.runes-reason {
+  display: flex;
+  gap: 0.4rem;
+}
+.runes-reason-icon {
+  flex: none;
+  margin-top: 0.1rem;
+}
+.runes-reason[data-kind="block"] .runes-reason-icon {
+  color: var(--warn);
+}
+.runes-reason[data-kind="note"] .runes-reason-icon {
+  color: var(--text-2);
+}
+.runes-reason-body span {
+  color: var(--text-2);
+}
+.runes-code {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+}
+
 .pane-body {
   position: relative;
   flex: 1;

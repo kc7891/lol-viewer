@@ -1,18 +1,35 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useReducer } from "react";
-import { workspaceReducer } from "@lol-viewer/core";
-import { DEFAULT_SETTINGS } from "@lol-viewer/core";
-import { act, champ, scenes, type Scene } from "../fixtures.ts";
+import { DEFAULT_SETTINGS, viewerUrl, workspaceReducer } from "@lol-viewer/core";
+import type { RunesPageStatus, RunesStatus } from "@lol-viewer/protocol";
+import { act, champ, DARIUS_BROKEN_STATUS, RUNE_PAGE_STATUSES, runesNotDetected, runesScenes, runesStatusOf, scenes, viewStatusOf, type Scene } from "../fixtures.ts";
 import { Harness } from "../storyHelpers.tsx";
-import { ViewerPane, type PanelKind } from "./ViewerPane.tsx";
+import { ViewerPane, viewIdOf, type PanelKind } from "./ViewerPane.tsx";
+
+type RunesDemo = {
+  /** What main pushed for this pane's view. */
+  page: RunesPageStatus | null;
+  pages?: RunesStatus["pages"];
+  /** Open the reasons popover. */
+  open?: boolean;
+};
 
 /** A pane wired to a real workspace reducer, so the buttons work in Storybook too. */
-function PaneDemo({ scene, initialPanel, qrEnabled = true }: { scene: Scene; initialPanel?: PanelKind; qrEnabled?: boolean }) {
+function PaneDemo({ scene, initialPanel, qrEnabled = true, runes }: { scene: Scene; initialPanel?: PanelKind; qrEnabled?: boolean; runes?: RunesDemo }) {
   const [ws, dispatch] = useReducer(workspaceReducer, scene.ws);
   const viewer = ws.viewers[0]!;
+  const viewId = viewIdOf(viewer);
+  const url = viewerUrl(viewer, DEFAULT_SETTINGS.urls);
   return (
-    <Harness match={scene.match} height={460} width={560}>
-      <div className="story-frame" style={{ flex: 1, minHeight: 0, display: "flex" }}>
+    <Harness
+      match={scene.match}
+      height={runes?.open ? 640 : 460}
+      width={560}
+      {...(runes && url
+        ? { viewStatuses: [viewStatusOf(viewId, url)], bridgeOptions: { runes: { status: runesStatusOf(viewId, runes.page, runes.pages) } } }
+        : {})}
+    >
+      <div className="story-frame" style={{ flex: 1, minHeight: 0, display: "flex", marginTop: runes?.open ? 180 : 0 }}>
         <ViewerPane
           viewer={viewer}
           ws={ws}
@@ -21,6 +38,8 @@ function PaneDemo({ scene, initialPanel, qrEnabled = true }: { scene: Scene; ini
           qrEnabled={qrEnabled}
           notify={() => {}}
           initialPanel={initialPanel}
+          runeImport={runes !== undefined}
+          initialRunesOpen={runes?.open ?? false}
         />
       </div>
     </Harness>
@@ -55,3 +74,10 @@ export const Aram: Story = { render: () => <PaneDemo scene={aram} /> };
 /** No champion yet: the picker is open from the start. */
 export const NoChampion: Story = { render: () => <PaneDemo scene={empty} /> };
 export const NoQrButton: Story = { render: () => <PaneDemo scene={build} qrEnabled={false} /> };
+
+/** Rune import on (M-043): the Runes row is the fourth row of the header. Aatrox's Highest Win page is ready. */
+export const RunesRowReady: Story = { render: () => <PaneDemo scene={runesScenes.champSelect} runes={{ page: RUNE_PAGE_STATUSES.ready }} /> };
+/** In game the button stops and the reason says why. */
+export const RunesRowInGame: Story = { render: () => <PaneDemo scene={runesScenes.inGame} runes={{ page: RUNE_PAGE_STATUSES.ready, open: true }} /> };
+/** Darius' page lost its rune summary (layout changed), I am Aatrox and the rune pages are full: every reason is listed, above the page. */
+export const RunesRowNotDetected: Story = { render: () => <PaneDemo scene={runesNotDetected} runes={{ page: DARIUS_BROKEN_STATUS, pages: "full", open: true }} /> };

@@ -52,9 +52,9 @@ export function useMatchState(): MatchState {
 /** Latest ViewStatus per viewId (current URL, back/forward, loading). Empty where there are no native views. */
 const ViewStatusContext = createContext<ReadonlyMap<string, ViewStatus>>(new Map());
 
-export function ViewStatusProvider({ children }: { children: ReactNode }) {
+export function ViewStatusProvider({ children, initial }: { children: ReactNode; /** Stories: statuses that exist from the start. */ initial?: readonly ViewStatus[] }) {
   const views = useBridge().views;
-  const [map, setMap] = useState<ReadonlyMap<string, ViewStatus>>(new Map());
+  const [map, setMap] = useState<ReadonlyMap<string, ViewStatus>>(() => new Map((initial ?? []).map((s) => [s.viewId, s])));
   useEffect(() => {
     if (!views) return;
     return views.onStatus((s) => setMap((m) => new Map(m).set(s.viewId, s)));

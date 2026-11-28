@@ -71,6 +71,11 @@ export function App({
   useEffect(() => {
     bridge.teams?.setEnabled(teamsOn);
   }, [bridge, teamsOn]);
+  // M-043: Rune import. Off (the default): no Runes row, and main neither reads LoLalytics pages nor accepts runes:apply.
+  const runesOn = isFeatureOn(settings, "runeImport");
+  useEffect(() => {
+    bridge.runes?.setEnabled(runesOn);
+  }, [bridge, runesOn]);
   const updateStatus = useUpdateStatus();
   const updateDot = updateAvailable ?? (updateStatus?.state === "available" || updateStatus?.state === "downloaded");
   const [ws, dispatch] = useWorkspace(match, initialWs);
@@ -190,6 +195,7 @@ export function App({
                 notify={notify}
                 initialPanels={initialPanels}
                 onAdd={add}
+                runeImport={runesOn && !!bridge.runes}
               />
             </main>
           </div>

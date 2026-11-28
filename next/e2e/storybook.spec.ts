@@ -1357,3 +1357,95 @@ test("Teams layout: ☆ Save sits on the row of ◀ n / N ▶ at 1280px, and the
   await open(page, "screens-teams--matchups-list");
   expect(await style(".matchup-search")).toBe(people);
 });
+
+// ── Rune import (feature flag runeImport, M-043) ──
+
+test("Runes row: pressing Ready shows Runes… and then the toast from the mock League Client", async ({ page }) => {
+  await open(page, "components-runesrow--ready");
+  const row = page.locator(".runes-row").first();
+  await expect(row).toHaveAttribute("data-ready", "true");
+  const btn = row.getByRole("button", { name: "Apply runes: Highest Win" });
+  await expect(btn).toHaveText("Runes · Highest Win");
+  await expect(row.locator(".runes-detail")).toHaveText("Conqueror + Resolve · Flash + Ignite");
+  await expect(row.locator(".runes-status")).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
+  await btn.click();
+  await expect(row.getByRole("button", { name: "Applying runes" })).toHaveText("Runes…");
+  await expect(row.getByRole("button", { name: "Apply runes: Highest Win" })).toBeVisible();
+});
+
+test("Runes row: in game the button is disabled and the warning explains it on focus", async ({ page }) => {
+  await open(page, "components-runesrow--in-game");
+  const row = page.locator(".runes-row").first();
+  await expect(row).toHaveAttribute("data-blocked", "in-game");
+  await expect(row.getByRole("button", { name: "Apply runes" })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape"); // the story opens the popover; close it, then open it by focus
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await row.locator(".runes-status").focus();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText("In game");
+  // upward: its bottom edge is above the row
+  const t = await tip.boundingBox();
+  const r = await row.boundingBox();
+  expect(t!.y + t!.height).toBeLessThanOrEqual(r!.y);
+});
+
+test("Runes row: several reasons are listed in the fixed order, with the first one and +2 beside the button", async ({ page }) => {
+  await open(page, "components-runesrow--multiple-reasons");
+  const row = page.locator(".runes-row").first();
+  await expect(row.locator(".runes-detail")).toHaveText("Rune summary not found · summary-not-found +2");
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toBeVisible();
+  await expect(tip.locator(".runes-reason")).toHaveCount(3);
+  await expect(tip.locator(".runes-reason").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.code))).resolves.toEqual(["summary-not-found", "wrong-champion", "pages-full"]);
+  await expect(row.locator(".runes-status")).toHaveAttribute("aria-label", "3 problems: Rune summary not found; Wrong champion; Rune pages full");
+});
+
+test("Runes row: a note only (outside champ select) keeps the button usable and shows ⓘ", async ({ page }) => {
+  await open(page, "components-runesrow--spells-skipped-note");
+  const row = page.locator(".runes-row").first();
+  await expect(row.getByRole("button", { name: "Apply runes: Highest Win" })).toHaveAttribute("aria-disabled", "false");
+  await expect(row.locator(".runes-status")).toHaveAttribute("data-kind", "info");
+  await expect(page.getByRole("tooltip")).toContainText("Spells skipped");
+});
+
+test("Runes row: Copy diagnostics appears only when a page reason has them", async ({ page }) => {
+  await open(page, "components-runesrow--summary-not-found");
+  await expect(page.locator(".runes-row").first().getByRole("button", { name: "Copy rune detection diagnostics" })).toBeVisible();
+  await open(page, "components-runesrow--ready");
+  await expect(page.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
+  await open(page, "components-runesrow--in-game");
+  await expect(page.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
+});
+
+test("Runes row: with the flag off a pane has no Runes row", async ({ page }) => {
+  await open(page, "components-viewerpane--build");
+  await expect(page.locator(".runes-row")).toHaveCount(0);
+});
+
+test("Runes row in a pane: the popover sits above the row, never over the page area", async ({ page }) => {
+  await open(page, "components-viewerpane--runes-row-not-detected");
+  const row = page.locator(".runes-row");
+  await expect(row).toHaveAttribute("data-blocked", "summary-not-found");
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toBeVisible();
+  const t = await tip.boundingBox();
+  const r = await row.boundingBox();
+  const body = await page.locator(".pane-body").boundingBox();
+  expect(t!.y + t!.height).toBeLessThanOrEqual(r!.y);
+  expect(t!.y + t!.height).toBeLessThanOrEqual(body!.y);
+});
+
+test("Toasts: every Rune import message is shown", async ({ page }) => {
+  await open(page, "components-toasts--rune-messages");
+  await expect(page.locator(".toast")).toHaveCount(21);
+  await expect(page.locator(".toast").first()).toContainText("Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash");
+});
+
+test("Settings: the Rune import flag is off by default and says what it does", async ({ page }) => {
+  await open(page, "components-settingscards--feature-flags");
+  const sw = page.getByRole("switch", { name: "Rune import (LoLalytics)" });
+  await expect(sw).not.toBeChecked();
+  await expect(page.locator("#flag-runeImport-desc")).toContainText("never during a game");
+});

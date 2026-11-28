@@ -22,13 +22,15 @@ export type PaneStripProps = {
   initialPanels?: Record<number, PanelKind>;
   /** The "add viewer" action for the empty state. */
   onAdd: () => void;
+  /** Rune import (M-043): show the Runes row in every pane. */
+  runeImport?: boolean;
 };
 
 /**
  * The pane row: visible viewers side by side, equal widths after every addition,
  * drag the handle between two panes to trade width (min 300), scroll sideways when they do not fit.
  */
-export function PaneStrip({ ws, dispatch, templates, qrEnabled, highlightId, notify, initialPanels, onAdd }: PaneStripProps) {
+export function PaneStrip({ ws, dispatch, templates, qrEnabled, highlightId, notify, initialPanels, onAdd, runeImport = false }: PaneStripProps) {
   const visible: Viewer[] = ws.viewers.filter((v) => !v.hidden);
   const scroller = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -111,6 +113,7 @@ export function PaneStrip({ ws, dispatch, templates, qrEnabled, highlightId, not
               highlighted={highlightId === v.id}
               notify={notify}
               initialPanel={initialPanels?.[v.id] ?? null}
+              runeImport={runeImport}
             />
             {i < visible.length - 1 && (
               <div

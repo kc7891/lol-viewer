@@ -259,10 +259,11 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - **試合中は書き込まない**: `packages/lcu` が各書き込みの直前に gameflow-phase を GET し直し、ルーンは None / Lobby / Matchmaking / ReadyCheck / ChampSelect、スペルは ChampSelect でだけ送る（それ以外・不明は拒否）。ゲームの Live Client Data API のポート（127.0.0.1:2999）が開いているときも送らない。途中でフェーズが変わったら、その後の書き込みは送らない。
 - ルーンページは `LoL Viewer` の 1 つだけを常に使い回す（DELETE → POST。複数あれば id の最も小さいもの、残りは触らない）。無ければ空きに作り、空きが無ければ何も上書きせず 1 つ空けてもらう。ユーザーのページとプリセットには触れない。スペルは今 Flash を置いている側を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば常に止める。セレクトの外ではルーンだけ設定する。
 - ルーンの系統とスペルの表は Data Dragon から生成して同梱する（`pnpm champion-data`、`runes.json` / `spells.json`）。
+- 持ち主の回答（2026-11-28）: (1) 実機で PUT が使えると分かったら DELETE → POST を PUT 1 回に置き換えてよい（承認済み。未確認のため今は DELETE → POST のまま。やるときは別の決定として書く）。(2) Riot Developer Portal には登録しない。(3) アイテムセットは範囲外で予定なし。
 - 設計: [rune-import-design.md](./rune-import-design.md)。
 
 ---
 
 ## 未決事項
 
-現在なし（M-043 の残りの検討事項は [rune-import-design.md](./rune-import-design.md) §15.2。実装は止めない）。
+現在なし。
