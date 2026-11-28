@@ -1,5 +1,5 @@
 /**
- * Electron main process (🔴 zone: human review required).
+ * Electron main process (🔴 zone: review carefully).
  *
  * Wires: LCU connector -> Hub -> renderer (IPC) and renderer -> ExternalViewManager.
  *

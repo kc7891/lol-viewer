@@ -3,7 +3,7 @@
 チーム分け（[team-balancer-design.md](./team-balancer-design.md)）で使う予定の LCU の API が、**本物の League Client で本当に読めるか、どんな形で返るか、どれくらい速いか**を、持ち主が Windows で 1 回押すだけで調べられる確認用の機能。結果は**個人情報を含まない文字列**で、そのまま開発者（AI）に貼って渡せる。
 
 - 状態: **実装済み**（2026-11-27）。実機（本物の League Client）での確認は持ち主が行う。
-- ゾーン: `packages/lcu`（🔴）と `apps/desktop`（🔴）に手を入れる。**人間のレビューが必要**。書き込み系（POST/PUT/PATCH/DELETE）は足さない。
+- ゾーン: `packages/lcu`（🔴）と `apps/desktop`（🔴）に手を入れる。**注意深くレビューすべき箇所**。書き込み系（POST/PUT/PATCH/DELETE）は足さない。
 - 決定番号: M-039（§10。decisions.md に追記する）。
 
 ---

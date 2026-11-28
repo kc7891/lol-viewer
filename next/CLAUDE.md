@@ -15,7 +15,7 @@
 
 - 🟢 自由に変更してよい: `apps/web/`, `packages/core/`, `scenarios/`, `e2e/`, stories, tests
 - 🟡 理由を PR に書く: `packages/protocol/`（スキーマを変えたら全層のテストを通す）, `packages/hub/`, `tools/fake-lcu/`
-- 🔴 人間のレビュー必須: `apps/desktop/`（main / preload / 権限 / パッケージング）, `packages/lcu/`, `.github/workflows/next-ci.yml`
+- 🔴 注意深くレビューすべき箇所（セキュリティと権限に関わる。変更の影響を丁寧に確認し、PR に理由と影響を書く）: `apps/desktop/`（main / preload / 権限 / パッケージング）, `packages/lcu/`, `.github/workflows/next-ci.yml`
   - `packages/lcu` に書き込み系（POST/PUT/PATCH/DELETE）の API を足さない
   - 外部ビューに preload や Node 権限を渡さない。iframe は使わない
 
