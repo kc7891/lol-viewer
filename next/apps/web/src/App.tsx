@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { canAddViewer, defaultCooldownChampion, isFeatureOn, liveGameUrl, MAX_VIEWERS, type Side, type UrlTemplateKey, type UrlTemplates, type Workspace } from "@lol-viewer/core";
+import { canAddViewer, defaultCooldownChampion, liveGameUrl, MAX_VIEWERS, type Side, type UrlTemplateKey, type UrlTemplates, type Workspace } from "@lol-viewer/core";
 import { SuppressViews, useBridge, useMatchState, useUpdateStatus } from "./bridge/context.tsx";
 import { CooldownPanel } from "./components/CooldownPanel.tsx";
 import { LivePage } from "./components/LivePage.tsx";
@@ -50,14 +50,14 @@ export function App({
   const bridge = useBridge();
   const rawMatch = useMatchState();
   const { settings, update } = useSettings();
-  const liveOn = isFeatureOn(settings, "liveClientData");
-  // M-025: with the flag off the app behaves as before, whatever the bridge sends.
-  const match = useMemo(() => (liveOn || rawMatch.live == null ? rawMatch : { ...rawMatch, live: null }), [rawMatch, liveOn]);
+  const match = rawMatch;
+  // Live game data (M-025) and Teams (M-038) are standard features: main is always told to run them.
   useEffect(() => {
-    bridge.live?.setEnabled(liveOn);
-  }, [bridge, liveOn]);
-  // M-034: the in-game overlay needs the live data too.
-  const overlayOn = liveOn && isFeatureOn(settings, "inGameOverlay");
+    bridge.live?.setEnabled(true);
+    bridge.teams?.setEnabled(true);
+  }, [bridge]);
+  // M-034: the in-game overlay is a setting (Settings > In-game overlay); it needs the live data, which is always on.
+  const overlayOn = settings.inGameOverlay;
   useEffect(() => {
     bridge.overlay?.setEnabled(overlayOn);
   }, [bridge, overlayOn]);
@@ -66,11 +66,6 @@ export function App({
   useEffect(() => {
     if (overlayOn) bridge.overlay?.setPosition({ horizontal: overlayH, vertical: overlayV });
   }, [bridge, overlayOn, overlayH, overlayV]);
-  // M-038: Teams. Off (the default): no tab, and main neither fetches nor touches its cache file.
-  const teamsOn = isFeatureOn(settings, "teamBalancer");
-  useEffect(() => {
-    bridge.teams?.setEnabled(teamsOn);
-  }, [bridge, teamsOn]);
   const updateStatus = useUpdateStatus();
   const updateDot = updateAvailable ?? (updateStatus?.state === "available" || updateStatus?.state === "downloaded");
   const [ws, dispatch] = useWorkspace(match, initialWs);
@@ -80,9 +75,7 @@ export function App({
   }, [bridge, overlayOn, ws.rows]);
   const { toasts, push: notify, dismiss } = useToasts(initialToasts, autoDismissToasts);
 
-  const [pageChoice, setPage] = useState<Page>(initialPage);
-  // The flag turned off while Teams was open: back to the viewers.
-  const page: Page = pageChoice === "teams" && !teamsOn ? "viewers" : pageChoice;
+  const [page, setPage] = useState<Page>(initialPage);
   const [focusLcu, setFocusLcu] = useState(0);
   const [liveNav, setLiveNav] = useState(0);
 
@@ -143,7 +136,6 @@ export function App({
       <TopBar
         page={page}
         onPage={setPage}
-        showTeams={teamsOn}
         connection={match.connection}
         phase={match.phase}
         updateAvailable={updateDot}
@@ -204,11 +196,9 @@ export function App({
           initialQr={initialLiveQr}
         />
 
-        {teamsOn && (
-          <div className="page teams-wrap" hidden={page !== "teams"}>
-            <TeamsPage notify={notify} initial={teamsInitial} visible={page === "teams"} />
-          </div>
-        )}
+        <div className="page teams-wrap" hidden={page !== "teams"}>
+          <TeamsPage notify={notify} initial={teamsInitial} visible={page === "teams"} />
+        </div>
 
         <div className="page settings-wrap" hidden={page !== "settings"}>
           <SettingsPage

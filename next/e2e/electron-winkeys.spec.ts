@@ -57,7 +57,7 @@ test("the real key source loads koffi and calls GetAsyncKeyState, GetClassNameW 
   if (r!.rect) expect(r!.rect.width).toBeGreaterThan(0); // the foreground window's bounds, when there is one
 });
 
-test("with both flags on and a game in progress, the gate keeps polling the real key", async () => {
+test("with the overlay on and a game in progress, the gate keeps polling the real key", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
   for (const l of lines) {
     if (l.t > 5000) break; // in game (the same moment as electron-overlay.spec.ts)
@@ -65,7 +65,7 @@ test("with both flags on and a game in progress, the gate keeps polling the real
     await page.waitForTimeout(10);
   }
   await expect.poll(() => app.evaluate(() => (globalThis as any).__lolViewer.hub.state.phase as string)).toBe("InProgress");
-  await app.evaluate(() => (globalThis as any).__lolViewer.overlay.setEnabled(true)); // as the renderer does with both flags on
+  await app.evaluate(() => (globalThis as any).__lolViewer.overlay.setEnabled(true)); // as the renderer does with the overlay switched on
   await new Promise((r) => setTimeout(r, 1000)); // ~20 reads of the Tab key
   const s = await app.evaluate(() => {
     const lv = (globalThis as any).__lolViewer;

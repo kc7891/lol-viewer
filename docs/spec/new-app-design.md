@@ -173,7 +173,6 @@ type Workspace = {
   - League Client（接続状態と Reconnect。押したら 1.5 秒間「Connecting…」で無効化）
   - Display（UI size: Small / Medium / Large。**すぐに反映**（M-012）。QR ボタンの表示: 既定オン）
   - Version（現在のバージョン。更新確認は配布の仕組みと一緒に後で実装する → progress.md）
-  - Feature flags（定義が空なので出さない。仕組みは core に置く）
   - Debug（チャンピオン入力（検索つき）＋ Add ally / Add enemy。結果を表示し、成功したら入力を消す）
   - Record session（PoC の記録機能を維持）
 

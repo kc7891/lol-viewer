@@ -1,14 +1,12 @@
 /**
  * Teams in the real app (M-038), against the fake LCU and the synthetic scenarios/teams-custom-lobby.jsonl:
- *  - flag off (the default): no Teams tab, no ranks / match history / names read, no cache file
- *  - flag on: the custom lobby's players are fetched on their own (9 in the team slots, the bot left out, 2 spectators),
+ *  - Teams is a standard feature: the tab is always there and the custom lobby's players are fetched on their own (9 in the team slots, the bot left out, 2 spectators),
  *    ranks and estimates appear, a spectator joins the game, a proposal and the Discord text come out,
  *    the cache file is written, and nothing but GET reaches the client
  *  - People over the real IPC: the Add panels (friends, recent players, Riot ID lookup)
  *  - lane chips and the rank badge set preferences, the proposal follows, Export writes the preferences file (LOL_VIEWER_E2E_SAVE_PATH),
  *    clearing the preferences and importing the file again restores them (M-040)
  *  - saved Rosters and Matchups (M-042) are kept in the app's settings: saved, the app is closed and started again, and they are still there
- *  - flag off again: the tab goes and the fetching stops
  * Game dates in the scenario are moved to the day the test runs (the cache only counts the last 60 days).
  */
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -49,9 +47,7 @@ const playersHeading = () => page.getByRole("region", { name: "Players" }).getBy
 const chip = (name: string) => page.getByRole("button", { name, exact: true });
 const subTab = (name: string | RegExp) => page.getByRole("tab", { name, exact: typeof name === "string" });
 const toast = () => page.locator(".toast").last();
-const flagSwitch = () => page.getByRole("region", { name: "Feature flags" }).getByRole("switch", { name: "Teams (custom match balancer)" });
 const tab = (name: string) => page.getByRole("button", { name, exact: true });
-const readsBeyondTheLobby = () => fake.getRequests.filter((u) => /\/lol-(ranked|match-history|summoner\/v2|chat)\//.test(u) || u.startsWith("/lol-summoner/v1/summoners?"));
 
 test.describe.configure({ mode: "serial" });
 
@@ -85,19 +81,10 @@ test.afterAll(async () => {
   await fake?.close();
 });
 
-test("flag off (default): no Teams tab, nothing is read, no cache file", async () => {
+test("the lobby is fetched at once, ranks and estimates appear", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
-  await expect(tab("Teams")).toHaveCount(0);
-  await page.waitForTimeout(2500); // the lobby is in the client; a fetch would have started by now
-  expect(readsBeyondTheLobby()).toEqual([]);
-  expect(existsSync(cacheFile)).toBe(false);
-  expect(await app.evaluate(() => (globalThis as any).__lolViewer.teams.enabled as boolean)).toBe(false);
-});
-
-test("flag on: the lobby is fetched at once, ranks and estimates appear", async () => {
-  await tab("Settings").click();
-  await flagSwitch().check();
   await expect(tab("Teams")).toBeVisible();
+  expect(await app.evaluate(() => (globalThis as any).__lolViewer.teams.enabled as boolean)).toBe(true);
   // Not opened yet: the fetching started anyway (Owner decision: custom lobby players are read on their own).
   await expect.poll(() => fake.getRequests.some((u) => u.startsWith("/lol-ranked/v1/ranked-stats/player-1")), { timeout: 15_000 }).toBe(true);
   // The Teams tab was never opened: no friends, friend groups or recently played were read without a user action.
@@ -299,17 +286,5 @@ test("saved Rosters and Matchups stay after the app is closed and started again"
   await page.getByRole("menuitem", { name: "E2E ten · 10 people" }).click();
   await expect(playersHeading()).toHaveText("Players 10 of 12");
   await expect(page.getByTestId("roster-line")).toHaveText("Roster: E2E ten");
-  expect(fake.rejectedWrites).toEqual([]);
-});
-
-test("flag off again: the tab goes away and nothing more is read", async () => {
-  await tab("Settings").click();
-  await flagSwitch().uncheck();
-  await expect(tab("Teams")).toHaveCount(0);
-  await page.waitForTimeout(500);
-  const before = fake.getRequests.length;
-  await page.waitForTimeout(2000);
-  expect(fake.getRequests.length).toBe(before);
-  expect(await app.evaluate(() => (globalThis as any).__lolViewer.teams.enabled as boolean)).toBe(false);
   expect(fake.rejectedWrites).toEqual([]);
 });

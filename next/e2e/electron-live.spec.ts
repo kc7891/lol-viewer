@@ -1,8 +1,7 @@
 /**
- * Live Client Data API in the real app (M-025..M-028): feature flag off => no requests,
- * on => item gold differences and lane correction without a restart, user swaps survive
- * the next poll, off => polling stops and the differences disappear, end of game => polling stops
- * and the differences stay until the next pick starts (M-031).
+ * Live Client Data API in the real app (M-025..M-028): a standard feature, no setting. In a game the app reads it
+ * and shows item gold differences and lane correction, user swaps survive the next poll,
+ * end of game => polling stops and the differences stay until the next pick starts (M-031).
  * The fake LCU also serves /liveclientdata/playerlist from scenarios/live-ingame.jsonl.
  */
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -37,9 +36,6 @@ function grabScreen(name: string) {
 
 const polling = () => app.evaluate(() => (globalThis as any).__lolViewer.live.polling as boolean);
 const enemyNames = () => page.locator(".matchup-row .side.enemy .name").allTextContents();
-const liveSwitch = () => page.getByRole("region", { name: "Feature flags" }).getByRole("switch", { name: "Live game data" });
-const toSettings = () => page.getByRole("button", { name: "Settings", exact: true }).click();
-const toViewers = () => page.getByRole("button", { name: "Viewers", exact: true }).click();
 
 async function playTo(ms: number) {
   for (const l of lines) {
@@ -73,22 +69,11 @@ test.afterAll(async () => {
   await fake?.close();
 });
 
-test("flag off (default): the Live Client API is never requested", async () => {
+test("in a game the Live Client API is read at once: differences, lane correction, cooldowns", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
+  expect(fake.liveClientRequests).toEqual([]); // not in a game yet
   await playTo(5000);
   await expect(page.locator(".top-bar, header").first()).toContainText("In Game");
-  await page.waitForTimeout(5000);
-  expect(fake.liveClientRequests).toEqual([]);
-  expect(await polling()).toBe(false);
-  await expect(page.locator(".live-diff")).toHaveCount(0);
-  expect(await enemyNames()).toEqual(["Jayce", "Karma", "Gragas", "Varus", "Pantheon"]);
-});
-
-test("turning the flag on starts reading without a restart", async () => {
-  await toSettings();
-  await liveSwitch().click();
-  await expect(liveSwitch()).toBeChecked();
-  await toViewers();
   await expect.poll(() => fake.liveClientRequests.length, { timeout: 10_000 }).toBeGreaterThan(0);
   await expect(page.locator('.matchup-row[data-lane="jungle"] .live-diff .gold')).toHaveText("+1.4k", { timeout: 10_000 });
   expect(await enemyNames()).toEqual(["Pantheon", "Gragas", "Jayce", "Varus", "Karma"]);
@@ -104,22 +89,7 @@ test("a swap made by the user survives the next poll", async () => {
   expect(await enemyNames()).toEqual(swapped);
 });
 
-test("turning the flag off stops reading and removes the differences", async () => {
-  await toSettings();
-  await liveSwitch().click();
-  await expect(liveSwitch()).not.toBeChecked();
-  await toViewers();
-  await expect(page.locator(".live-diff")).toHaveCount(0);
-  expect(await polling()).toBe(false);
-  const n = fake.liveClientRequests.length;
-  await page.waitForTimeout(5000);
-  expect(fake.liveClientRequests.length).toBeLessThanOrEqual(n + 1); // one request may have been in flight
-});
-
 test("the end of the game stops reading and keeps the differences", async () => {
-  await toSettings();
-  await liveSwitch().click();
-  await toViewers();
   await expect.poll(polling, { timeout: 10_000 }).toBe(true);
   await expect(page.locator('.matchup-row[data-lane="jungle"] .live-diff .gold')).toHaveText("+1.4k", { timeout: 10_000 });
   await playTo(7400); // EndOfGame, then Lobby

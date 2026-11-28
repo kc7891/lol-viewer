@@ -1,6 +1,6 @@
 /**
- * Live Client Data API gate (M-025): the poller runs only while the feature flag is on AND the
- * game is in progress. Off by default: nothing is requested until the renderer turns it on.
+ * Live Client Data API gate (M-025): the poller runs only while the renderer has turned it on
+ * (it always does, M-043) AND the game is in progress. Off by default: nothing is requested until the renderer turns it on.
  * Electron-free so it can be unit-tested (like log-core / update-core).
  */
 export const LIVE_POLL_MS = 2000;

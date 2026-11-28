@@ -1,12 +1,7 @@
-import { Fragment, useEffect, useRef, useState, type Dispatch } from "react";
+import { useEffect, useRef, useState, type Dispatch } from "react";
 import {
   DEFAULT_URL_TEMPLATES,
-  FEATURE_FLAGS,
-  FEATURE_FLAG_KEYS,
   firstEmptyRow,
-  flagsAtDefaults,
-  isFeatureOn,
-  resetFeatureFlags,
   getChampion,
   searchChampions,
   trimUrlTemplates,
@@ -236,76 +231,45 @@ function OverlayPositionPicker({ value, disabled, onChange }: { value: OverlayPo
   );
 }
 
-export function FeatureFlagsCard({ notify }: { notify: (text: string, kind?: ToastKind) => void }) {
+/** Settings > In-game overlay (M-034, M-036): the switch and where the table sits. Needs the live game data, which is always on. */
+export function OverlayCard({ notify }: { notify: (text: string, kind?: ToastKind) => void }) {
   const { settings, update } = useSettings();
-  const desktop = useBridge().live != null;
   const platform = usePlatform();
-  if (FEATURE_FLAG_KEYS.length === 0) return null;
-  const liveOn = isFeatureOn(settings, "liveClientData");
+  const on = settings.inGameOverlay;
+  const windowsOnly = platform !== undefined && platform !== "win32";
   return (
-    <section className="card" aria-label="Feature flags">
-      <h2>Feature flags</h2>
-      <p className="desc">Optional features. Changes apply at once.</p>
-      {FEATURE_FLAG_KEYS.map((k) => {
-        const def = FEATURE_FLAGS[k];
-        // M-034: the overlay needs Live game data; it shows as off while that is off.
-        const needsLive = k === "inGameOverlay";
-        const blocked = needsLive && !liveOn;
-        const on = isFeatureOn(settings, k) && !blocked;
-        const windowsOnly = needsLive && platform !== undefined && platform !== "win32";
-        return (
-          <Fragment key={k}>
-            <div className="setting-row flag-row">
-              <div className="flag-text">
-                <label className="setting-label" htmlFor={`flag-${k}`}>
-                  {def.label}
-                </label>
-                <span className="hint" id={`flag-${k}-desc`}>
-                  {def.description}
-                </span>
-                {blocked && (
-                  <span className="hint flag-note" data-testid={`flag-${k}-requires`}>
-                    Requires Live game data
-                  </span>
-                )}
-                {windowsOnly && (
-                  <span className="hint flag-note" data-testid={`flag-${k}-windows-only`}>
-                    Windows only
-                  </span>
-                )}
-              </div>
-              <input
-                id={`flag-${k}`}
-                type="checkbox"
-                role="switch"
-                className="switch"
-                checked={on}
-                disabled={blocked}
-                aria-describedby={`flag-${k}-desc`}
-                onChange={(e) => {
-                  update({ featureFlags: { ...settings.featureFlags, [k]: e.target.checked } });
-                  notify(`${def.label}: ${e.target.checked ? "on" : "off"}.`, "success");
-                }}
-              />
-            </div>
-            {needsLive && <OverlayPositionPicker disabled={!on} value={settings.overlayPosition} onChange={(overlayPosition) => update({ overlayPosition })} />}
-          </Fragment>
-        );
-      })}
-      {!desktop && <p className="desc muted">Live game data is read by the desktop app.</p>}
-      <div className="card-actions">
-        <button
-          type="button"
-          className="btn ghost"
-          disabled={flagsAtDefaults(settings)}
-          onClick={() => {
-            update({ featureFlags: resetFeatureFlags(settings.featureFlags) });
-            notify("Feature flags reset to defaults.", "success");
+    <section className="card" aria-label="In-game overlay">
+      <h2>In-game overlay</h2>
+      <p className="desc">Changes apply at once.</p>
+      <div className="setting-row flag-row">
+        <div className="flag-text">
+          <label className="setting-label" htmlFor="overlay-switch">
+            Show the overlay while holding Tab
+          </label>
+          <span className="hint" id="overlay-switch-desc">
+            While you hold Tab in a game, show the matchup's item gold differences over the game window. Needs Windows and League's Window Mode set to Windowed or Borderless
+            (not shown over Full Screen). Off: the key is never read.
+          </span>
+          {windowsOnly && (
+            <span className="hint flag-note" data-testid="overlay-windows-only">
+              Windows only
+            </span>
+          )}
+        </div>
+        <input
+          id="overlay-switch"
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={on}
+          aria-describedby="overlay-switch-desc"
+          onChange={(e) => {
+            update({ inGameOverlay: e.target.checked });
+            notify(`In-game overlay: ${e.target.checked ? "on" : "off"}.`, "success");
           }}
-        >
-          Reset flags to defaults
-        </button>
+        />
       </div>
+      <OverlayPositionPicker disabled={!on} value={settings.overlayPosition} onChange={(overlayPosition) => update({ overlayPosition })} />
     </section>
   );
 }
@@ -602,7 +566,7 @@ export function SettingsPage({ connection, ws, dispatch, notify, onUrlsSaved, fo
         <UrlsCard onSaved={onUrlsSaved} notify={notify} initialDraft={urlsInitialDraft} initialErrors={urlsInitialErrors} />
         <LcuCard connection={connection} />
         <DisplayCard />
-        <FeatureFlagsCard notify={notify} />
+        <OverlayCard notify={notify} />
         <VersionCard />
         <DebugCard ws={ws} dispatch={dispatch} />
         <LcuCheckCard connection={connection} />
