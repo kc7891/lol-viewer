@@ -16,6 +16,7 @@ LoL Viewer の仕様を、このディレクトリでまとめて管理する。
 | [teams-saved-design.md](./teams-saved-design.md) | Teams のメンバーの組（Roster）とチーム分け（Matchups タブ）の保存。決定 M-042 | 実装したら new-app-spec.md に反映し、差異は末尾の実装メモに書く |
 | [teams-ui-v2-design.md](./teams-ui-v2-design.md) | Teams タブの UI の見直し（Match / People、行の中のレーンのチップ、ランクの札）と、人ごとの好みの JSON の書き出し / 読み込み。決定 M-040 | 実装済み（2026-11-27）。差異は末尾の実装メモ |
 | [lcu-probe-design.md](./lcu-probe-design.md) | LCU の確認（Settings → LCU check）。チーム分けで使う LCU の API が本物のクライアントで読めるかを調べる確認用の機能の設計。決定 M-039 | 実装したら new-app-spec.md に反映する |
+| [rune-import-design.md](./rune-import-design.md) | ルーンとサモナースペルの自動セット（LoLalytics のビルドページから League Client へ、Feature Flag `runeImport`）の調査と設計。LCU への初めての書き込み（3 つだけ、試合中は送らない）。決定 M-043 の**案**を含む。**未実装** | 持ち主の判断（§15）を待って実装する。実装を終えたら new-app-spec.md に反映し、M-043 を確定する |
 | [progress.md](./progress.md) | 新版への移植の進み具合（インベントリのチェックリストとの対応） | 作業のたびに更新する |
 
 ## 運用ルール
