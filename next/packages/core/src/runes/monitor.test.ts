@@ -13,7 +13,7 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-function setup(opts: { targets?: string[]; scan?: (id: string) => Promise<ScanResult> | ScanResult; pages?: () => ProbeResponse } = {}) {
+function setup(opts: { targets?: string[]; scan?: (id: string) => Promise<ScanResult> | ScanResult; pages?: () => ProbeResponse | Promise<ProbeResponse> } = {}) {
   let now = 1_000_000;
   let nextId = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -234,6 +234,105 @@ describe("createRunesMonitor", () => {
     expect(h.timers.size).toBe(0);
     expect(h.m.stats.scans).toBe(1);
     expect(h.m.stats.pageReads).toBe(1);
+  });
+  it("flag off then on again: a scan left over from before does not clear the new scan's in-flight flag", async () => {
+    const pending: ((r: ScanResult) => void)[] = [];
+    const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
+    h.m.setEnabled(true);
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(1); // A, in flight
+    h.m.setEnabled(false);
+    h.m.setEnabled(true);
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(2); // B, in flight
+    pending[0]!(winScan); // A settles late: it is dropped and must not free B's slot
+    await flush();
+    h.m.viewEvent("viewer-1", "loaded");
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(2); // still one at a time: the due scan waits for B
+    pending[1]!(winScan);
+    await flush();
+    expect(h.scans()).toBe(3); // and runs once B is done
+    expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "ready" });
+  });
+  it("flag off then on again: a pages read left over from before does not clear the new read's in-flight flag", async () => {
+    const pending: ((r: ProbeResponse) => void)[] = [];
+    const h = setup({ pages: () => new Promise<ProbeResponse>((r) => pending.push(r)) });
+    h.m.setEnabled(true);
+    await flush();
+    expect(h.m.stats.pageReads).toBe(1); // A
+    h.m.setEnabled(false);
+    h.m.setEnabled(true);
+    await flush();
+    expect(h.m.stats.pageReads).toBe(2); // B
+    pending[0]!({ status: 500, ms: 1, body: null }); // A settles (no second read): dropped
+    await flush();
+    h.m.lcuChanged();
+    await flush();
+    expect(h.m.stats.pageReads).toBe(2); // waits for B instead of running beside it
+  });
+  it("a view destroyed and re-created under the same id while a scan runs keeps the new view's rescan", async () => {
+    const pending: ((r: ScanResult) => void)[] = [];
+    const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
+    h.m.setEnabled(true);
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(1); // old view
+    h.m.viewEvent("viewer-1", "destroyed");
+    h.m.viewEvent("viewer-1", "loaded"); // the new view with the same id
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(2); // not lost behind the old view's scan
+    pending[0]!(winScan); // the old view's answer is dropped
+    await flush();
+    expect(h.m.status.views["viewer-1"]).toBeUndefined();
+    pending[1]!(pickScan);
+    await flush();
+    expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "ready", build: "pick" });
+  });
+  it("a due rescan queued behind a running scan of the same generation still runs", async () => {
+    const pending: ((r: ScanResult) => void)[] = [];
+    const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
+    h.m.setEnabled(true);
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    h.m.viewEvent("viewer-1", "loaded");
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(1);
+    pending[0]!(winScan);
+    await flush();
+    expect(h.scans()).toBe(2);
+  });
+  it("navigated: one scan after 250 ms and, always, one follow-up after 1 s that picks up a late redraw", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await h.advance(1000);
+    const before = h.scans();
+    h.state.scanResult = winScan; // Qwik has not redrawn yet: the old champion's runes
+    h.m.viewEvent("viewer-1", "navigated");
+    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
+    expect(h.scans()).toBe(before + 1);
+    expect(h.timers.size).toBe(1);
+    h.state.scanResult = pickScan; // the redraw
+    await h.advance(RUNES_FOLLOW_UP_MS);
+    expect(h.scans()).toBe(before + 2);
+    expect(h.m.status.views["viewer-1"]).toMatchObject({ build: "pick" });
+    await h.advance(60_000);
+    expect(h.scans()).toBe(before + 2); // once, never a loop
+    expect(h.timers.size).toBe(0);
+  });
+  it.each(["loaded", "navigated", "input", "shown"] as const)("%s on a hidden view or a minimized window sets no timer", async (kind) => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await h.advance(1000);
+    h.state.hidden.add("viewer-1"); // not a target: hidden, cached, or the window is minimized
+    h.m.viewEvent("viewer-1", kind);
+    expect(h.timers.size).toBe(0);
+    h.state.hidden.delete("viewer-1");
+    h.m.viewEvent("viewer-1", "loaded");
+    expect(h.timers.size).toBe(1);
+    h.state.hidden.add("viewer-1");
+    h.m.viewEvent("viewer-1", kind); // a pending timer from before goes too
+    expect(h.timers.size).toBe(0);
+    await h.advance(5000);
+    expect(h.scans()).toBe(1);
   });
   it("dispose cancels everything", async () => {
     const h = setup();

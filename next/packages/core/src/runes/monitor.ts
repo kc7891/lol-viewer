@@ -57,15 +57,19 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
   let status: RunesStatus = { ...EMPTY };
   const stats = { scans: 0, pageReads: 0 };
   const timers = new Map<string, Pending>();
-  const scanning = new Set<string>();
-  /** A scan was due while one was running: scan once more when it ends. */
+  /** The scan in flight per view, tagged `epoch:generation`. A scan that ended up in an older epoch or generation never clears or touches a newer one's. */
+  const scanning = new Map<string, string>();
+  /** A scan was due while one was running (same epoch and generation): scan once more when it ends. */
   const again = new Set<string>();
   /** The view's status JSON from before the first input of the current burst (undefined = no input burst). */
   const inputBefore = new Map<string, string>();
+  /** After `navigated`: read once more after a second, whatever the first result was (the URL changed, so "unchanged" cannot be told). */
+  const navFollowUp = new Set<string>();
   /** Bumped on destroyed / flag off: a result that belongs to an older generation is dropped. */
   const generation = new Map<string, number>();
   let epoch = 0;
-  let pagesReading = false;
+  /** The epoch of the pages read in flight (null: none). */
+  let pagesReading: number | null = null;
   let pagesAgain = false;
   let lastPagesRead = -Infinity;
 
@@ -97,15 +101,17 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
     if (!enabled) return;
     if (!deps.isTarget(id)) {
       inputBefore.delete(id);
+      navFollowUp.delete(id);
       return;
     }
-    if (scanning.has(id)) {
+    const myEpoch = epoch;
+    const myGen = gen(id);
+    const token = `${myEpoch}:${myGen}`;
+    if (scanning.get(id) === token) {
       again.add(id);
       return;
     }
-    scanning.add(id);
-    const myEpoch = epoch;
-    const myGen = gen(id);
+    scanning.set(id, token);
     stats.scans++;
     let result: ScanResult;
     try {
@@ -113,11 +119,9 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
     } catch {
       result = { error: "script-error" };
     }
-    scanning.delete(id);
-    if (!enabled || myEpoch !== epoch || myGen !== gen(id)) {
-      again.delete(id);
-      return;
-    }
+    if (scanning.get(id) === token) scanning.delete(id);
+    // Older epoch or generation: the result is dropped, and what is queued belongs to the newer one (it keeps running).
+    if (!enabled || myEpoch !== epoch || myGen !== gen(id)) return;
 
     const before = status.views[id];
     const next = pageReadiness("", result);
@@ -133,22 +137,23 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
 
     // An input burst: if nothing changed, read once more after a second (Qwik may redraw late). That second read ends it.
     const sent = inputBefore.get(id);
-    if (sent !== undefined && !followUp) {
+    const nav = navFollowUp.delete(id);
+    if (!followUp && ((sent !== undefined && sent === nextJson) || nav)) {
       inputBefore.delete(id);
-      if (sent === nextJson && deps.isTarget(id) && !again.has(id)) schedule(id, RUNES_FOLLOW_UP_MS, true);
-    } else if (followUp) inputBefore.delete(id);
+      if (deps.isTarget(id) && !again.has(id)) schedule(id, RUNES_FOLLOW_UP_MS, true);
+    } else if (sent !== undefined) inputBefore.delete(id);
 
     if (again.delete(id)) void runScan(id, true);
   }
 
   async function readPages(): Promise<void> {
     if (!enabled) return;
-    if (pagesReading) {
+    if (pagesReading === epoch) {
       pagesAgain = true;
       return;
     }
-    pagesReading = true;
     const myEpoch = epoch;
+    pagesReading = myEpoch;
     stats.pageReads++;
     lastPagesRead = deps.now();
     let state: RunesStatus["pages"] = "unknown";
@@ -161,8 +166,9 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
     } catch {
       state = "unknown";
     }
-    pagesReading = false;
-    if (enabled && myEpoch === epoch && state !== status.pages) {
+    if (pagesReading === myEpoch) pagesReading = null;
+    if (myEpoch !== epoch) return; // a read from before the flag was switched: dropped, the newer read owns the flags
+    if (enabled && state !== status.pages) {
       publish({ ...status, pages: state });
       deps.log("info", `pages ${state}`);
     }
@@ -186,8 +192,9 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
         scanning.clear();
         again.clear();
         inputBefore.clear();
+        navFollowUp.clear();
         pagesAgain = false;
-        pagesReading = false;
+        pagesReading = null;
         publish({ ...EMPTY });
         return;
       }
@@ -197,10 +204,20 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
     },
     viewEvent(id, kind) {
       if (!enabled) return;
+      // Nothing is scheduled for a view that is not a scan target now (hidden, cached, window minimized): no timers at all.
+      if ((kind === "loaded" || kind === "navigated" || kind === "shown" || kind === "input") && !deps.isTarget(id)) {
+        cancel(id);
+        inputBefore.delete(id);
+        navFollowUp.delete(id);
+        return;
+      }
       switch (kind) {
         case "loaded":
-        case "navigated":
         case "shown":
+          schedule(id, RUNES_SCAN_DEBOUNCE_MS);
+          return;
+        case "navigated":
+          navFollowUp.add(id);
           schedule(id, RUNES_SCAN_DEBOUNCE_MS);
           return;
         case "input":
@@ -210,10 +227,12 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
         case "hidden":
           cancel(id);
           inputBefore.delete(id);
+          navFollowUp.delete(id);
           return;
         case "destroyed": {
           cancel(id);
           inputBefore.delete(id);
+          navFollowUp.delete(id);
           again.delete(id);
           generation.set(id, gen(id) + 1);
           if (id in status.views) {
@@ -249,6 +268,8 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
       scanning.clear();
       again.clear();
       inputBefore.clear();
+      navFollowUp.clear();
+      pagesReading = null;
     },
   };
 }
