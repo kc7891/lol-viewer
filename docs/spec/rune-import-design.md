@@ -2,7 +2,7 @@
 
 アプリの外部ビューで開いている **LoLalytics のビルドページに表示されているルーンページとサモナースペル**を、ボタン 1 つで League Client に設定する。Blitz / Porofessor / Mobalytics と同じく、クリックの再現ではなく League Client のローカル API（LCU）に書き込む。
 
-- 状態: **設計済み・未実装**。持ち主の判断（§15、2026-11-28）を反映した。決定 M-043（§16）。この文書から実装する。
+- 状態: **実装済み（2026-11-28。実機は未確認）。差異は末尾の「実装メモ」**。持ち主の判断（§15、2026-11-28）を反映した。決定 M-043（§16）。この文書から実装する。
 - ゾーン: `packages/lcu`（🔴）と `apps/desktop`（🔴）に手を入れる。**人間のレビューが必要**。アプリで初めての LCU への書き込みになる（§4 のポリシーの変更）。
 - 実装の順番: §13.5 の順（fixture → core → lcu / fake-lcu → story → desktop → E2E）。
 
@@ -1153,3 +1153,21 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 - ルーンページは `LoL Viewer` の 1 つだけを常に使い回す（DELETE → POST。複数あれば id の最も小さいもの、残りは触らない）。無ければ空きに作り、空きが無ければ何も上書きせず 1 つ空けてもらう。ユーザーのページとプリセットには触れない。スペルは今 Flash を置いている側を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば常に止める。セレクトの外ではルーンだけ設定する。
 - ルーンの系統とスペルの表は Data Dragon から生成して同梱する（`pnpm champion-data`、`runes.json` / `spells.json`）。
 - 設計: [rune-import-design.md](./rune-import-design.md)。
+
+---
+
+## 実装メモ（2026-11-28）
+
+設計どおりに実装した。差異と、実装で決めたことは次のとおり。
+
+1. **`ScanResult` の `url`**: `views.scanLolalytics` の失敗（`timeout` / `script-error`）は、そのとき見ていた URL を `url` に添えて返す（`{ error, url? }`）。monitor が「どのページが答えなかったか」を状態に出すため。`pageReadiness(viewUrl, result)` は `result.url ?? viewUrl` を使う。`no-view` は URL なし。
+2. **`runeResultMessage`（page-not-ready）**: §11 は `RUNE_REASON_TEXT[pageReason].title` と書いたが、`RUNE_REASON_TEXT` に `title` は無いので `.text` + ` Nothing was changed.` にした。`{part}` の差し込みは文言に無いので不要だった。
+3. **`runeResultMessage`（ルーンが unchanged でスペルが skipped）**: 「Applied … runes」ではなく `Already set: R. Summoner spells can only be set in champ select.`（info）にした（何も変えていないのに Applied と言わないため）。ルーンが written のときは §11 のとおり。
+4. **`runeReadiness`**: URL の champion が知らない slug のとき、main の状態を待つ間に `loading` を重ねない（`unknown-champion` は URL から分かるため）。`diag` は状態が届いていれば付ける。
+5. **ログ**: 適用の成功ログに `extras=n` は入れていない（結果の型に無いため）。理由の変化のログは `viewer-N <diag>`（diag の先頭がパス、次が理由のコード）。
+6. **`planRunePage`**: `unchanged` / `create` / `replace` に `extras`（他の接頭辞一致の数）を持たせた（ログ用に使える形にしたが、今は使っていない）。
+7. **fake-lcu**: `acceptedWrites` には、3 つの route への要求を、400 / 404 などで断った分も含めて記録する（`status` つき）。`onWrite` は 2xx で適用した書き込みだけに呼ぶ。
+8. **Storybook**: `Harness` に `viewStatuses`（ネイティブビューの状態を story から与える）、`ViewStatusProvider` に `initial` を足した。`ViewerPane` に `initialRunesOpen` も足した（スクショで吹き出しを開くため）。story の各枠は 560px を先頭にして吹き出しを開き、300px は閉じた形で並べる（2 つの吹き出しが重なるため）。300px で開いた形は `MultipleReasonsNarrow`。
+9. **E2E**: `input-event` は `sendInputEvent`（`mouseDown` → `mouseUp`）で Linux の Electron 45.2.2 でも出た（Plan B は不要）。`stats.scans` の増えは 1 か 2。1 回の読み取りの時間は `scan-median-ms` の注記に残る（切り詰めた fixture での値）。
+10. **jsdom**: `packages/core` の devDependencies に `jsdom` 26.1.0 と `@types/jsdom` 21.1.7（jsdom 26 に合う版）を固定で足した。
+11. 実機でしか確かめられないこと（§14）は、すべて未確認のまま。

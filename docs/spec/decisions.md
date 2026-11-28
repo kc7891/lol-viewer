@@ -251,7 +251,7 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - 設計: [teams-saved-design.md](./teams-saved-design.md)。
 
 ## M-043 ルーンとサモナースペルの自動セット（Rune import、Feature Flag `runeImport`、2026-11-28）
-- **状態: 決定（持ち主が 2026-11-28 に承認）、未実装。** 設計書 §15.1 の判断を反映した。実装を終えたら差異をここに追記する。
+- **状態: 実装済み（2026-11-28）。実機は未確認。** 設計書 §15.1 の判断を反映した。差異は設計書末尾の実装メモ。
 - 外部ビューで開いている LoLalytics のビルドページ（開いているタブ: Highest Win Build / Most Common Build）のルーンページとサモナースペルを、ペインの Runes の行のボタンで League Client に設定する。押したときだけ行い、自動では行わない。Feature Flag `runeImport`、既定 OFF（OFF なら main は読みも書きもしない）。
 - 読み取りは、main がそのビューに固定の読み取りスクリプト（core の `LOLALYTICS_SCAN_SCRIPT`）を isolated world で実行し、要約の枠のアイコンの選択を JSON で受け取る。外部ビューには引き続き preload も Node も渡さない。結果は zod と構造の検査を通ったときだけ使う。タブが決まらない・形が合わないときは何も書かない。
 - **押せるか・押せないならなぜかを常に見せる。** フラグ ON の間、main は見えている LoLalytics のビルドページを出来事があったときだけ読み直し（読み込みの完了、ページ内の移動、そのビューの中のクリック / キー（`input-event`）の 250ms 後と、変わらなければ 1 秒後にもう 1 回、ビューが見えたとき。**定期的なポーリングはしない**。読むだけ）、準備 OK か理由のコード（`tab-not-found`、`summary-not-found`、`validation-failed` など）を renderer に送る。行には短いボタン（`Runes` / `Runes · Highest Win`）、一番大事な理由、⚠（止める理由）/ ⓘ（注意）を出し、ホバー / フォーカスで今の理由を全部、決まった順で一覧にする（外部ビューに重ならないよう上向き）。ログには理由が変わったときだけ 1 行（コードと件数だけ）。押したときは必ず読み直す。

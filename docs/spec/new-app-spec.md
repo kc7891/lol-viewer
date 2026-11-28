@@ -11,10 +11,10 @@
 
 ## 1. 概要
 
-League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ内で複数並べて表示するデスクトップアプリ（Windows 向け）。League Client（LCU）を読み取り専用で監視し、チャンピオンセレクトの進行に合わせて、自分のピックのページを自動で開き、対面表（Matchup）を作り、敵のピックを Counter ページの候補として並べる。
+League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ内で複数並べて表示するデスクトップアプリ（Windows 向け）。League Client（LCU）を監視し（書き込みは Rune import の 3 つだけ）、チャンピオンセレクトの進行に合わせて、自分のピックのページを自動で開き、対面表（Matchup）を作り、敵のピックを Counter ページの候補として並べる。
 
 - 技術: Electron + TypeScript + React。外部サイトは `WebContentsView`（ネイティブ。iframe は使わない）で表示する。
-- LCU への操作は GET と WAMP の購読だけ。書き込み系は持たない（`packages/lcu` の購読と再取得の許可パスは 5 つ。§3。Teams は GET 専用の `probe` も使う。§3.8）。試合中は、Feature Flag `liveClientData` が ON のときだけ、ゲームの Live Client Data API（127.0.0.1:2999）の `/liveclientdata/playerlist` を 2 秒ごとに GET する（M-025。§3.6）。
+- LCU への操作は GET と WAMP の購読。書き込みは Rune import（M-043、§2.2 と §3.9）の 3 つだけ（`packages/lcu` の購読と再取得の許可パスは 5 つ。§3。Teams は GET 専用の `probe` も使う。§3.8）。試合中は、Feature Flag `liveClientData` が ON のときだけ、ゲームの Live Client Data API（127.0.0.1:2999）の `/liveclientdata/playerlist` を 2 秒ごとに GET する（M-025。§3.6）。
 - 起動直後のビューアは 0 枚。ビューア、対面表、保留中の敵ピックは保存しない（再起動で消える）。
 
 ### 1.1 画面構成
@@ -151,6 +151,13 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 - 外部ページの代わりに、現在の URL の QR（SVG。オフラインで生成）、アドレス文字列、`Copy URL` を出す。
 - `Copy URL` はクリップボードへコピーし `Copied to clipboard` を通知する。失敗したら警告を通知する。URL が長すぎて QR にならないときはその旨を出す。
 - 常時重ねては出さない（M-009）。ペインを閉じたり開き直したりしても、QR パネルの開閉は保存しない。
+
+#### Runes の行（M-043、Feature Flag `runeImport`、既定 OFF）
+フラグ ON のとき、ペインのヘッダーの 4 段目（`.pane-row.runes-row`）に出る（全ペイン。OFF のときは行が無い）。`[◆ Runes · Highest Win]  Conqueror + Resolve · Flash + Ignite` のように、ボタン、状態のアイコン、1 行の詳細からなる。
+- ボタンは、そのペインが開いている LoLalytics のビルドページ（Highest Win Build / Most Common Build のうち今開いている方）のルーン 9 個とサモナースペル 2 個を League Client に設定する。押したときだけ行う。止められているときは `aria-disabled`（フォーカスとホバーは受ける）。押している間は `Runes…`。
+- ⚠（止める理由）/ ⓘ（注意だけ）にホバー / フォーカスすると、今の理由を全部、決まった順で並べた吹き出しが**行の上向き**に出る（外部ビューに重ならない）。アイコンのクリックで開いたまま固定、Esc と外のクリックで閉じる。詳細の文は先頭の止める理由と `+N`。文言は `core.RUNE_REASON_TEXT`（17 種。設計書 §10.3）。
+- 理由のコード（`tab-not-found`、`summary-not-found`、`validation-failed/primary` など）が出るのは LoLalytics の見た目が変わって読めなくなったとき。`Copy diagnostics` が、件数だけの 1 行（URL はパスだけ、ID も名前も無し）をコピーする。
+- 押した結果は通知（`core.runeResultMessage`。設計書 §11）。
 
 ### 2.3 Live Game ページ
 - 上部に細いバー: 現在の URL、`Refresh`、`QR`（設定でオンのとき）、`Open in browser`。その下が全面の外部ページ。
@@ -310,6 +317,17 @@ MatchState が届くたびに、次の順に処理する。
 - **Tab の検知**（`overlay-core.ts`、`win-keys.ts`）: 有効かつ `InProgress` の間だけ 50ms ごとに `GetAsyncKeyState(VK_TAB)` と前面のウィンドウのクラス名（`RiotWindowClass`）を読み、変わったときだけ表示 / 非表示にする。Tab 以外のキーは読まない。`globalShortcut` は使わない。読み取りが例外を投げたらログを 1 回出して、その試合では止める。`koffi` は Windows のときだけ遅延で読み込む。
 - **IPC**: `overlay:set-enabled`（真偽）、`overlay:rows`（5 行の `{ally, enemy}`、zod で検証）。どちらも本体ウィンドウからだけ受ける。
 - **テスト用**: 環境変数 `LOL_OVERLAY_FAKE_KEYS=<ファイル>`（中身 `tab` / `none`）で、Windows の代わりにそのファイルを読む（前面判定は常に真）。
+
+### 3.9 Rune import（M-043、Feature Flag `runeImport`）
+
+- **書き込み**（`packages/lcu` の `WRITE_ROUTES`、これだけ。汎用の `request()` は無い。本文は zod で検査）: `POST /lol-perks/v1/pages`（名前は `LoL Viewer` 固定）、`DELETE /lol-perks/v1/pages/{id}`（名前が `LoL Viewer` で始まる消せるページだけ。lcu が書き込みの直前にページを GET し直して確かめる）、`PATCH /lol-champ-select/v1/session/my-selection`（スペル）。
+- **試合中は書き込まない**: 各書き込みの直前に `gameflow-phase` を GET し直し、ルーンは None / Lobby / Matchmaking / ReadyCheck / ChampSelect、スペルは ChampSelect でだけ送る（それ以外・不明は拒否。既定は拒否）。ゲームの Live Client Data API のポート（127.0.0.1:2999）が開いているときも送らない（TCP 接続の確認だけ）。1 回の適用は最大 3 回の書き込み（DELETE → POST → PATCH）で、各書き込みの前に確認が走る。
+- **ルーンページ**: `LoL Viewer` の 1 つだけを常に使い回す（DELETE → POST。複数あれば id の最も小さいもの、残りは触らない）。無ければ空きに作り、空きが無ければ何も上書きせず `pages-full`（1 つ空けてもらう）。スペルは今 Flash を置いている側（D / F）を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば常に止める（`champion-mismatch`）。セレクトの外ではルーンだけ設定する。
+- **読み取り**: main が外部ビューに core の `LOLALYTICS_SCAN_SCRIPT` を isolated world で実行する（読むだけ。外部ビューには preload も Node も渡さない）。結果は zod と構造の検査（core の `readLolalyticsBuild`）を通ったときだけ使う。
+- **事前の検出**: フラグ ON の間、見えている LoLalytics のビルドページを**出来事があったときだけ**読み直す（読み込みの完了、ページ内の移動、そのビューの中のクリック / キー（`input-event` の `mouseUp` / `keyUp`）の 250ms 後と、変わらなければ 1 秒後にもう 1 回、ビューが見えたとき、ウィンドウが戻ったとき、フラグを ON にしたとき）。定期的なポーリングはしない。ルーンページの空き（`full` など）は、ON・接続とフェーズの変化・適用の後・（`full` のときだけ）ウィンドウのフォーカスで読む。フラグ OFF: 出来事の listener もタイマーも無く、`runes:apply` は `disabled`。
+- **IPC**（本体ウィンドウからだけ）: `runes:set-enabled`、`runes:get-status`、`runes:status`（push）、`runes:apply`。ログは理由が変わったときの 1 行と結果だけ（コードと件数。名前・PUUID・URL のクエリは無し）。
+- **データ**: ルーンの系統・スロット・名前とスペルの名前は Data Dragon から生成（`pnpm champion-data` → `core/data/runes.json`、`spells.json`）。
+- テスト: core の単体（保存した LoLalytics の HTML を jsdom で読む、理由、計画、適用、monitor、readiness、メッセージ）、lcu（門）、fake-lcu、`packages/hub/src/runes-integration.test.ts`、Storybook（`Components/RunesRow` など）、Electron E2E `e2e/electron-runes.spec.ts`。設計: [rune-import-design.md](./rune-import-design.md)。
 
 ### 3.8 Teams の取得（M-038、Feature Flag `teamBalancer`）
 
@@ -1052,6 +1070,7 @@ CI（Linux の Xvfb と偽の LCU）では確かめられないもの。Windows 
 - **ダウンロード**: ページからのダウンロードには専用の処理が無い。Electron の既定の動作になるはず（旧版は未対応）。
 - **Live Client Data API（試合中のゴールド差と補正。M-025〜M-029）**: 本物のゲームの 2999（自己署名の https、Vanguard 環境での接続）、`position` の中身（ランク / ドラフトでは割り当てられたロールのはず。ロールを交換した人は誤る。ブラインド、ARAM、カスタムで `""` になるか）、日本語クライアントの `championName`、ロード画面中の応答（404 か部分的な一覧か）、Smite の内部名、アプリを試合中に起動したときの自分のチームの判定、ミラーで決まらないとき。
 - **インストーラと Vanguard**: 起動中にインストーラを実行したときの挙動、League や Vanguard が動いている状態での入れ替え。
+- **Rune import（M-043）**: 設計書 §14（`POST` の `current: true` で表示がすぐ変わるか、`PUT` が使えるか、`ownedPageCount` の数え方と満杯のときの応答、`my-selection` の PATCH の応答と使えないスペル、フェーズの確認と書き込みの間の数 ms、2999 のポートがロード画面や試合後に開いているか、LoLalytics の Most Common のときの DOM・Qwik のコメントが残るか・vs ページと 300px での見え方・CSP・本物のページでの読み取りの時間・タブ切り替えの再描画の時間、Windows での `input-event`）。CI は切り詰めた fixture と偽の LCU で流れを確かめている。
 - **Teams（M-038）**: 本物のカスタムロビーでの `/lol-lobby/v2/lobby`（観戦枠の要素の形は未確認、実機の LCU check では観戦に人を入れられなかった）、観戦枠の人の取得、本物の LCU に断られる速さ（429 / 503 が出る回数と、速さの調整が合うか）、推定ランクの取得にかかる時間（見積もりは 1 人 20〜25 秒）、`recently-played-summoners` の `gameCreationDate` の形（数値か文字列か。両方読む）、Windows でのキャッシュの書き込み（`rename`）、実際の Discord に貼ったときの桁ずれ（フォントによる）。CI は合成のシナリオと偽の LCU で、ここまでの流れ（フラグ、自動取得、キャッシュ、提案、コピー）を確かめている。
 - **更新の実機確認**: 本物の GitHub Release（`app-latest`）からの確認、ダウンロード、再起動後の動作。CI は手元のフィードで確認する（§7.3）。
 - **AppUserModelID、High-DPI**: 明示的な設定はしていない。タスクバーや通知、高 DPI での表示は未確認。
