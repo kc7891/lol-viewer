@@ -1001,7 +1001,7 @@ code {
 .quick-pick:disabled {
   opacity: 0.35;
 }
-/* Runes row (Rune import, M-043): the fourth row of the pane header */
+/* Runes row (Rune import, M-044): the fourth row of the pane header */
 .runes-row {
   gap: 0.2rem;
 }

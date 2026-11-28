@@ -1,5 +1,5 @@
 /**
- * Planning a rune apply (M-043): which of the user's rune pages is the app's page, what has to be written, and how to
+ * Planning a rune apply (M-044): which of the user's rune pages is the app's page, what has to be written, and how to
  * arrange the summoner spells. Pure functions over what the League Client answered (untrusted JSON).
  */
 import { z } from "zod";

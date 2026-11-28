@@ -1,5 +1,5 @@
 /**
- * Helpers for the unit tests and the Electron E2E (M-043): read a saved LoLalytics page with jsdom the way the app reads
+ * Helpers for the unit tests and the Electron E2E (M-044): read a saved LoLalytics page with jsdom the way the app reads
  * a live one. NOT exported from the package index (jsdom is a dev dependency); import this file by path from tests.
  */
 import { JSDOM } from "jsdom";

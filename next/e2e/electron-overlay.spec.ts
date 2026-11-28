@@ -1,7 +1,7 @@
 /**
- * In-game overlay (M-034): with the flags on and a game in progress, a transparent window exists
+ * In-game overlay (M-034): with the overlay switched on and a game in progress, a transparent window exists
  * (hidden); holding Tab (a fake key file, LOL_OVERLAY_FAKE_KEYS) shows it without moving focus,
- * releasing hides it; flag off or the end of the game: no window at all.
+ * releasing hides it; switched off or the end of the game: no window at all.
  * The overlay shows the same values as the sidebar. The fake LCU serves scenarios/live-ingame.jsonl.
  */
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -59,7 +59,7 @@ const mainFocused = () =>
   });
 const overlayPage = () => app.windows().find((p) => p.url().endsWith("overlay.html"));
 
-const flag = (name: string) => page.getByRole("region", { name: "Feature flags" }).getByRole("switch", { name });
+const overlaySwitch = () => page.getByRole("region", { name: "In-game overlay" }).getByRole("switch", { name: "Show the overlay while holding Tab" });
 const toSettings = () => page.getByRole("button", { name: "Settings", exact: true }).click();
 const toViewers = () => page.getByRole("button", { name: "Viewers", exact: true }).click();
 
@@ -97,7 +97,7 @@ test.afterAll(async () => {
   await fake?.close();
 });
 
-test("flags off (default): no overlay window even while Tab is held in a game", async () => {
+test("overlay off (default): no overlay window even while Tab is held in a game", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
   await playTo(5000);
   await expect(page.locator(".top-bar, header").first()).toContainText("In Game");
@@ -108,13 +108,11 @@ test("flags off (default): no overlay window even while Tab is held in a game", 
   press("none");
 });
 
-test("the overlay flag is disabled until Live game data is on", async () => {
+test("the overlay switch in Settings is off by default and turns it on", async () => {
   await toSettings();
-  await expect(flag("In-game overlay (hold Tab)")).toBeDisabled();
-  await flag("Live game data").click();
-  await expect(flag("In-game overlay (hold Tab)")).toBeEnabled();
-  await flag("In-game overlay (hold Tab)").click();
-  await expect(flag("In-game overlay (hold Tab)")).toBeChecked();
+  await expect(overlaySwitch()).not.toBeChecked();
+  await overlaySwitch().click();
+  await expect(overlaySwitch()).toBeChecked();
   await toViewers();
 });
 
@@ -187,12 +185,12 @@ test("the end of the game closes the overlay window", async () => {
   press("none");
 });
 
-test("turning the overlay flag off removes the window", async () => {
+test("turning the overlay off removes the window", async () => {
   await app.evaluate(() => (globalThis as any).__lolViewer.hub.dispatch({ type: "gameflow-phase", phase: "InProgress" }));
   await expect.poll(async () => (await overlayInfo()).exists, { timeout: 10_000 }).toBe(true);
   await toSettings();
-  await flag("In-game overlay (hold Tab)").click();
-  await expect(flag("In-game overlay (hold Tab)")).not.toBeChecked();
+  await overlaySwitch().click();
+  await expect(overlaySwitch()).not.toBeChecked();
   await expect.poll(async () => (await overlayInfo()).exists, { timeout: 10_000 }).toBe(false);
   expect((await overlayInfo()).windows).toBe(1);
 });

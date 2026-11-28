@@ -1,5 +1,5 @@
 /**
- * Rune and summoner spell tables (M-043). Generated from Data Dragon by tools/champion-data
+ * Rune and summoner spell tables (M-044). Generated from Data Dragon by tools/champion-data
  * (`pnpm champion-data`); ../../data/runes.json and spells.json are never edited by hand.
  */
 import { RuneDataSchema, SpellDataSchema } from "@lol-viewer/protocol";

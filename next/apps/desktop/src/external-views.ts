@@ -10,7 +10,7 @@
  *  - detach   : remove from the window, keep up to MAX_CACHED for quick re-show
  *  - eviction : least recently detached views beyond the cache are destroyed
  *
- * Pages still get no preload / Node. The one thing we run in a page is the fixed scan script (M-043, core's
+ * Pages still get no preload / Node. The one thing we run in a page is the fixed scan script (M-044, core's
  * LOLALYTICS_SCAN_SCRIPT, read-only) in an isolated world, and only on a LoLalytics build page.
  */
 import { clipboard, Menu, shell, WebContentsView, type BrowserWindow } from "electron";
@@ -40,7 +40,7 @@ export class ExternalViewManager {
   /** Detached view ids, oldest first. */
   #cache: string[] = [];
   #onStatus: (s: ViewStatus) => void;
-  /** Rune import (M-043): while null (the default) no input-event listener is attached to any view. */
+  /** Rune import (M-044): while null (the default) no input-event listener is attached to any view. */
   #events: ((viewId: string, kind: ViewEventKind) => void) | null = null;
 
   constructor(win: BrowserWindow, onStatus: (s: ViewStatus) => void) {
@@ -83,7 +83,7 @@ export class ExternalViewManager {
     if (was !== now) this.#events?.(viewId, now ? "shown" : "hidden");
   }
 
-  /** Rune import (M-043): report view events. While null (the default) no input-event listener is attached to any view. */
+  /** Rune import (M-044): report view events. While null (the default) no input-event listener is attached to any view. */
   setViewEvents(listener: ((viewId: string, kind: ViewEventKind) => void) | null): void {
     this.#events = listener;
     for (const [viewId, e] of this.#views) this.#syncInput(viewId, e);
@@ -97,7 +97,7 @@ export class ExternalViewManager {
     return !wc.isDestroyed() && isLolalyticsBuildUrl(wc.getURL());
   }
 
-  /** Every view id for which isScanTarget is true now (only when the flag turns on and the window is shown again). */
+  /** Every view id for which isScanTarget is true now (only when the setting turns on and the window is shown again). */
   scanTargets(): string[] {
     return [...this.#views.keys()].filter((id) => this.isScanTarget(id));
   }

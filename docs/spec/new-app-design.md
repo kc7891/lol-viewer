@@ -28,7 +28,7 @@ League Client (LCU) ──WAMP/GET──▶ packages/lcu ──RawLcuEvent──
 |---|---|---|
 | protocol | `next/packages/protocol` | 層をまたぐ型と zod スキーマ（MatchState, LcuEvent, ViewCommand, Bridge, ChampionData） |
 | core | `next/packages/core` | 純粋ロジック。`reduce`（LCU → MatchState）、`workspaceReducer`（MatchState の列 + ユーザー操作 → Workspace）、URL 組み立て、名前解決・検索、設定のスキーマと既定値 |
-| lcu | `next/packages/lcu` | LCU 接続（GET と WAMP 購読、M-043 の書き込み 3 つ）。資格情報の発見（プロセスのコマンドライン → lockfile） |
+| lcu | `next/packages/lcu` | LCU 接続（GET と WAMP 購読、M-044 の書き込み 3 つ）。資格情報の発見（プロセスのコマンドライン → lockfile） |
 | hub | `next/packages/hub` | MatchState の単一の保管場所と配信 |
 | desktop | `next/apps/desktop` | Electron main / preload。外部ビュー（WebContentsView）の管理、IPC、LCU 接続の起動 |
 | web | `next/apps/web` | UI。Electron・ブラウザ（モック）・Storybook で同じものが動く |
@@ -173,7 +173,6 @@ type Workspace = {
   - League Client（接続状態と Reconnect。押したら 1.5 秒間「Connecting…」で無効化）
   - Display（UI size: Small / Medium / Large。**すぐに反映**（M-012）。QR ボタンの表示: 既定オン）
   - Version（現在のバージョン。更新確認は配布の仕組みと一緒に後で実装する → progress.md）
-  - Feature flags（定義が空なので出さない。仕組みは core に置く）
   - Debug（チャンピオン入力（検索つき）＋ Add ally / Add enemy。結果を表示し、成功したら入力を消す）
   - Record session（PoC の記録機能を維持）
 
@@ -185,7 +184,7 @@ type Workspace = {
 - 外部ビュー（`ExternalViewManager`）: ビューアごとに 1 つ（`viewer-<id>`）、Live Game に 1 つ（`live-game`）。`attach` で表示と読み込み（同じ URL は `force` のときだけ開き直す）、`navigate` で戻る/進む/再読み込み/既定ブラウザで開く。ページ内の移動（`did-navigate` / `did-navigate-in-page`）も `ViewStatus` で UI に知らせる（QR はその URL を使う。M-013）。右クリックで「Back / Forward / Reload / Copy link address / Open in browser」のメニュー。許可ホスト以外への遷移とポップアップは既定のブラウザに回す。
 - LCU の資格情報: Windows では `LeagueClientUx.exe` のコマンドラインから `--app-port` と `--remoting-auth-token` を読む（PowerShell の `Get-CimInstance Win32_Process`）。取れなければ lockfile（既定のパスと、プロセスの `--install-directory`）。プロセス列挙の失敗はその回の失敗として扱い、次の試行に進む。
 - 接続が切れたら指数バックオフ（2 秒から倍々、上限 60 秒）で再試行する。`lcu.reconnect()` は今の接続を閉じ、バックオフを戻してすぐ試す。`lcu.resync()` は購読中の全パスを GET し直して流す。
-- 読む LCU のパス: `/lol-gameflow/v1/gameflow-phase`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`、`/lol-summoner/v1/current-summoner`（GET と購読）。書き込みは Rune import の 3 つだけ（`POST` / `DELETE /lol-perks/v1/pages`、`PATCH /lol-champ-select/v1/session/my-selection`。毎回、直前にフェーズを GET し直して確かめる。M-043、[rune-import-design.md](./rune-import-design.md)）。外部ビューの LoLalytics ページには、固定の読み取りスクリプトだけを isolated world で実行し、出来事があったときだけ読み直す（ポーリングなし）。
+- 読む LCU のパス: `/lol-gameflow/v1/gameflow-phase`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`、`/lol-summoner/v1/current-summoner`（GET と購読）。書き込みは Rune import の 3 つだけ（`POST` / `DELETE /lol-perks/v1/pages`、`PATCH /lol-champ-select/v1/session/my-selection`。毎回、直前にフェーズを GET し直して確かめる。M-044、[rune-import-design.md](./rune-import-design.md)）。外部ビューの LoLalytics ページには、固定の読み取りスクリプトだけを isolated world で実行し、出来事があったときだけ読み直す（ポーリングなし）。
 - ウィンドウ: タイトル「LoL Viewer」、1600×900、アイコンは旧版の `assets/icons` を流用する。
 
 ## 6. 更新とリリース（M-018〜M-020）

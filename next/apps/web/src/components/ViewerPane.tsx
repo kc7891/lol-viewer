@@ -35,7 +35,7 @@ export type ViewerPaneProps = {
   notify: (text: string, kind?: ToastKind) => void;
   /** Stories: open with a panel already showing. */
   initialPanel?: PanelKind | null;
-  /** Feature flag runeImport (M-043) and a desktop bridge with `runes`: show the Runes row. */
+  /** Setting runeImport (M-044) and a desktop bridge with `runes`: show the Runes row. */
   runeImport?: boolean;
   /** Stories: the Runes row starts in the "Runes…" state / with its reasons popover open. */
   initialRunesApplying?: boolean;

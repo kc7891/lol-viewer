@@ -16,7 +16,7 @@ type Args = { state?: TeamsFixture; prefs?: Record<string, TeamPlayerPref>; init
 /** Stories render from closures: the fixture builds its state once, when the story renders. */
 const story = ({ state = {}, prefs = {}, initial, browser = false, rosters = [], matchups = [] }: Args = {}): Story => ({
   render: () => {
-    const settings: Settings = { ...DEFAULT_SETTINGS, featureFlags: { teamBalancer: true }, teamPlayers: prefs, teamRosters: rosters, teamMatchups: matchups };
+    const settings: Settings = { ...DEFAULT_SETTINGS, teamPlayers: prefs, teamRosters: rosters, teamMatchups: matchups };
     return (
       <Harness match={scenes.idle.match} settings={settings} height="auto" bridgeOptions={browser ? {} : { teams: fixtureTeamsApi(teamsState(state)) }}>
         <div className="teams-wrap" style={{ minHeight: "100vh" }}>
@@ -77,7 +77,7 @@ function PushableTeams() {
   useEffect(() => {
     (window as unknown as { __pushTeams: (f: TeamsFixture) => void }).__pushTeams = (f) => pushable.push(teamsState({ players: Array.from({ length: 14 }, (_, i) => i + 1), ...f }));
   }, [pushable]);
-  const settings: Settings = { ...DEFAULT_SETTINGS, featureFlags: { teamBalancer: true }, teamRosters: FIXTURE_ROSTERS, teamMatchups: FIXTURE_MATCHUPS };
+  const settings: Settings = { ...DEFAULT_SETTINGS, teamRosters: FIXTURE_ROSTERS, teamMatchups: FIXTURE_MATCHUPS };
   return (
     <Harness match={scenes.idle.match} settings={settings} height="auto" bridgeOptions={{ teams: pushable.api }}>
       <div className="teams-wrap" style={{ minHeight: "100vh" }}>

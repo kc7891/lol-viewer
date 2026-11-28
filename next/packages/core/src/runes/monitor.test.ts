@@ -213,7 +213,7 @@ describe("createRunesMonitor", () => {
     await h.advance(1000);
     expect(h.m.stats.scans).toBe(1);
   });
-  it("flag off: empty state pushed, timers gone, later events ignored; a scan in flight is dropped", async () => {
+  it("setting off: empty state pushed, timers gone, later events ignored; a scan in flight is dropped", async () => {
     let release!: (r: ScanResult) => void;
     const h = setup({ scan: () => new Promise<ScanResult>((r) => (release = r)) });
     h.m.setEnabled(true);
@@ -235,7 +235,7 @@ describe("createRunesMonitor", () => {
     expect(h.m.stats.scans).toBe(1);
     expect(h.m.stats.pageReads).toBe(1);
   });
-  it("flag off then on again: a scan left over from before does not clear the new scan's in-flight flag", async () => {
+  it("setting off then on again: a scan left over from before does not clear the new scan's in-flight flag", async () => {
     const pending: ((r: ScanResult) => void)[] = [];
     const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
     h.m.setEnabled(true);
@@ -255,7 +255,7 @@ describe("createRunesMonitor", () => {
     expect(h.scans()).toBe(3); // and runs once B is done
     expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "ready" });
   });
-  it("flag off then on again: a pages read left over from before does not clear the new read's in-flight flag", async () => {
+  it("setting off then on again: a pages read left over from before does not clear the new read's in-flight flag", async () => {
     const pending: ((r: ProbeResponse) => void)[] = [];
     const h = setup({ pages: () => new Promise<ProbeResponse>((r) => pending.push(r)) });
     h.m.setEnabled(true);

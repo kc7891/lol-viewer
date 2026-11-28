@@ -188,11 +188,11 @@ export type StaticBridgeOptions = {
   app?: AppApi;
   /** Give the bridge the desktop update API (Settings > Version). */
   updates?: UpdatesApi;
-  /** Give the bridge the desktop Live Client switch (Settings > Feature flags). */
+  /** Give the bridge the desktop Live Client switch (always on, M-043). */
   live?: LiveClientControlApi | true;
-  /** Give the bridge the desktop in-game overlay switch (Settings > Feature flags). */
+  /** Give the bridge the desktop in-game overlay switch (Settings > In-game overlay). */
   overlay?: OverlayControlApi | true;
-  /** Give the bridge the desktop Teams API (Teams page, Settings > Feature flags). */
+  /** Give the bridge the desktop Teams API (Teams page; always on, M-043). */
   teams?: TeamsApi;
   /** Give the bridge the desktop Rune import API (the Runes row in every pane). `result` is what pressing Runes answers. */
   runes?: { status: RunesStatus; result?: RuneApplyResult };

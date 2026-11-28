@@ -338,7 +338,7 @@ test("Top bar: clicking the connection status goes to Settings", async ({ page }
   await expect(page.getByRole("heading", { name: "League Client" })).toBeVisible();
 });
 
-// ── Live Client data (feature flag liveClientData, M-025..M-029) ──
+// ── Live Client data (M-025..M-029) ──
 
 test("in game with live data: enemies moved to their lanes, gold and level diffs, cooldowns on my lane opponent", async ({ page }) => {
   await open(page, "screens-app--in-game-live");
@@ -361,62 +361,30 @@ test("in game with live data: enemies moved to their lanes, gold and level diffs
   await expect(page.getByRole("region", { name: "Cooldowns" }).locator(".cd-champ")).toContainText("Jayce");
 });
 
-test("live data flag off: the table and cooldowns are as before", async ({ page }) => {
-  await open(page, "screens-app--in-game-live-flag-off");
-  await expect(page.locator(".matchup-row .side.enemy .name")).toHaveText(["Jayce", "Karma", "Gragas", "Varus", "Pantheon"]);
-  await expect(page.locator(".live-diff")).toHaveCount(0);
-  await expect(page.locator(".team-total")).toHaveCount(0);
-  await expect(page.locator(".matchup-row .vs")).toHaveText(["vs", "vs", "vs", "vs", "vs"]);
-  await expect(page.getByRole("region", { name: "Cooldowns" }).locator(".cd-champ")).toContainText("Gragas");
-});
+// ── In-game overlay (Settings > In-game overlay, M-034) ──
 
-test("Settings: the live data flag is off by default, toggles at once and resets", async ({ page }) => {
-  await open(page, "screens-app--settings");
-  const card = page.getByRole("region", { name: "Feature flags" });
-  const sw = card.getByRole("switch", { name: "Live game data" });
-  const reset = card.getByRole("button", { name: "Reset flags to defaults" });
-  await expect(sw).not.toBeChecked();
-  await expect(reset).toBeDisabled();
-  await sw.click();
-  await expect(sw).toBeChecked();
-  await expect(page.locator(".toasts-floating .toast", { hasText: "Live game data: on." })).toBeVisible();
-  await expect(reset).toBeEnabled();
-  await reset.click();
-  await expect(sw).not.toBeChecked();
-  await expect(page.locator(".toasts-floating .toast", { hasText: "Feature flags reset to defaults." })).toBeVisible();
-});
-
-// ── In-game overlay (feature flag inGameOverlay, M-034) ──
-
-test("Settings: the overlay flag is off by default, disabled without live data, then switchable (M-034)", async ({ page }) => {
-  await open(page, "components-settingscards--feature-flags");
-  const card = page.getByRole("region", { name: "Feature flags" });
-  const overlay = card.getByRole("switch", { name: "In-game overlay (hold Tab)" });
+test("Settings: the overlay is off by default and switches at once (M-034)", async ({ page }) => {
+  await open(page, "components-settingscards--overlay");
+  const card = page.getByRole("region", { name: "In-game overlay" });
+  const overlay = card.getByRole("switch", { name: "Show the overlay while holding Tab" });
   await expect(overlay).not.toBeChecked();
-  await expect(overlay).toBeDisabled();
-  await expect(card.getByTestId("flag-inGameOverlay-requires")).toHaveText("Requires Live game data");
-  await expect(card.getByTestId("flag-inGameOverlay-windows-only")).toHaveCount(0); // desktop app on Windows
-
-  await open(page, "components-settingscards--feature-flags-live-on");
-  const card2 = page.getByRole("region", { name: "Feature flags" });
-  const overlay2 = card2.getByRole("switch", { name: "In-game overlay (hold Tab)" });
-  await expect(overlay2).toBeEnabled();
-  await expect(overlay2).not.toBeChecked();
-  await expect(card2.getByTestId("flag-inGameOverlay-requires")).toHaveCount(0);
-  await overlay2.click();
-  await expect(overlay2).toBeChecked();
-  await card2.getByRole("button", { name: "Reset flags to defaults" }).click();
-  await expect(overlay2).not.toBeChecked();
+  await expect(overlay).toBeEnabled();
+  await expect(card.getByTestId("overlay-windows-only")).toHaveCount(0); // desktop app on Windows
+  await overlay.click();
+  await expect(overlay).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: "Overlay position" }).getByRole("radio", { name: "Top right" })).toBeEnabled();
+  await overlay.click();
+  await expect(overlay).not.toBeChecked();
 });
 
 test("Settings: the overlay position picker defaults to Bottom left, saves at once, and is disabled while the overlay is off (M-036)", async ({ page }) => {
-  await open(page, "components-settingscards--feature-flags");
+  await open(page, "components-settingscards--overlay");
   const off = page.getByRole("radiogroup", { name: "Overlay position" });
   await expect(off.getByRole("radio")).toHaveCount(6);
   await expect(off.getByRole("radio", { name: "Bottom left" })).toBeChecked();
   await expect(off.getByRole("radio", { name: "Top right" })).toBeDisabled();
 
-  await open(page, "components-settingscards--feature-flags-on");
+  await open(page, "components-settingscards--overlay-on");
   const on = page.getByRole("radiogroup", { name: "Overlay position" });
   await expect(on.getByRole("radio", { name: "Top right" })).toBeChecked(); // the story's setting
   await on.getByRole("radio", { name: "Bottom center" }).click();
@@ -424,21 +392,16 @@ test("Settings: the overlay position picker defaults to Bottom left, saves at on
   await expect(on.getByRole("radio", { name: "Top right" })).not.toBeChecked();
   await on.getByRole("radio", { name: "Top right" }).click();
   await expect(on.getByRole("radio", { name: "Top right" })).toBeChecked();
-
-  await open(page, "components-settingscards--feature-flags-live-on"); // live on, overlay off: still disabled
-  const live = page.getByRole("radiogroup", { name: "Overlay position" });
-  await expect(live.getByRole("radio", { name: "Bottom left" })).toBeChecked();
-  await expect(live.getByRole("radio", { name: "Top right" })).toBeDisabled();
 });
 
-test("Settings: the overlay flag says Windows only outside Windows and in a browser", async ({ page }) => {
-  await open(page, "components-settingscards--feature-flags-not-windows");
-  await expect(page.getByTestId("flag-inGameOverlay-windows-only")).toHaveText("Windows only");
-  await open(page, "components-settingscards--feature-flags-browser");
-  await expect(page.getByTestId("flag-inGameOverlay-windows-only")).toHaveText("Windows only");
-  await open(page, "components-settingscards--feature-flags-on");
-  await expect(page.getByRole("switch", { name: "In-game overlay (hold Tab)" })).toBeChecked();
-  await expect(page.getByTestId("flag-inGameOverlay-windows-only")).toHaveCount(0);
+test("Settings: the overlay says Windows only outside Windows and in a browser", async ({ page }) => {
+  await open(page, "components-settingscards--overlay-not-windows");
+  await expect(page.getByTestId("overlay-windows-only")).toHaveText("Windows only");
+  await open(page, "components-settingscards--overlay-browser");
+  await expect(page.getByTestId("overlay-windows-only")).toHaveText("Windows only");
+  await open(page, "components-settingscards--overlay-on");
+  await expect(page.getByRole("switch", { name: "Show the overlay while holding Tab" })).toBeChecked();
+  await expect(page.getByTestId("overlay-windows-only")).toHaveCount(0);
 });
 
 test("overlay table: same differences and team totals as the sidebar's Matchup (M-034)", async ({ page }) => {
@@ -524,9 +487,9 @@ const showPreview = async (page: Page) => {
 };
 const tabBtn = (page: Page, name: RegExp | string) => page.getByRole("tab", { name, exact: typeof name === "string" });
 
-test("Teams tab shows only with the feature flag, and the Match page lists the lobby", async ({ page }) => {
+test("The Teams tab is always in the top bar, and the Match page lists the lobby", async ({ page }) => {
   await open(page, "screens-app--waiting-for-champ-select");
-  await expect(page.getByRole("button", { name: "Teams", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Teams", exact: true })).toBeVisible();
   await open(page, "screens-app--teams-tab");
   await expect(page.getByRole("button", { name: "Teams", exact: true })).toBeVisible();
   await expect(playersHeading(page)).toHaveText("Players 10 of 12");
@@ -1358,7 +1321,7 @@ test("Teams layout: ☆ Save sits on the row of ◀ n / N ▶ at 1280px, and the
   expect(await style(".matchup-search")).toBe(people);
 });
 
-// ── Rune import (feature flag runeImport, M-043) ──
+// ── Rune import (setting runeImport, M-044) ──
 
 test("Runes row: pressing Ready shows Runes… and then the toast from the mock League Client", async ({ page }) => {
   await open(page, "components-runesrow--ready");
@@ -1419,7 +1382,7 @@ test("Runes row: Copy diagnostics appears only when a page reason has them", asy
   await expect(page.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
 });
 
-test("Runes row: with the flag off a pane has no Runes row", async ({ page }) => {
+test("Runes row: with the setting off a pane has no Runes row", async ({ page }) => {
   await open(page, "components-viewerpane--build");
   await expect(page.locator(".runes-row")).toHaveCount(0);
 });
@@ -1443,9 +1406,13 @@ test("Toasts: every Rune import message is shown", async ({ page }) => {
   await expect(page.locator(".toast").first()).toContainText("Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash");
 });
 
-test("Settings: the Rune import flag is off by default and says what it does", async ({ page }) => {
-  await open(page, "components-settingscards--feature-flags");
-  const sw = page.getByRole("switch", { name: "Rune import (LoLalytics)" });
+test("Settings: Rune import is off by default, says what it does, and the switch toggles it", async ({ page }) => {
+  await open(page, "components-settingscards--rune-import");
+  const sw = page.getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" });
   await expect(sw).not.toBeChecked();
-  await expect(page.locator("#flag-runeImport-desc")).toContainText("never during a game");
+  await expect(page.locator("#rune-import-switch-desc")).toContainText("only when you press the button, and never during a game");
+  await sw.click();
+  await expect(sw).toBeChecked();
+  await open(page, "components-settingscards--rune-import-on");
+  await expect(page.getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" })).toBeChecked();
 });

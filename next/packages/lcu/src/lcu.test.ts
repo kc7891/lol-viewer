@@ -317,7 +317,7 @@ describe("LcuClient probe with fake LCU", () => {
   });
 });
 
-// ── Rune import writes (M-043) ──
+// ── Rune import writes (M-044) ──
 
 describe("the write surface", () => {
   it("is exactly three routes", () => {

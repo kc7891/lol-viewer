@@ -7,7 +7,7 @@
  *  - plain http/ws instead of https/wss (lockfile protocol field says "http")
  *  - only the endpoints in the scenario exist (a GET matches `path?query` exactly first, then the path alone)
  *  - writes: every one is answered 405 and recorded in `rejectedWrites`, unless the test passes `acceptWrites: true`, which accepts
- *    exactly the three Rune import routes (M-043) and applies them to the current state (see FakeLcuOptions.acceptWrites)
+ *    exactly the three Rune import routes (M-044) and applies them to the current state (see FakeLcuOptions.acceptWrites)
  */
 import { createServer, type Server } from "node:http";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -26,7 +26,7 @@ export type FakeLcuOptions = {
   /** Start playback only when POST /__fake/play is called (for step-controlled tests). */
   autoplay?: boolean;
   log?: (msg: string) => void;
-  /** Accept exactly the three M-043 write routes (default false: every write is rejected and recorded, as before). */
+  /** Accept exactly the three M-044 write routes (default false: every write is rejected and recorded, as before). */
   acceptWrites?: boolean;
   /** Tests: answer an accepted route with this status instead of applying it. */
   writeStatus?: (w: { method: string; path: string; body: unknown }) => number | undefined;

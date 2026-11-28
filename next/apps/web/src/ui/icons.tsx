@@ -150,7 +150,7 @@ export const IconMore = (p: P) => (
   </Icon>
 );
 
-/** Rune import (M-043): a keystone-like diamond with a dot. */
+/** Rune import (M-044): a keystone-like diamond with a dot. */
 export const IconRunes = (p: P) => (
   <Icon {...p}>
     <path d="M12 3l8 9-8 9-8-9z" />

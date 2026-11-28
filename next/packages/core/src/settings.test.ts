@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SETTINGS,
   DEFAULT_URL_TEMPLATES,
-  FEATURE_FLAGS,
-  flagsAtDefaults,
-  isFeatureOn,
-  resetFeatureFlags,
   SettingsSchema,
   UI_SCALE,
   parseSettings,
@@ -17,15 +13,11 @@ import {
 describe("defaults", () => {
   it("match the schema defaults", () => {
     expect(SettingsSchema.parse({})).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toMatchObject({ uiSize: "medium", qrButton: true, sidebarWidth: 300, featureFlags: {} });
+    expect(DEFAULT_SETTINGS).toMatchObject({ uiSize: "medium", qrButton: true, sidebarWidth: 300, inGameOverlay: false });
     expect(DEFAULT_URL_TEMPLATES.liveGame).toBe("https://u.gg/lol/lg-splash");
     expect(DEFAULT_URL_TEMPLATES.matchup).toBe(
       "https://lolalytics.com/lol/{champion_name1}/vs/{champion_name2}/build/?lane={lane_name}&vslane={lane_name}",
     );
-    expect(FEATURE_FLAGS.liveClientData.default).toBe(false);
-    expect(isFeatureOn(DEFAULT_SETTINGS, "liveClientData")).toBe(false);
-    expect(FEATURE_FLAGS.inGameOverlay.default).toBe(false);
-    expect(isFeatureOn(DEFAULT_SETTINGS, "inGameOverlay")).toBe(false);
     expect(UI_SCALE).toEqual({ small: 0.9, medium: 1, large: 1.15 });
   });
 });
@@ -36,7 +28,7 @@ describe("parseSettings", () => {
   });
 
   it("keeps good values", () => {
-    const s = { urls: { ...DEFAULT_URL_TEMPLATES, build: "https://x.test/{name}" }, uiSize: "large", qrButton: false, sidebarWidth: 400, featureFlags: { a: true }, overlayPosition: { horizontal: "right", vertical: "top" }, teamPlayers: {}, teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null }, teamRosters: [], teamMatchups: [] };
+    const s = { urls: { ...DEFAULT_URL_TEMPLATES, build: "https://x.test/{name}" }, uiSize: "large", qrButton: false, sidebarWidth: 400, inGameOverlay: true, overlayPosition: { horizontal: "right", vertical: "top" }, runeImport: true, teamPlayers: {}, teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null }, teamRosters: [], teamMatchups: [] };
     expect(parseSettings(s)).toEqual(s);
   });
 
@@ -46,7 +38,7 @@ describe("parseSettings", () => {
       uiSize: "huge",
       qrButton: "yes",
       sidebarWidth: "wide",
-      featureFlags: { ok: true, bad: 1 },
+      inGameOverlay: "yes",
       overlayPosition: { horizontal: "middle", vertical: "top" },
       unknown: 1,
     });
@@ -55,8 +47,9 @@ describe("parseSettings", () => {
       uiSize: "medium",
       qrButton: true,
       sidebarWidth: 300,
-      featureFlags: { ok: true },
+      inGameOverlay: false,
       overlayPosition: { horizontal: "left", vertical: "top" },
+      runeImport: false,
       teamPlayers: {},
       teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null },
       teamRosters: [],
@@ -108,38 +101,34 @@ describe("validateUrlTemplates", () => {
   });
 });
 
-describe("feature flags (M-025)", () => {
-  it("the stored value wins; reset keeps unknown keys", () => {
-    const on = { ...DEFAULT_SETTINGS, featureFlags: { liveClientData: true } };
-    expect(isFeatureOn(on, "liveClientData")).toBe(true);
-    expect(flagsAtDefaults(on)).toBe(false);
-    expect(flagsAtDefaults(DEFAULT_SETTINGS)).toBe(true);
-    expect(resetFeatureFlags({ liveClientData: true, inGameOverlay: true, unknown: true })).toEqual({
-      liveClientData: false,
-      inGameOverlay: false,
-      teamBalancer: false,
-      runeImport: false,
-      unknown: true,
-    });
-    expect(flagsAtDefaults({ ...DEFAULT_SETTINGS, featureFlags: { inGameOverlay: true } })).toBe(false);
+describe("in-game overlay setting (M-034)", () => {
+  it("is off by default and keeps a stored choice", () => {
+    expect(DEFAULT_SETTINGS.inGameOverlay).toBe(false);
+    expect(parseSettings({ inGameOverlay: true }).inGameOverlay).toBe(true);
+  });
+  it("carries over the old feature flag; a leftover featureFlags object is dropped", () => {
+    const old = parseSettings({ featureFlags: { liveClientData: true, inGameOverlay: true, teamBalancer: true } });
+    expect(old.inGameOverlay).toBe(true);
+    expect(old).not.toHaveProperty("featureFlags");
+    expect(parseSettings({ featureFlags: { inGameOverlay: "yes" } }).inGameOverlay).toBe(false);
+    expect(parseSettings({ inGameOverlay: false, featureFlags: { inGameOverlay: true } }).inGameOverlay).toBe(false);
   });
 });
 
-describe("Rune import flag (M-043)", () => {
-  it("is off by default and says what it does", () => {
-    expect(FEATURE_FLAGS.runeImport.default).toBe(false);
-    expect(FEATURE_FLAGS.runeImport.label).toBe("Rune import (LoLalytics)");
-    expect(isFeatureOn(DEFAULT_SETTINGS, "runeImport")).toBe(false);
-    expect(isFeatureOn({ ...DEFAULT_SETTINGS, featureFlags: { runeImport: true } }, "runeImport")).toBe(true);
-    expect(FEATURE_FLAGS.runeImport.description).toContain("never during a game");
+describe("Rune import setting (M-044)", () => {
+  it("is off by default and keeps a stored choice", () => {
+    expect(DEFAULT_SETTINGS.runeImport).toBe(false);
+    expect(parseSettings({}).runeImport).toBe(false);
+    expect(parseSettings({ runeImport: true }).runeImport).toBe(true);
+  });
+  it("ignores a value that is not a boolean, and the old feature flag", () => {
+    expect(parseSettings({ runeImport: "yes" }).runeImport).toBe(false);
+    expect(parseSettings({ featureFlags: { runeImport: true } }).runeImport).toBe(false);
   });
 });
 
 describe("Teams settings (M-038)", () => {
-  it("has the teamBalancer flag, off by default", () => {
-    expect(FEATURE_FLAGS.teamBalancer.default).toBe(false);
-    expect(FEATURE_FLAGS.teamBalancer.label).toBe("Teams (custom match balancer)");
-    expect(isFeatureOn(DEFAULT_SETTINGS, "teamBalancer")).toBe(false);
+  it("has empty defaults", () => {
     expect(DEFAULT_SETTINGS.teamPlayers).toEqual({});
     expect(DEFAULT_SETTINGS.teams).toEqual({ discordWithRank: true, discordWithTag: false, lastGroupId: null });
   });

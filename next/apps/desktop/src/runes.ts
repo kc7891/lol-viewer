@@ -1,7 +1,7 @@
 /**
- * Rune import in the main process (🔴 zone, M-043): the IPC and the wiring of core's readiness monitor and apply flow to the
+ * Rune import in the main process (🔴 zone, M-044): the IPC and the wiring of core's readiness monitor and apply flow to the
  * League Client connector and the external views. Every IPC call comes from our own window only and is checked with the
- * protocol's zod schemas. The Feature Flag runeImport (default off): while off, no view events are listened to, nothing is
+ * protocol's zod schemas. The setting runeImport (default off): while off, no view events are listened to, nothing is
  * read from pages or the client, and runes:apply is refused. Writes only go through connector.write (gated in packages/lcu).
  * Logs: codes and counts only (no names, no PUUIDs, no URL queries).
  */

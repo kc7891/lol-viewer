@@ -1,5 +1,5 @@
 /**
- * Rune import (M-043) over the real data path on Linux, no League Client: scenario -> fake LCU (HTTP + WAMP, writes accepted)
+ * Rune import (M-044) over the real data path on Linux, no League Client: scenario -> fake LCU (HTTP + WAMP, writes accepted)
  * -> the real connector (probe + gated write) -> core. The page scan is the committed LoLalytics fixture read with jsdom.
  */
 import { readFileSync } from "node:fs";

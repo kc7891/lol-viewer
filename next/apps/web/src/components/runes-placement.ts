@@ -1,5 +1,5 @@
 /**
- * Where the reasons popover of the Runes row goes (M-043). External pages are native views painted above all HTML, so the
+ * Where the reasons popover of the Runes row goes (M-044). External pages are native views painted above all HTML, so the
  * popover opens upward from the row: nothing above the row (the top bar, the headers, the sidebar) is a native view.
  */
 export type PopoverPlacement = { left: number; bottom: number; maxHeight: number; width: number };

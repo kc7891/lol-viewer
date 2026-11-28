@@ -75,7 +75,7 @@ export const Aram: Story = { render: () => <PaneDemo scene={aram} /> };
 export const NoChampion: Story = { render: () => <PaneDemo scene={empty} /> };
 export const NoQrButton: Story = { render: () => <PaneDemo scene={build} qrEnabled={false} /> };
 
-/** Rune import on (M-043): the Runes row is the fourth row of the header. Aatrox's Highest Win page is ready. */
+/** Rune import on (M-044): the Runes row is the fourth row of the header. Aatrox's Highest Win page is ready. */
 export const RunesRowReady: Story = { render: () => <PaneDemo scene={runesScenes.champSelect} runes={{ page: RUNE_PAGE_STATUSES.ready }} /> };
 /** In game the button stops and the reason says why. */
 export const RunesRowInGame: Story = { render: () => <PaneDemo scene={runesScenes.inGame} runes={{ page: RUNE_PAGE_STATUSES.ready, open: true }} /> };

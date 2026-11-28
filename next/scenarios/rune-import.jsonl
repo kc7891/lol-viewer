@@ -1,4 +1,4 @@
-// synthetic: Rune import (M-043). Lobby -> ChampSelect (Aatrox, Teleport + Flash) -> hover Darius -> InProgress.
+// synthetic: Rune import (M-044). Lobby -> ChampSelect (Aatrox, Teleport + Flash) -> hover Darius -> InProgress.
 // Three rune pages (a preset, the user's Page A, the app's LoL Viewer page) and no free slot: the app page is reused.
 {"t":0,"uri":"/lol-gameflow/v1/gameflow-phase","eventType":"Update","data":"Lobby"}
 {"t":0,"uri":"/lol-perks/v1/inventory","eventType":"Update","data":{"ownedPageCount":2}}

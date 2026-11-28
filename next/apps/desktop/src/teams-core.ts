@@ -3,7 +3,7 @@
  * and the state the renderer sees. Files, the League Client, timers and the IPC push are injected, so
  * it is unit-tested like overlay-core / live-core. teams.ts connects it to Electron.
  *
- * Gate: the feature flag teamBalancer. Off (the default): lobby events are dropped, nothing is requested,
+ * Gate: set by the renderer, which turns it on at start (M-043). Off (until then): lobby events are dropped, nothing is requested,
  * the cache file is neither read nor written. On: the cache is read, and a custom lobby's players are
  * fetched at once (ranks and match lists, then the rank estimate), whether or not the Teams tab is open.
  * Logs carry counts only, never PUUIDs, names or ranks.
@@ -147,7 +147,7 @@ export class TeamsController {
 
   // ── gate ─────────────────────────────────────────────────────────
 
-  /** The feature flag (from the renderer's settings). */
+  /** Turned on by the renderer at start (M-043). */
   setEnabled(enabled: boolean): void {
     if (enabled === this.#enabled) return;
     this.#enabled = enabled;

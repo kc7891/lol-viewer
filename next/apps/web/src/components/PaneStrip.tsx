@@ -22,7 +22,7 @@ export type PaneStripProps = {
   initialPanels?: Record<number, PanelKind>;
   /** The "add viewer" action for the empty state. */
   onAdd: () => void;
-  /** Rune import (M-043): show the Runes row in every pane. */
+  /** Rune import (M-044): show the Runes row in every pane. */
   runeImport?: boolean;
 };
 

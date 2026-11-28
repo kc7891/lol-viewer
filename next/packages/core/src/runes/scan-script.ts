@@ -1,5 +1,5 @@
 /**
- * The fixed, read-only script that main runs in an isolated world of a LoLalytics build page (M-043).
+ * The fixed, read-only script that main runs in an isolated world of a LoLalytics build page (M-044).
  * It changes nothing in the DOM, sends no request, fires no page event and calls no page function; its last
  * expression (plain JSON) is the result. It works in jsdom and in Chromium (`checkVisibility` defaults to true).
  * A String.raw template, not Function.toString(): a bundler's transform would break the latter.

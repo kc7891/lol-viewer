@@ -187,7 +187,7 @@ export const MatchStateSchema = z.object({
   /** Picked enemies in theirTeam (= pick) order (in game: from gameflow teams). */
   enemies: z.array(z.number().int().positive()),
   /**
-   * In game only (phase InProgress) and only while the liveClientData feature flag is on:
+   * In game only (phase InProgress) and only while the renderer has the Live Client reading on (always, M-043):
    * every player of the Live Client player list, in its order. null otherwise, and when my
    * team could not be told (M-029). No names.
    */
@@ -308,7 +308,7 @@ export interface LolViewerBridge {
   readonly overlay?: OverlayControlApi;
   /** Present only in the desktop app (Teams, M-038). */
   readonly teams?: TeamsApi;
-  /** Present only in the desktop app (and the mock bridges for stories): Rune import, M-043. */
+  /** Present only in the desktop app (and the mock bridges for stories): Rune import, M-044. */
   readonly runes?: RunesApi;
 }
 
@@ -326,7 +326,7 @@ export const OverlayPositionSchema = z.object({
 export type OverlayPosition = z.infer<typeof OverlayPositionSchema>;
 
 export interface OverlayControlApi {
-  /** Feature flags liveClientData AND inGameOverlay (M-034): main reads the Tab key only while this is true, in a game, on Windows. */
+  /** The Settings > In-game overlay switch (M-034; Live game data is always on): main reads the Tab key only while this is true, in a game, on Windows. */
   setEnabled(enabled: boolean): void;
   /** The matchup table as the main window shows it (after the lane correction and the user's swaps). */
   setRows(rows: OverlayRows): void;
@@ -341,7 +341,7 @@ export interface LolOverlayBridge {
 }
 
 export interface LiveClientControlApi {
-  /** Feature flag liveClientData (M-025): main polls the Live Client Data API only while this is true and a game is in progress. */
+  /** M-025: the renderer always turns this on (M-043); main polls the Live Client Data API only while this is true and a game is in progress. */
   setEnabled(enabled: boolean): void;
 }
 
@@ -669,7 +669,7 @@ export const TeamsPrefsTextSchema = z.string().max(TEAMS_PREFS_MAX_BYTES);
 export interface TeamsApi {
   getState(): Promise<TeamsState>;
   onState(cb: (s: TeamsState) => void): () => void;
-  /** Feature flag teamBalancer (from the renderer's settings). */
+  /** M-038: the renderer always turns this on (M-043). */
   setEnabled(enabled: boolean): void;
   friends(): Promise<{ groups: FriendGroup[]; friends: FriendEntry[]; self: { puuid: string; gameName: string; tagLine: string } | null }>;
   /** Deduplicated, newest first. */
@@ -687,7 +687,7 @@ export interface TeamsApi {
   exportPrefs(json: string): Promise<{ saved: boolean; path?: string }>;
 }
 
-// ── Rune import (M-043) ──
+// ── Rune import (M-044) ──
 
 /** Gameflow phases in which the rune page may be written. Default deny: anything else (and anything unknown) is refused. */
 export const RUNE_WRITE_PHASES = ["None", "Lobby", "Matchmaking", "ReadyCheck", "ChampSelect"] as const;
@@ -839,7 +839,7 @@ export const RunesStatusSchema = z.strictObject({
 export type RunesStatus = z.infer<typeof RunesStatusSchema>;
 
 export interface RunesApi {
-  /** Feature flag runeImport (from the renderer's settings). Main neither scans nor applies while false. */
+  /** Setting runeImport (from the renderer's settings). Main neither scans nor applies while false. */
   setEnabled(enabled: boolean): void;
   /** Current readiness, then every change (like TeamsApi.onState: a push that arrives first wins). */
   onStatus(cb: (s: RunesStatus) => void): () => void;

@@ -1,9 +1,9 @@
 /**
- * Rune import in the real app (M-043), against the fake LCU (writes accepted) and the synthetic scenarios/rune-import.jsonl.
+ * Rune import in the real app (M-044), against the fake LCU (writes accepted) and the synthetic scenarios/rune-import.jsonl.
  * The external views show the committed LoLalytics fixture, served by a test-side https handler on the views' session
  * (nothing in the app is changed for it, and nothing leaves the machine).
- *  - flag off (default): no Runes row, runes:apply is refused, nothing is scanned
- *  - flag on: the row becomes ready by itself, nothing is read while nothing happens, pressing writes DELETE -> POST -> PATCH
+ *  - setting off (default): no Runes row, runes:apply is refused, nothing is scanned
+ *  - setting on: the row becomes ready by itself, nothing is read while nothing happens, pressing writes DELETE -> POST -> PATCH
  *  - a real click on the Most Common tab (sendInputEvent) updates the row without polling
  *  - a page whose layout "changed" is explained (reason, popover above the page, diagnostics), the wrong champion stops
  *  - in game nothing is written, even when main is asked directly
@@ -45,7 +45,7 @@ function grabScreen(name: string) {
 // One apply = up to 3 gated writes; on Windows each waits ~1-2 s for the refused Live Client port probe.
 const APPLY_WAIT_MS = 20_000;
 const tab = (name: string) => page.getByRole("button", { name, exact: true });
-const flagSwitch = () => page.getByRole("region", { name: "Feature flags" }).getByRole("switch", { name: "Rune import (LoLalytics)" });
+const runeSwitch = () => page.getByRole("region", { name: "Rune import" }).getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" });
 const pane = (champion: string) => page.locator(`article[aria-label="${champion} viewer"]`);
 const row = (champion: string) => pane(champion).locator(".runes-row");
 const scans = () => app.evaluate(() => (globalThis as any).__lolViewer.runes.stats.scans as number);
@@ -96,7 +96,7 @@ test("the write gate sees a closed loopback port as closed within its timeout", 
   expect(ms).toBeLessThan(LIVE_CLIENT_PORT_TIMEOUT_MS);
 });
 
-test("flag off (default): no Runes row, runes:apply is refused, nothing is scanned", async () => {
+test("setting off (default): no Runes row, runes:apply is refused, nothing is scanned", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
   fake.advanceTo(1000); // ChampSelect, my pick is Aatrox: its viewer opens
   await expect(pane("Aatrox")).toBeVisible({ timeout: 15_000 });
@@ -108,10 +108,10 @@ test("flag off (default): no Runes row, runes:apply is refused, nothing is scann
   expect(fake.rejectedWrites).toEqual([]);
 });
 
-test("flag on: the row becomes ready by itself and then nothing is read", async () => {
+test("setting on: the row becomes ready by itself and then nothing is read", async () => {
   await tab("Settings").click();
-  await flagSwitch().click();
-  await expect(flagSwitch()).toBeChecked();
+  await runeSwitch().click();
+  await expect(runeSwitch()).toBeChecked();
   await tab("Viewers").click();
   const r = row("Aatrox");
   await expect(r).toHaveAttribute("data-ready", "true", { timeout: 15_000 });

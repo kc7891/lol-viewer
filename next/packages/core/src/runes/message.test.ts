@@ -37,7 +37,7 @@ describe("runeResultMessage", () => {
   });
   it("errors", () => {
     const w = (text: string) => ({ kind: "warn", text });
-    expect(m(error("disabled"))).toEqual(w("Rune import is off. Turn it on in Settings > Feature flags."));
+    expect(m(error("disabled"))).toEqual(w("Rune import is off. Turn it on in Settings > Rune import."));
     expect(m(error("busy"))).toEqual(w("Already applying runes. Wait a moment."));
     expect(m(error("not-connected"))).toEqual(w("Connect to the League Client first."));
     expect(m(error("no-view"))).toEqual(w("The page is not open any more."));

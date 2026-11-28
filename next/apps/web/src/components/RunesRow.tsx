@@ -22,7 +22,7 @@ export type RunesRowProps = {
 };
 
 /**
- * The fourth row of a viewer pane (feature flag runeImport, M-043): the Runes button, why it is blocked (⚠) or worth a note (ⓘ),
+ * The fourth row of a viewer pane (setting runeImport, M-044): the Runes button, why it is blocked (⚠) or worth a note (ⓘ),
  * and a popover with every current reason. Everything it shows comes from core.runeReadiness.
  */
 export function RunesRow({ viewId, fallbackUrl, notify, copy, initialApplying = false, initialOpen = false }: RunesRowProps) {

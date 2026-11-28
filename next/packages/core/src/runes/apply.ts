@@ -1,5 +1,5 @@
 /**
- * Pressing Runes (M-043): read everything again (this is the source of truth, not the readiness row), then write.
+ * Pressing Runes (M-044): read everything again (this is the source of truth, not the readiness row), then write.
  * Every write goes through deps.write, which packages/lcu gates (fresh phase GET, Live Client port, app-page check);
  * the phase check here is for a friendly message and for not scanning during a game.
  */

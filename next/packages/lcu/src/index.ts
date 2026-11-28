@@ -1,9 +1,9 @@
 /**
- * @lol-viewer/lcu — League Client (LCU) connector: reads, plus three gated writes (M-043).
+ * @lol-viewer/lcu — League Client (LCU) connector: reads, plus three gated writes (M-044).
  *
- * Safety contract (🔴 zone, human review required):
- *  - HTTP verbs: GET to READ_ONLY_PATHS / PROBE_ROUTES, and the three WRITE_ROUTES (M-043) through write() only.
- *    There is deliberately no generic `request()`; adding a write means changing WRITE_ROUTES here (human review).
+ * Safety contract (🔴 zone, review carefully):
+ *  - HTTP verbs: GET to READ_ONLY_PATHS / PROBE_ROUTES, and the three WRITE_ROUTES (M-044) through write() only.
+ *    There is deliberately no generic `request()`; adding a write means changing WRITE_ROUTES here (review carefully).
  *  - Every write first re-reads the gameflow phase (fresh GET) and is refused outside its allowed phases,
  *    and while the game's Live Client Data port is open (never during a game). deletePerkPage also re-reads
  *    the pages and only deletes a page whose name starts with RUNE_PAGE_NAME_PREFIX.
@@ -70,13 +70,13 @@ export const PROBE_ROUTES = {
   summonerByName: { path: "/lol-summoner/v1/summoners", query: { name: "riotId" } },
   summonerByPuuid: { path: "/lol-summoner/v2/summoners/puuid/{puuid}", params: { puuid: "puuid" } },
   summonerByPuuidCached: { path: "/lol-summoner/v1/summoners-by-puuid-cached/{puuid}", params: { puuid: "puuid" } },
-  perkPages: { path: "/lol-perks/v1/pages" }, // Rune import (M-043)
+  perkPages: { path: "/lol-perks/v1/pages" }, // Rune import (M-044)
   perkInventory: { path: "/lol-perks/v1/inventory" },
 } as const satisfies Record<ProbeRouteId, ProbeRoute>;
 
 const ROUTES: Record<ProbeRouteId, ProbeRoute> = PROBE_ROUTES;
 
-/** The only non-GET requests this module can issue (M-043). */
+/** The only non-GET requests this module can issue (M-044). */
 export const WRITE_ROUTES = {
   createPerkPage: { method: "POST", path: "/lol-perks/v1/pages" },
   deletePerkPage: { method: "DELETE", path: "/lol-perks/v1/pages/{id}" },
@@ -480,7 +480,7 @@ export class LcuClient {
 
 
   /**
-   * One of the three writes of M-043 (never anything else). In this order, and without sending anything when a step fails:
+   * One of the three writes of M-044 (never anything else). In this order, and without sending anything when a step fails:
    * 1. the input is checked against LcuWriteSchema (invalid);
    * 2. the gameflow phase is read again right now, not taken from a cache (phase-unknown / phase), while the game's Live Client
    *    Data port is probed at the same time; reasons are reported in this order: phase-unknown, phase, then
@@ -663,7 +663,7 @@ export type LcuConnector = {
   resync: () => Promise<void>;
   /** While connected: GET one probe path (Settings LCU check, M-039; Teams, M-038). Not connected -> { status: 0, ms: 0, body: null, error: "network" }. Rejects a path buildProbePath cannot produce. */
   probe: (path: string) => Promise<ProbeResponse>;
-  /** While connected: one of the three M-043 writes, gated in LcuClient.write() (fresh phase, Live Client port, app-page check). Not connected -> { ok: false, reason: "not-connected" }. */
+  /** While connected: one of the three M-044 writes, gated in LcuClient.write() (fresh phase, Live Client port, app-page check). Not connected -> { ok: false, reason: "not-connected" }. */
   write: (w: LcuWrite) => Promise<LcuWriteResult>;
 };
 

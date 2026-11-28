@@ -8,7 +8,7 @@ const meta = { title: "Components/Toasts", parameters: { layout: "centered" } } 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Every message of the Runes button (Rune import, M-043), as the toast the person sees. */
+/** Every message of the Runes button (Rune import, M-044), as the toast the person sees. */
 export const RuneMessages: Story = {
   render: () => (
     <Harness match={scenes.idle.match} height="auto" width={380}>

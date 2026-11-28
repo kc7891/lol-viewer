@@ -37,10 +37,8 @@ export const ChampSelectPartial: Story = story({ scene: scenes.champSelectPartia
 /** 10 champions placed, picked viewers for my pick, every enemy waiting under Enemy picks. */
 export const ChampSelectComplete: Story = story({ scene: scenes.champSelectComplete });
 export const InGame: Story = story({ scene: scenes.inGame });
-/** Flag on, mid game: enemies on their real lanes, gold / level differences, cooldowns on my lane opponent. */
-export const InGameLive: Story = story({ scene: liveScenes.liveMid, settings: { ...DEFAULT_SETTINGS, featureFlags: { liveClientData: true } } });
-/** Flag off (default): the same moment without live data. */
-export const InGameLiveFlagOff: Story = story({ scene: liveScenes.liveFlagOff });
+/** Mid game: enemies on their real lanes, gold / level differences, cooldowns on my lane opponent. */
+export const InGameLive: Story = story({ scene: liveScenes.liveMid });
 export const SecondMatchClosesEverything: Story = story({ scene: scenes.secondMatch });
 
 export const ThreeViewers: Story = story({ scene: threeViewers });
@@ -71,17 +69,16 @@ export const SettingsUrlErrors: Story = story({
     urlsInitialErrors: ["counter", "liveGame"],
   },
 });
-/** Feature flag teamBalancer on (M-038): the Teams tab is in the top bar, the page shows the lobby and the first proposals. */
+/** Teams (M-038): the Teams tab is in the top bar, the page shows the lobby and the first proposals. */
 export const TeamsTab: Story = story({
   scene: scenes.idle,
-  settings: { ...DEFAULT_SETTINGS, featureFlags: { teamBalancer: true } },
   teams: true,
   app: { initialPage: "teams" },
 });
 /** Teams with three saved rosters and three saved matchups (M-042): the toasts of loading a roster with a guest, and Open in Match. */
 export const TeamsTabSaved: Story = story({
   scene: scenes.idle,
-  settings: { ...DEFAULT_SETTINGS, featureFlags: { teamBalancer: true }, teamRosters: FIXTURE_ROSTERS, teamMatchups: FIXTURE_MATCHUPS },
+  settings: { ...DEFAULT_SETTINGS, teamRosters: FIXTURE_ROSTERS, teamMatchups: FIXTURE_MATCHUPS },
   teams: true,
   app: { initialPage: "teams" },
 });

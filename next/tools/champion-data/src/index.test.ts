@@ -138,7 +138,7 @@ describe("transformItems", () => {
   });
 });
 
-describe("transformRunes / transformSpells (M-043)", () => {
+describe("transformRunes / transformSpells (M-044)", () => {
   const styles = [
     {
       id: 8400,

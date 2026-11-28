@@ -1,5 +1,5 @@
 /**
- * Build the committed LoLalytics fixture (M-043 design 8.4) from a saved page.
+ * Build the committed LoLalytics fixture (M-044 design 8.4) from a saved page.
  *
  *   pnpm lolalytics-fixture <saved.html> <out.html>
  *

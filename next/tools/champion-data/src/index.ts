@@ -168,7 +168,7 @@ export function itemDiffLine(before: ItemData | null, after: ItemData): string {
 /** The subset of Data Dragon `runesReforged.json` we read (an array of styles). */
 export type DDragonRuneStyle = { id: number; name: string; slots: { runes: { id: number; name: string }[] }[] };
 
-/** Rune styles by id, with each slot's rune ids (slot 0 = keystones) and every rune's English name (M-043). */
+/** Rune styles by id, with each slot's rune ids (slot 0 = keystones) and every rune's English name (M-044). */
 export function transformRunes(file: DDragonRuneStyle[], version: string): RuneData {
   const names: Record<string, string> = {};
   const styles = [...file]
@@ -184,7 +184,7 @@ export function transformRunes(file: DDragonRuneStyle[], version: string): RuneD
 /** The subset of Data Dragon `summoner.json` we read. */
 export type DDragonSummonerFile = { version: string; data: Record<string, { key: string; name: string }> };
 
-/** Summoner spell id (`key`) -> English name, by numeric id (M-043). */
+/** Summoner spell id (`key`) -> English name, by numeric id (M-044). */
 export function transformSpells(file: DDragonSummonerFile): SpellData {
   const spells: Record<string, string> = {};
   for (const s of Object.values(file.data).sort((a, b) => Number(a.key) - Number(b.key))) spells[s.key] = s.name;

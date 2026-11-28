@@ -1,4 +1,4 @@
-/** The toast after pressing Runes (M-043). Fixed wording; names come from the generated rune and champion data. */
+/** The toast after pressing Runes (M-044). Fixed wording; names come from the generated rune and champion data. */
 import type { RuneApplyResult, RuneBuildTab } from "@lol-viewer/protocol";
 import { getChampion } from "../champions.ts";
 import { perkName, spellName, styleName } from "./data.ts";
@@ -40,7 +40,7 @@ export function runeResultMessage(result: RuneApplyResult): RuneMessage {
   const warn = (text: string): RuneMessage => ({ kind: "warn", text });
   switch (result.error) {
     case "disabled":
-      return warn("Rune import is off. Turn it on in Settings > Feature flags.");
+      return warn("Rune import is off. Turn it on in Settings > Rune import.");
     case "busy":
       return warn("Already applying runes. Wait a moment.");
     case "not-connected":

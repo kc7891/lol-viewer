@@ -1,5 +1,5 @@
 /**
- * Electron main process (🔴 zone: human review required).
+ * Electron main process (🔴 zone: review carefully).
  *
  * Wires: LCU connector -> Hub -> renderer (IPC) and renderer -> ExternalViewManager.
  *
@@ -12,7 +12,7 @@
  *   LOL_VIEWER_RECORDINGS_DIR  where session recordings go (default Documents/LoL Viewer Next/recordings)
  *   LOL_VIEWER_UPDATE_URL        update feed base URL (default: the app-latest GitHub Release); tests point it at a local server
  *   LOL_VIEWER_DISABLE_UPDATES=1 never check for updates (also off when not packaged or LOL_VIEWER_E2E=1)
- *   LOL_LIVE_CLIENT_URL   Live Client Data API base URL (fake in tests). Used by the recorder and, with the liveClientData flag on, in game;
+ *   LOL_LIVE_CLIENT_URL   Live Client Data API base URL (fake in tests). Used by the recorder and, in game (M-044);
  *                         the rune import write gate (packages/lcu) uses it only when LOL_VIEWER_E2E=1, else the fixed 127.0.0.1:2999
  *   LOL_OVERLAY_FAKE_KEYS=<file>  in-game overlay: read Tab from this file (`tab` / `none`) instead of Windows (E2E only)
  *   LOL_VIEWER_USER_DATA_DIR  use this folder instead of the user's profile data (E2E: never touch real settings)
@@ -151,7 +151,7 @@ if (gotLock) void app.whenReady().then(async () => {
       teams?.setConnected(status === "connected");
     },
   });
-  // M-038: Teams (feature flag teamBalancer). Off by default: no requests, no cache file access.
+  // M-038: Teams. Off until the renderer turns it on (it does at start, M-043): no requests, no cache file access.
   const teamsCtl = setupTeams({
     connector,
     fromApp,
@@ -160,7 +160,7 @@ if (gotLock) void app.whenReady().then(async () => {
     },
   });
   teams = teamsCtl;
-  // M-043: Rune import (feature flag runeImport). Off by default: nothing is read from pages or the client, and runes:apply is refused.
+  // M-044: Rune import (setting runeImport). Off by default: nothing is read from pages or the client, and runes:apply is refused.
   const runes = setupRunes({
     connector,
     views,
@@ -174,7 +174,7 @@ if (gotLock) void app.whenReady().then(async () => {
   win.on("restore", () => runes.windowShown());
   win.on("show", () => runes.windowShown());
   win.on("focus", () => runes.windowFocused());
-  // M-025: Live Client Data API, only while the feature flag is on and a game is in progress (GET, 127.0.0.1 only).
+  // M-025: Live Client Data API, only while the renderer has it on (always, M-043) and a game is in progress (GET, 127.0.0.1 only).
   const live = createLiveGate({
     start: () => {
       try {

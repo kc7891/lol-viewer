@@ -52,7 +52,6 @@ export const MatchupLiveNarrow: Story = { render: () => <Demo scene={liveScenes.
 /** First playerlist: starting items, level 1. */
 export const MatchupLiveEarly: Story = { render: () => <Demo scene={liveScenes.liveEarly} parts={["matchup"]} /> };
 /** Flag off: in game, but no live data. The champ-select guess and `vs`. */
-export const MatchupInGameFlagOff: Story = { render: () => <Demo scene={liveScenes.liveFlagOff} parts={["matchup"]} /> };
 /** I swapped two enemy rows after the correction; the next playerlist keeps it. */
 export const MatchupLiveSwapKept: Story = { render: () => <Demo scene={liveScenes.liveSwappedAfter} parts={["matchup"]} /> };
 export const ViewersAndEnemyPicks: Story = { render: () => <Demo scene={scenes.champSelectComplete} parts={["viewers"]} /> };

@@ -14,5 +14,5 @@ export const InGame: Story = { args: { phase: "InProgress", page: "live" } };
 export const Connecting: Story = { args: { connection: "connecting", phase: "None" } };
 export const Disconnected: Story = { args: { connection: "disconnected", phase: "None" } };
 export const UpdateAvailable: Story = { args: { updateAvailable: true, page: "settings" } };
-/** Feature flag teamBalancer on (M-038): the Teams tab sits between Live Game and Settings. */
-export const WithTeamsTab: Story = { args: { showTeams: true, page: "teams" } };
+/** The Teams tab (M-038) sits between Live Game and Settings. */
+export const TeamsTab: Story = { args: { page: "teams" } };

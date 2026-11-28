@@ -1,5 +1,5 @@
 /**
- * The Runes row's state (M-043): every reason the button is blocked (or worth a note), in a fixed order, with fixed wording.
+ * The Runes row's state (M-044): every reason the button is blocked (or worth a note), in a fixed order, with fixed wording.
  * Pure: the renderer feeds it the MatchState, the view's status and what main pushed (RunesStatus).
  */
 import {

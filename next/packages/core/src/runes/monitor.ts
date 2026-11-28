@@ -1,7 +1,7 @@
 /**
- * Rune import readiness monitor (M-043). Event-driven, never polling: a scan or a pages read happens only after an event
- * (loaded, navigated, input, shown, the flag turning on, ...). Timers are injected, at most one per view, and all of them are
- * cancelled on hidden / destroyed / flag off / dispose, so nothing runs while nothing happens.
+ * Rune import readiness monitor (M-044). Event-driven, never polling: a scan or a pages read happens only after an event
+ * (loaded, navigated, input, shown, the setting turning on, ...). Timers are injected, at most one per view, and all of them are
+ * cancelled on hidden / destroyed / setting off / dispose, so nothing runs while nothing happens.
  * Reads only: the page (through deps.scan) and the League Client (GET through deps.get). It never writes.
  */
 import type { ProbeResponse, ProbeRouteId, RunesPageStatus, RunesStatus } from "@lol-viewer/protocol";
@@ -65,7 +65,7 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
   const inputBefore = new Map<string, string>();
   /** After `navigated`: read once more after a second, whatever the first result was (the URL changed, so "unchanged" cannot be told). */
   const navFollowUp = new Set<string>();
-  /** Bumped on destroyed / flag off: a result that belongs to an older generation is dropped. */
+  /** Bumped on destroyed / setting off: a result that belongs to an older generation is dropped. */
   const generation = new Map<string, number>();
   let epoch = 0;
   /** The epoch of the pages read in flight (null: none). */
@@ -167,7 +167,7 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
       state = "unknown";
     }
     if (pagesReading === myEpoch) pagesReading = null;
-    if (myEpoch !== epoch) return; // a read from before the flag was switched: dropped, the newer read owns the flags
+    if (myEpoch !== epoch) return; // a read from before the setting was switched: dropped, the newer read owns the flags
     if (enabled && state !== status.pages) {
       publish({ ...status, pages: state });
       deps.log("info", `pages ${state}`);

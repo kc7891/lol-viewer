@@ -1,5 +1,5 @@
 /**
- * Reading what LOLALYTICS_SCAN_SCRIPT returned (M-043). The result comes from a third-party page, so it is untrusted:
+ * Reading what LOLALYTICS_SCAN_SCRIPT returned (M-044). The result comes from a third-party page, so it is untrusted:
  * it is parsed with zod and checked structurally and against the generated rune data before anything is used.
  * Any failure gives a reason code and nothing is written.
  */
