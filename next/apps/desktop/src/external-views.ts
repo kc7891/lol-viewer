@@ -9,12 +9,20 @@
  *  - attach   : reuse a cached view for the same viewId, else create one
  *  - detach   : remove from the window, keep up to MAX_CACHED for quick re-show
  *  - eviction : least recently detached views beyond the cache are destroyed
+ *
+ * Pages still get no preload / Node. The one thing we run in a page is the fixed scan script (M-043, core's
+ * LOLALYTICS_SCAN_SCRIPT, read-only) in an isolated world, and only on a LoLalytics build page.
  */
 import { clipboard, Menu, shell, WebContentsView, type BrowserWindow } from "electron";
+import { isLolalyticsBuildUrl, LOLALYTICS_SCAN_SCRIPT, type ScanResult } from "@lol-viewer/core";
 import { isTrustedNavigation, type Rect, type ViewCommand, type ViewStatus } from "@lol-viewer/protocol";
 
 const MAX_CACHED = 4;
 const PARTITION = "persist:external";
+const SCAN_WORLD_ID = 1001; // isolated world (0 = page, 999 = Electron's preload world)
+const SCAN_TIMEOUT_MS = 3000;
+
+export type ViewEventKind = "loaded" | "navigated" | "input" | "shown" | "hidden" | "destroyed";
 
 type Entry = {
   view: WebContentsView;
@@ -22,6 +30,8 @@ type Entry = {
   attached: boolean;
   visible: boolean;
   bounds: Rect;
+  /** The input-event listener, while attached (only on a LoLalytics build page and only while view events are on). */
+  inputListener: ((ev: Electron.Event, input: Electron.InputEvent) => void) | null;
 };
 
 export class ExternalViewManager {
@@ -30,6 +40,8 @@ export class ExternalViewManager {
   /** Detached view ids, oldest first. */
   #cache: string[] = [];
   #onStatus: (s: ViewStatus) => void;
+  /** Rune import (M-043): while null (the default) no input-event listener is attached to any view. */
+  #events: ((viewId: string, kind: ViewEventKind) => void) | null = null;
 
   constructor(win: BrowserWindow, onStatus: (s: ViewStatus) => void) {
     this.#win = win;
@@ -52,12 +64,85 @@ export class ExternalViewManager {
       case "setVisible": {
         const e = this.#views.get(cmd.viewId);
         if (!e) return;
+        const was = this.#shown(e);
         e.visible = cmd.visible;
         e.view.setVisible(cmd.visible && e.attached);
+        this.#visibilityChanged(cmd.viewId, was, this.#shown(e));
         return;
       }
       case "detach":
         return this.#detach(cmd.viewId);
+    }
+  }
+
+  #shown(e: Entry): boolean {
+    return e.attached && e.visible;
+  }
+
+  #visibilityChanged(viewId: string, was: boolean, now: boolean): void {
+    if (was !== now) this.#events?.(viewId, now ? "shown" : "hidden");
+  }
+
+  /** Rune import (M-043): report view events. While null (the default) no input-event listener is attached to any view. */
+  setViewEvents(listener: ((viewId: string, kind: ViewEventKind) => void) | null): void {
+    this.#events = listener;
+    for (const [viewId, e] of this.#views) this.#syncInput(viewId, e);
+  }
+
+  /** Attached, visible (not hidden by a panel, another page or clipping), not destroyed, and showing a LoLalytics build page now. */
+  isScanTarget(viewId: string): boolean {
+    const e = this.#views.get(viewId);
+    if (!e || !this.#shown(e)) return false;
+    const wc = e.view.webContents;
+    return !wc.isDestroyed() && isLolalyticsBuildUrl(wc.getURL());
+  }
+
+  /** Every view id for which isScanTarget is true now (only when the flag turns on and the window is shown again). */
+  scanTargets(): string[] {
+    return [...this.#views.keys()].filter((id) => this.isScanTarget(id));
+  }
+
+  /**
+   * Run the fixed LoLalytics read-only script in an isolated world of an attached view. Nothing else can be run, and nothing
+   * runs unless the view's URL is a LoLalytics build page.
+   */
+  async scanLolalytics(viewId: string): Promise<ScanResult> {
+    const e = this.#views.get(viewId);
+    if (!e || !e.attached) return { error: "no-view" };
+    const wc = e.view.webContents;
+    if (wc.isDestroyed()) return { error: "no-view" };
+    const url = wc.getURL();
+    if (!isLolalyticsBuildUrl(url)) return { url, raw: null };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const raw: unknown = await Promise.race([
+        wc.executeJavaScriptInIsolatedWorld(SCAN_WORLD_ID, [{ code: LOLALYTICS_SCAN_SCRIPT }], false),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), SCAN_TIMEOUT_MS);
+        }),
+      ]);
+      if (wc.isDestroyed() || wc.getURL() !== url) return { error: "script-error", url }; // navigated while it ran
+      return { url, raw };
+    } catch (err) {
+      return { error: err instanceof Error && err.message === "timeout" ? "timeout" : "script-error", url };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Attach / remove the input listener: only while view events are on and the page is a LoLalytics build page. */
+  #syncInput(viewId: string, e: Entry): void {
+    const wc = e.view.webContents;
+    if (wc.isDestroyed()) return;
+    const want = this.#events !== null && isLolalyticsBuildUrl(wc.getURL());
+    if (want && !e.inputListener) {
+      e.inputListener = (_ev, input) => {
+        if (input.type === "mouseUp" || input.type === "keyUp") this.#events?.(viewId, "input");
+      };
+      wc.on("input-event", e.inputListener);
+    } else if (!want && e.inputListener) {
+      wc.off("input-event", e.inputListener);
+      e.inputListener = null;
     }
   }
 
@@ -75,10 +160,11 @@ export class ExternalViewManager {
   #attach(viewId: string, url: string, bounds: Rect, force: boolean): void {
     let e = this.#views.get(viewId);
     if (!e) {
-      e = { view: this.#create(viewId), url: "", attached: false, visible: true, bounds };
+      e = { view: this.#create(viewId), url: "", attached: false, visible: true, bounds, inputListener: null };
       this.#views.set(viewId, e);
     }
     this.#cache = this.#cache.filter((id) => id !== viewId);
+    const was = this.#shown(e);
     if (!e.attached) {
       this.#win.contentView.addChildView(e.view);
       e.attached = true;
@@ -86,6 +172,7 @@ export class ExternalViewManager {
     e.bounds = bounds;
     e.view.setBounds(bounds);
     e.view.setVisible(e.visible);
+    this.#visibilityChanged(viewId, was, this.#shown(e));
     if (e.url !== url || force) {
       e.url = url;
       this.#onStatus({ ...this.#nav(e.view.webContents), viewId, status: "loading", url, title: "" });
@@ -124,14 +211,17 @@ export class ExternalViewManager {
   #detach(viewId: string): void {
     const e = this.#views.get(viewId);
     if (!e || !e.attached) return;
+    const was = this.#shown(e);
     this.#win.contentView.removeChildView(e.view);
     e.attached = false;
+    this.#visibilityChanged(viewId, was, this.#shown(e));
     this.#cache.push(viewId);
     while (this.#cache.length > MAX_CACHED) {
       const old = this.#cache.shift()!;
       const victim = this.#views.get(old);
       this.#views.delete(old);
       victim?.view.webContents.close();
+      this.#events?.(old, "destroyed");
     }
   }
 
@@ -173,7 +263,12 @@ export class ExternalViewManager {
       if (d.isMainFrame && !d.isSameDocument) failed = false;
     });
     wc.on("did-start-loading", () => report("loading"));
-    wc.on("did-stop-loading", () => report(failed ? "error" : "ready"));
+    wc.on("did-stop-loading", () => {
+      report(failed ? "error" : "ready");
+      const e = this.#views.get(viewId);
+      if (e) this.#syncInput(viewId, e);
+      if (!failed) this.#events?.(viewId, "loaded");
+    });
     wc.on("did-fail-load", (_e, code, _d, _u, isMainFrame) => {
       if (isMainFrame && code !== -3 /* ABORTED */) {
         failed = true;
@@ -182,8 +277,17 @@ export class ExternalViewManager {
     });
     // Keep the last known status kind; only url / title / back-forward change.
     const current = (): ViewStatus["status"] => (failed ? "error" : wc.isLoading() ? "loading" : "ready");
-    wc.on("did-navigate", () => report(current()));
-    wc.on("did-navigate-in-page", () => report(current()));
+    wc.on("did-navigate", () => {
+      report(current());
+      const e = this.#views.get(viewId);
+      if (e) this.#syncInput(viewId, e);
+    });
+    wc.on("did-navigate-in-page", (_e, _url, isMainFrame) => {
+      report(current());
+      const e = this.#views.get(viewId);
+      if (e) this.#syncInput(viewId, e);
+      if (isMainFrame) this.#events?.(viewId, "navigated");
+    });
     wc.on("page-title-updated", () => report(current()));
 
     wc.on("context-menu", (_e, params) => {

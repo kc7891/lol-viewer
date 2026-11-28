@@ -3,7 +3,7 @@
  * nothing else — no ipcRenderer, no Node. Inputs are validated again in main.
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { AppInfo, LcuProbeOptions, LcuProbeProgress, LcuProbeResult, LolViewerBridge, MatchState, OverlayPosition, OverlayRows, RecorderStatus, TeamsApi, TeamsState, UpdateStatus, ViewCommand, ViewStatus } from "@lol-viewer/protocol";
+import type { AppInfo, LcuProbeOptions, LcuProbeProgress, LcuProbeResult, LolViewerBridge, MatchState, OverlayPosition, OverlayRows, RecorderStatus, RuneApplyRequest, RuneApplyResult, RunesApi, RunesStatus, TeamsApi, TeamsState, UpdateStatus, ViewCommand, ViewStatus } from "@lol-viewer/protocol";
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -34,6 +34,22 @@ const teams: TeamsApi = {
   forget: (puuid: string) => ipcRenderer.send("teams:forget", puuid),
   clearCache: () => ipcRenderer.send("teams:clear-cache"),
   exportPrefs: (json: string) => ipcRenderer.invoke("teams:export-prefs", json) as ReturnType<TeamsApi["exportPrefs"]>,
+};
+
+const runes: RunesApi = {
+  setEnabled: (v: boolean) => ipcRenderer.send("runes:set-enabled", v === true),
+  onStatus(cb) {
+    let pushed = false;
+    const off = on<RunesStatus>("runes:status", (s) => {
+      pushed = true;
+      cb(s);
+    });
+    void ipcRenderer.invoke("runes:get-status").then((s: RunesStatus | null) => {
+      if (s && !pushed) cb(s); // a push that arrived first is newer
+    });
+    return off;
+  },
+  apply: (req: RuneApplyRequest) => ipcRenderer.invoke("runes:apply", req) as Promise<RuneApplyResult>,
 };
 
 const bridge: LolViewerBridge = {
@@ -79,6 +95,7 @@ const bridge: LolViewerBridge = {
     onStatus: (cb: (s: RecorderStatus) => void) => on<RecorderStatus>("recorder:status", cb),
   },
   teams,
+  runes,
 };
 
 contextBridge.exposeInMainWorld("lolViewer", bridge);

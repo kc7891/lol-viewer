@@ -29,6 +29,7 @@ import { createKeySource } from "./win-keys.ts";
 import { RecordingController } from "./recording.ts";
 import { createUpdater } from "./updater.ts";
 import { LOBBY_URI } from "./teams-core.ts";
+import { setupRunes } from "./runes.ts";
 import { setupTeams } from "./teams.ts";
 import { attachRendererLogging, initLogging, installProcessHandlers, log } from "./log.ts";
 
@@ -154,6 +155,20 @@ if (gotLock) void app.whenReady().then(async () => {
     },
   });
   teams = teamsCtl;
+  // M-043: Rune import (feature flag runeImport). Off by default: nothing is read from pages or the client, and runes:apply is refused.
+  const runes = setupRunes({
+    connector,
+    views,
+    fromApp,
+    windowVisible: () => win.isVisible() && !win.isMinimized(),
+    push: (s) => {
+      if (!win.isDestroyed()) win.webContents.send("runes:status", s);
+    },
+  });
+  hub.subscribe((s) => runes.matchChanged(s));
+  win.on("restore", () => runes.windowShown());
+  win.on("show", () => runes.windowShown());
+  win.on("focus", () => runes.windowFocused());
   // M-025: Live Client Data API, only while the feature flag is on and a game is in progress (GET, 127.0.0.1 only).
   const live = createLiveGate({
     start: () => {
@@ -332,7 +347,7 @@ if (gotLock) void app.whenReady().then(async () => {
   }
 
   if (process.env.LOL_VIEWER_E2E === "1") {
-    (globalThis as Record<string, unknown>).__lolViewer = { hub, views, recording: rec, live, overlay, teams: teamsCtl, overlayWindow: () => overlayWin, createKeySource };
+    (globalThis as Record<string, unknown>).__lolViewer = { hub, views, recording: rec, live, overlay, teams: teamsCtl, runes, overlayWindow: () => overlayWin, createKeySource };
   }
 
   // Finish (flush and close) an active recording before quitting.
@@ -345,6 +360,7 @@ if (gotLock) void app.whenReady().then(async () => {
       return;
     }
     live.dispose();
+    runes.dispose();
     overlay.dispose();
     connector.stop();
     void hubServer?.close();
