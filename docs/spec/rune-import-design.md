@@ -136,7 +136,7 @@
 ```ts
 export const RUNE_WRITE_PHASES = ["None", "Lobby", "Matchmaking", "ReadyCheck", "ChampSelect"] as const;
 export const SPELL_WRITE_PHASES = ["ChampSelect"] as const;
-/** UI wording only ("Runes: in game"). Not used to allow anything. */
+/** UI wording only (the "In game" reason). Not used to allow anything. */
 export const IN_GAME_PHASES = ["GameStart", "InProgress", "Reconnect", "WaitingForStats", "PreEndOfGame", "EndOfGame"] as const;
 export type LcuWriteRoute = "createPerkPage" | "deletePerkPage" | "setSummonerSpells";
 /** Default deny: true only for a phase string in the route's list (createPerkPage / deletePerkPage: RUNE_WRITE_PHASES; setSummonerSpells: SPELL_WRITE_PHASES). */
@@ -452,6 +452,8 @@ FakeLcu += {
    async scanLolalytics(viewId: string): Promise<{ url: string; raw: unknown } | { error: "no-view" | "timeout" | "script-error" }>
    /** Attached, visible (not hidden by a panel, another page or clipping), not destroyed, and showing a LoLalytics build page now. */
    isScanTarget(viewId: string): boolean
+   /** Every view id for which isScanTarget is true now (used only when the flag turns on and when the window is shown again). */
+   scanTargets(): string[]
    /** Rune import (M-043): report view events. While off (the default) no input-event listener is attached to any view. */
    setViewEvents(listener: ((viewId: string, kind: ViewEventKind) => void) | null): void
    ```
@@ -471,7 +473,7 @@ FakeLcu += {
    ```ts
    export function setupRunes(deps: {
      connector: Pick<LcuConnector, "probe" | "write">;
-     views: Pick<ExternalViewManager, "scanLolalytics" | "isScanTarget" | "setViewEvents">;
+     views: Pick<ExternalViewManager, "scanLolalytics" | "isScanTarget" | "scanTargets" | "setViewEvents">;
      fromApp: (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => boolean;
      /** The window is shown and not minimized (no scans otherwise). */
      windowVisible: () => boolean;
@@ -485,7 +487,7 @@ FakeLcu += {
      dispose(): void;
    }
    ```
-   - `createRunesMonitor` に Node の `setTimeout` / `clearTimeout`、`log`、`push`、`isTarget: (id) => windowVisible() && views.isScanTarget(id)` を渡して作る。フラグが ON の間だけ `views.setViewEvents((id, kind) => monitor.viewEvent(id, kind))`、OFF で `setViewEvents(null)`。`matchChanged` は接続かフェーズが変わったときだけ `monitor.lcuChanged()`。
+   - `createRunesMonitor` に Node の `setTimeout` / `clearTimeout`、`log`、`push`、`isTarget: (id) => windowVisible() && views.isScanTarget(id)`、`targets: () => (windowVisible() ? views.scanTargets() : [])` を渡して作る。フラグが ON の間だけ `views.setViewEvents((id, kind) => monitor.viewEvent(id, kind))`、OFF で `setViewEvents(null)`。`matchChanged` は接続かフェーズが変わったときだけ `monitor.lcuChanged()`。
    - `ipcMain.on("runes:set-enabled", (e, v) => { if (fromApp(e) && typeof v === "boolean") { enabled = v; monitor.setEnabled(v); } })`（既定 false）。
    - `ipcMain.handle("runes:get-status", (e) => (fromApp(e) ? monitor.status : null))`。
    - `ipcMain.handle("runes:apply", (e, raw) => …)`: `fromApp` でなければ `null`。`RuneApplyRequestSchema.safeParse` に外れたら `{status:"error", error:"no-view"}`。`enabled` でなければ `disabled`。実行中なら `busy`（同じ Promise は返さない。M-039 と同じ理由）。`applyLolalyticsBuild({ scan: () => views.scanLolalytics(viewId), get: connector.probe, write: connector.write, buildPath: buildProbePath }, req)`。終わったら `monitor.afterApply(viewId)`。予期しない例外は `lcu-unavailable` にしてログに残す。ログは §12。
@@ -778,6 +780,8 @@ export type RunesViewEvent = "loaded" | "navigated" | "input" | "shown" | "hidde
 export type RunesMonitorDeps = {
   /** windowVisible() && views.isScanTarget(viewId) */
   isTarget(viewId: string): boolean;
+  /** windowVisible() ? views.scanTargets() : [] — only for setEnabled(true) and windowShown(). */
+  targets(): string[];
   scan(viewId: string): ReturnType<RuneApplyDeps["scan"]>;
   get(path: string): Promise<ProbeResponse>;
   buildPath(id: ProbeRouteId): string;
@@ -792,7 +796,7 @@ export function createRunesMonitor(deps: RunesMonitorDeps): {
   readonly stats: { scans: number; pageReads: number };
   setEnabled(on: boolean): void;
   viewEvent(viewId: string, kind: RunesViewEvent): void;
-  /** The main window was restored / shown: schedule a scan of every view that had a status. */
+  /** The main window was restored / shown: schedule a scan of every target (like `shown`). */
   windowShown(): void;
   /** The main window got focus: re-read the pages state, only while it is "full" and at most every 5 s. */
   windowFocused(): void;
@@ -807,9 +811,10 @@ export function createRunesMonitor(deps: RunesMonitorDeps): {
 **読み直すきっかけ**（これ以外では読まない）:
 | きっかけ | 何をするか |
 |---|---|
-| フラグを ON にした | ページの状態を読む。今見えている view は、次の `shown` / `loaded`（renderer が ON にした直後に attach / setVisible を送るので、ふつうすぐ来る）で読む。main は view の一覧を持たないので、`windowShown()` と同じく、状態を持っている view と、ON にした後に来た出来事の view だけが対象 |
+| フラグを ON にした | ページの状態を読み、`targets()`（今見えている LoLalytics のビルドページ）をそれぞれ `shown` と同じく 250ms 後に読む。ON にすると行が増えてヘッダーが高くなるが、それは `setBounds` で `shown` ではないため、ここで読む |
 | `loaded`（読み込みの完了）、`navigated`（ページ内の移動。`?lane=` の変更など）、`shown`（パネルを閉じた、ページを戻した、スクロールで見えた） | 250ms 後に 1 回読む（その view の予定があれば延ばす = まとめる） |
 | `input`（その view の中で `mouseUp` / `keyUp`。タブの切り替えはこれ） | 最後の入力から 250ms 後に 1 回読む。その結果が**入力の前と同じ**なら、1 秒後に**もう 1 回だけ**読む（Qwik が遅れて描き直すことがあるため）。2 回目の結果は何であっても終わり（それ以上は読まない） |
+| main ウィンドウが元に戻った / 表示された（`windowShown`） | `targets()` をそれぞれ 250ms 後に読む（最小化の間は `isTarget` が false で読まないため） |
 | `hidden` | その view の予定（250ms / 1 秒）を取り消す。読んでいる途中のものは結果を捨てない（状態は残す） |
 | `destroyed` | 予定を取り消し、`views` からその view を消して送る |
 | 接続・フェーズの変化（`lcuChanged`）、`afterApply` | ページの状態（GET `perkPages` / `perkInventory`）を読む |
@@ -994,8 +999,16 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
   - `findAppPage` / `pagesState` / `planRunePage`: アプリのページあり（replace）、接頭辞のページが 2 つ（id の小さい方、`extras: 1`）、名前を変えた `LoL Viewer (old)` も対象、同じ中身で current（unchanged）、同じ中身で current でない（replace）、プリセットの名前が `LoL Viewer…`（`isDeletable: false` なので対象外）、空きあり（create / `free-slot`）、満杯でアプリのページなし（full / `full`）、満杯でアプリのページあり（replace / `has-app-page`）、inventory なし（create / `unknown`）、壊れた配列（bad-pages / `unknown`）。
   - `arrangeSpells`: §9.6 の例。`mySelection`: ホバー、未選択（`championPickIntent` だけでは null）、spells なし、壊れた本文。
   - `applyLolalyticsBuild`（偽の deps。呼ばれた順を記録）: 成功（GET の順、DELETE → POST → PATCH の本文）、`unchanged` は書かない、フェーズ InProgress なら scan も書き込みもしない、`champion-mismatch` で書かない（GET pages もしない）、セレクトの外はスペル `skipped`、DELETE の後の POST が `phase` → `game-in-progress` + `afterDelete`、PATCH が `http 400` → `applied` + spells failed、`pages-full` で書かない、`page-not-ready` の各理由が `pageReason` / `part` で返る。
-  - **`runeButtonState`**: §10.3 の 19 行それぞれを単独で（label・detail・title を完全一致で）。**優先順位**の組み合わせ: not-connected + not-build-page → not-connected、in-game + wrong-champion → in-game、in-game + summary-not-found → in-game、not-build-page + pages-full → not-build-page、summary-not-found + wrong-champion → summary-not-found、wrong-champion + pages-full → wrong-champion、ready + pages `unknown` → ready、古い状態（`url` が今の URL と違う）→ loading、ChampSelect の外のチャンピオン違いは見ない（`ready-runes-only`）。`diag` は #7〜#15 だけ。
-  - **`createRunesMonitor`**（偽のタイマー）: OFF では何も読まない、ON にするとすぐ読み 2 秒ごとに読む、`targets()` に無い（隠れた）view は読まない、`windowVisible()` が false なら読まない、読んでいる途中の view を二重に読まない、`viewChanged` で 250ms 後に読む（連続した呼び出しは 1 回にまとめる）、同じ結果では送らない・ログも書かない、理由が変わると 1 回だけ送ってログを 1 行、消えた view を `views` から消す、ページの状態は ON・`lcuChanged`・`afterApply` で読み、`full` の間だけ 10 秒ごとに読み直す（`free-slot` / `has-app-page` では読まない）、OFF にすると止まって空の状態を送る、`dispose` で止まる。
+  - **`runeReadiness`**: §10.3 の 17 の理由それぞれを単独で（`reasons` の label・text・codeText、ボタンの `label`、`detail`、`icon`、`disabled` を完全一致で）。**複数の理由を全部並べる**こと: ChampSelect で `summary-not-found` + `wrong-champion` + `pages-full` → 3 つがこの順で並び、`detail` は `Rune summary not found · summary-not-found +2`、`summary` は `3 problems: …`。**省くもの**: not-connected のときはフェーズ・チャンピオン・空きの理由を出さない、not-build-page のときはページの理由・チャンピオンの理由を出さない、ChampSelect の外ではチャンピオン違いを出さない、`unknown-champion` は 2 回出さない。in-game + not-build-page → 両方（in-game が先）。注意だけ（Lobby で ready）→ `disabled: false`、`icon: "info"`、`spells-skipped` 1 つ。ChampSelect で ready → `reasons: []`、`icon: null`、`label: "Runes · Highest Win"`。ready + pages `unknown` → ready。古い状態（`url` が今の URL と違う）→ `loading`。`applying` → `label: "Runes…"`、`disabled: true`、理由はそのまま。`diag` は #6〜#14 があるときだけ。
+  - **`createRunesMonitor`**（偽のタイマー。すべて `stats.scans` と、生きているタイマーの数で確かめる）:
+    - **きっかけが無ければ読まない**: ON にしたとき `targets()` が 1 つなら 250ms 後に 1 回だけ読み、その後は何秒進めても `scans` が増えず、タイマーは 0。`targets()` が空なら 0 回。`windowShown` も同じ（`targets()` を 1 回ずつ）。
+    - `loaded` / `navigated` / `shown` → 250ms 後に 1 回。250ms 以内に同じ view の出来事が 5 回来ても 1 回（まとめる）。
+    - `input` → 最後の入力の 250ms 後に 1 回。結果が入力の前と同じなら 1 秒後にもう 1 回だけ、違えば追加なし。追加の 1 回の結果が同じでも、それ以上は読まない（その後 10 秒進めても増えない）。
+    - 読んでいる途中（scan の Promise が未解決）に予定の時刻が来たら、終わってから 1 回だけ読む（同時に 2 つ走らない）。
+    - `hidden` / `destroyed` / フラグ OFF / `dispose` で予定が取り消され、タイマーが 0 になる。`destroyed` は `views` から消して送る。`isTarget` が false なら予定の時刻が来ても読まない。
+    - 同じ結果では送らない・ログも書かない。理由が変わると 1 回だけ送り、ログを 1 行。
+    - ページの状態は ON・`lcuChanged`・`afterApply` で読む。`windowFocused` は `full` のときだけ、5 秒に 1 回まで（`free-slot` / `has-app-page` では読まない）。それ以外では `pageReads` が増えない。
+    - フラグ OFF で空の状態を送る。OFF の間の出来事は全部無視する。
   - `runeResultMessage`: §11 の全行（文を完全一致で）。
   - `FEATURE_FLAGS.runeImport` の既定が false（`settings.test.ts`）。
 - lcu `src/lcu.test.ts`（偽 LCU を使う）:
@@ -1017,7 +1030,7 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 4. `liveClientUrl` を偽 LCU のポートに向けると（ポートが開いている）→ `game-in-progress`、何も届かない。
 5. フェーズ `Lobby`（セッションなし）→ ルーンだけ書かれ、スペルは `skipped`。
 6. アプリのページを消し、満杯にしたシナリオ（`Page A`, `Page B`、`ownedPageCount: 2`）→ `pages-full`、何も届かない。`pagesState` も `full`。
-7. `createRunesMonitor` を本物の connector の `probe` で動かし（scan は偽物）、`pages` が `has-app-page` → 6 の状態で `full` → `Page B` を `fake.set` で消すと 10 秒以内（偽のタイマー）に `free-slot`。
+7. `createRunesMonitor` を本物の connector の `probe` で動かし（scan は偽物）、`pages` が `has-app-page` → 6 の状態で `full` → `Page B` を `fake.set` で消し、`windowFocused()` を呼ぶと `free-slot`（呼ばなければ `full` のまま。定期的には読まない）。
 
 ### 13.3 Storybook（`pnpm storybook:build && pnpm e2e:storybook`）
 「fixture → story → 実装」の順。
@@ -1025,12 +1038,15 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
   - 場面（本物の reducer で作る）: `scenes.runesChampSelect`（`scenes.champSelectComplete` に Aatrox の Build ビューア、lane top を `act` で足す）、Lobby の場面、InProgress の場面（既存）。自分のチャンピオンが Aatrox と違う場面は、`champSelectComplete` の自分のピック（Aatrox でなければそのまま使い、Aatrox なら別のチャンピオンのビューアにする）で作る。
   - `RUNE_PAGE_STATUSES: Record<RunePageReason | "ready" | "ready-pick", RunesPageStatus>`: 本物の `pageReadiness` に、`.scan.json`（core の fixture）とそれを少し変えた JSON（タブを消す、ブロックを消す、など。§13.1 と同じ変え方）を通して作る。
   - `RUNE_RESULTS: Record<string, RuneApplyResult>`（§11 の各結果。型どおりの合成値）。
-- `RunesRow.stories.tsx`（新規）: **理由ごとに 1 つ**（§10.3 の 19 行すべて: `Applying`, `NotConnected`, `InGame`, `PhaseNotAllowed`, `NotBuildPage`, `Loading`, `UnknownChampion`, `ScanFailed`, `TabNotFound`, `TabAmbiguous`, `SummaryNotFound`, `SummaryHidden`, `RunesIncomplete`, `SpellsIncomplete`, `ValidationFailed`, `WrongChampion`, `PagesFull`, `Ready`（Highest Win）, `ReadyMostCommon`, `ReadyRunesOnly`）。各 story は fixture の場面と状態を `runeButtonState` に通した結果を描く（幅 300px と 560px の 2 つの枠を並べ、狭い枠で切れ方を確かめる）。
+- `RunesRow.stories.tsx`（新規）。各 story は fixture の場面と状態を `runeReadiness` に通した結果を描く。行の上に 160px の余白を取り（吹き出しが上向きに出るため）、幅 300px と 560px の 2 つの枠を並べて狭い枠で切れ方を確かめる。吹き出しを開いた形でスクショを撮るため `initialOpen` を渡せるようにする。
+  - **理由ごとに 1 つ**（§10.3 の 17 行すべて、吹き出しを開いた形）: `NotConnected`, `InGame`, `PhaseNotAllowed`, `NotBuildPage`, `Loading`, `UnknownChampion`, `ScanFailed`, `TabNotFound`, `TabAmbiguous`, `SummaryNotFound`, `SummaryHidden`, `RunesIncomplete`, `SpellsIncomplete`, `ValidationFailed`, `WrongChampion`, `PagesFull`, `SpellsSkippedNote`（注意だけ。ⓘ、ボタンは有効）。
+  - **複数の理由**: `MultipleReasons`（ChampSelect、Darius の壊れたページで自分は Aatrox、満杯: `summary-not-found` + `wrong-champion` + `pages-full` が並ぶ。⚠ と `+2`）。
+  - **使える**: `Ready`（Highest Win、吹き出しなし）、`ReadyMostCommon`、`Applying`（`Runes…`）。
 - `ViewerPane.stories.tsx` に追加: `RunesRowReady`（ペイン全体、フラグ ON）、`RunesRowInGame`、`RunesRowNotDetected`。`PaneDemo` に `runeImport` と `bridgeOptions.runes` を渡せるようにする。
 - `Toasts.stories.tsx`（新規）`RuneMessages`: `RUNE_RESULTS` の全部を `runeResultMessage` に通したトーストの一覧。
 - `SettingsCards.stories.tsx` の Feature flags は定義から並ぶので、新しい行が自動で出る。
-- `e2e/storybook.spec.ts`: 全 story のスクショは自動。操作のテスト: `Ready` で押す → `Runes: applying…` → モックの結果のトースト。`InGame` のボタンが `aria-disabled="true"` で title が §10.3 の文。`SummaryNotFound` の Copy diagnostics が見え、`Ready` では見えない。
-- スクショ（`e2e/screenshots/storybook/`）は**自分で開いて確認する**（特に 300px の枠で文字が読めるか）。
+- `e2e/storybook.spec.ts`: 全 story のスクショは自動。操作のテスト: `Ready` で押す → `Runes…` → モックの結果のトースト。`InGame` のボタンが `aria-disabled="true"`、⚠ にフォーカスすると `role="tooltip"` が見え `In game` を含む。`MultipleReasons` の吹き出しに 3 行がこの順で並ぶ。`SpellsSkippedNote` はボタンが有効で ⓘ。`SummaryNotFound` の Copy diagnostics が見え、`Ready` では見えない。`web` の単体テスト `runes-placement.test.ts`: 吹き出しの下端が常に行の上端より上（`viewport.height - bottom <= anchor.top`）、左右が画面に収まる、`maxHeight = anchor.top - 8`。
+- スクショ（`e2e/screenshots/storybook/`）は**自分で開いて確認する**（特に 300px の枠で文字が読めるか、吹き出しが行より上にあるか）。
 
 ### 13.4 Electron の E2E（`e2e/electron-runes.spec.ts`、新規）
 - 偽 LCU: `startFakeLcu({ lines: rune-import.jsonl, autoplay: false, acceptWrites: true })`。`LOL_LIVE_CLIENT_URL` は**渡さない**（CI の 2999 は閉じている）。`LOL_VIEWER_E2E=1`、`LOL_VIEWER_USER_DATA_DIR` は既存と同じ。
@@ -1050,26 +1066,32 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
   }, pages);
   ```
   ビューのパーティション名は `external-views.ts` の `persist:external`（変わったらこのテストも直す）。登録はシナリオを進める前（ビューが開く前）に行う。`Darius` の HTML は中身が Aatrox のままだが、要約の枠が無いので読み取りの前に `summary-not-found` で止まる（チャンピオンは URL から決まる）。
-- タブの切り替えの再現: `app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((w) => w.getURL().startsWith("https://lolalytics.com/lol/aatrox/build"))!.executeJavaScript(code), PICK_MUTATION_SCRIPT)`（テストだけが page の世界で DOM を変える。Qwik のクリックの代わり）。
-- 行の読み方: `pane.locator(".runes-row")` の `data-reason`、ボタンの文字と `title`、`.runes-detail` の文字。
+- **タブのクリックの再現**（ポーリングなしで表示が変わることを確かめる）:
+  1. テストだけが、Aatrox のビューのページの世界に「`[data-type="pick"]` をクリックしたら `PICK_MUTATION_SCRIPT` を実行する」listener を入れる（Qwik のクリックの代わり。fixture には JS が無いため）: `app.evaluate(({ webContents }, code) => lv().executeJavaScript(\`document.querySelector('[data-type="pick"]').addEventListener('click', () => { ${code} })\`), PICK_MUTATION_SCRIPT)`（`lv()` = `webContents.getAllWebContents().find((w) => w.getURL().startsWith("https://lolalytics.com/lol/aatrox/build"))!`）。
+  2. タブの位置をページから取る（`lv().executeJavaScript("JSON.stringify(document.querySelector('[data-type=\"pick\"]').getBoundingClientRect())")`）。
+  3. 本物の入力としてクリックする: `lv().sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 })` → `{ type: "mouseUp", … }`。これで main の `input-event`（`mouseUp`）が出て、250ms 後に読み直される。
+- **読み取りの回数**: 既存の E2E 用の診断に足した `__lolViewer.runes.stats.scans`（§7.6）を `app.evaluate` で読む（本番に新しい仕組みは足さない）。
+- 行の読み方: `pane.locator(".runes-row")` の `data-ready` / `data-blocked`、ボタンの文字、`.runes-detail` の文字、⚠ / ⓘ（`.runes-status`）、吹き出し（`.runes-status` にフォーカス → `page.getByRole("tooltip")`）。
 - 手順:
-  1. フラグ OFF: Runes の行が無い。`page.evaluate(() => window.lolViewer.runes.apply({ viewId: "viewer-1" }))` → `error: disabled`。
+  1. フラグ OFF: Runes の行が無い。`page.evaluate(() => window.lolViewer.runes.apply({ viewId: "viewer-1" }))` → `error: disabled`。`stats.scans` は 0。
   2. Settings → Feature flags → `Rune import (LoLalytics)` を ON。
-  3. `fake.advanceTo(1000)`（ChampSelect、Aatrox）→ picked のビューア（`viewer-1`）が `https://lolalytics.com/lol/aatrox/build/?lane=top`（fixture）を開く → 行が `Runes: loading…` を経て `data-reason="ready"`、ボタン `Runes ✓ Highest Win`、詳細 `Conqueror + Resolve · Flash + Ignite`。
-  4. 押す → トースト `Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash`。`fake.acceptedWrites` が §13.2 の 1 と同じ 3 つ、`fake.rejectedWrites` が空。全画面のスクショ（`grabScreen("runes-ready")`）。
-  5. もう一度押す → `Already set: …`、書き込みは増えない。
-  6. タブの切り替え（`PICK_MUTATION_SCRIPT`）→ 5 秒以内にボタンが `Runes ✓ Most Common`、詳細 `Conqueror + Resolve · Flash + Teleport`。押す → `Applied Most Common Build: Conqueror + Resolve, Teleport + Flash`。新しく届いたのは DELETE（直前に作ったページの id）、POST（`[8010,9101,9104,8299,8444,8451,5008,5008,5013]`）、PATCH（`{spell1Id:12, spell2Id:4}`）。偽 LCU の `LoL Viewer` のページは 1 つだけ。
-  7. `fake.advanceTo(5000)`（Darius をホバー。新しい picked ビューアが左に出て Darius の URL を開く）→ Darius のペインの行が `data-reason="summary-not-found"`、ボタン `Runes: not detected`、詳細 `summary-not-found`、title が §10.3 の #11 の文。Copy diagnostics を押す → `app.evaluate(({ clipboard }) => clipboard.readText())` が `summary-not-found` と `/lol/darius/build/` を含み、`?lane` を含まない。Aatrox のペインの行は `data-reason="wrong-champion"`、ボタン `Runes: wrong champion`、詳細 `Aatrox ≠ Darius`。**UI を通さず** `apply({ viewId: "viewer-1" })` → `error: champion-mismatch`、書き込みは増えない。全画面のスクショ（`grabScreen("runes-not-detected")`）。
-  8. `fake.advanceTo(9000)`（InProgress）→ 両方の行が `data-reason="in-game"`、ボタン `Runes: in game`。**UI を通さず** `apply({ viewId: "viewer-1" })` → `error: game-in-progress`。**`fake.acceptedWrites` の数が増えていない**、`rejectedWrites` が空（試合中に書き込みが送られない）。
-  9. 事前の検出の 1 回の時間: main で `scanLolalytics` を 10 回呼んで測った中央値を `test.info().annotations` に残す（§10.1 の負荷の確認。合否には使わない）。
+  3. `fake.advanceTo(1000)`（ChampSelect、Aatrox）→ picked のビューア（`viewer-1`）が `https://lolalytics.com/lol/aatrox/build/?lane=top`（fixture）を開く → 行が `Loading…` を経て `data-ready="true"`、ボタン `Runes · Highest Win`、詳細 `Conqueror + Resolve · Flash + Ignite`、⚠ も ⓘ も無い。
+  4. **何もしなければ読まない**: その時の `stats.scans` を控え、3 秒待っても増えていない。
+  5. 押す → トースト `Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash`。`fake.acceptedWrites` が §13.2 の 1 と同じ 3 つ、`fake.rejectedWrites` が空。全画面のスクショ（`grabScreen("runes-ready")`）。
+  6. もう一度押す → `Already set: …`、書き込みは増えない。
+  7. タブのクリックの再現（上）→ 2 秒以内にボタンが `Runes · Most Common`、詳細 `Conqueror + Resolve · Flash + Teleport`。`stats.scans` の増えは 1 か 2（250ms 後と、変わらなかったときの 1 秒後）で、その後 3 秒待っても増えない。押す → `Applied Most Common Build: Conqueror + Resolve, Teleport + Flash`。新しく届いたのは DELETE（直前に作ったページの id）、POST（`[8010,9101,9104,8299,8444,8451,5008,5008,5013]`）、PATCH（`{spell1Id:12, spell2Id:4}`）。偽 LCU の `LoL Viewer` のページは 1 つだけ。
+  8. `fake.advanceTo(5000)`（Darius をホバー。新しい picked ビューアが左に出て Darius の URL（要約の無い fixture）を開く）→ Darius のペインの行が `data-blocked="summary-not-found"`、ボタン `Runes`（`aria-disabled="true"`）、**⚠ がある**、詳細 `Rune summary not found · summary-not-found`。⚠ にフォーカス（とホバー）すると吹き出しが開き、`summary-not-found` と `Rune summary not found on this LoLalytics page` を含む。吹き出しの下端が行の上端より上にある（`boundingBox` で比べる。外部ビューに重ならない）。Copy diagnostics を押す → `app.evaluate(({ clipboard }) => clipboard.readText())` が `summary-not-found` と `/lol/darius/build/` を含み、`?lane` を含まない。Aatrox のペインの行は `data-blocked="wrong-champion"`、詳細 `Wrong champion`。**UI を通さず** `apply({ viewId: "viewer-1" })` → `error: champion-mismatch`、書き込みは増えない。全画面のスクショ（`grabScreen("runes-not-detected")`、吹き出しを開いたまま）。
+  9. `fake.advanceTo(9000)`（InProgress）→ 両方の行が `data-blocked="in-game"`。Darius のペインの吹き出しは `In game` と `Rune summary not found` の 2 行（この順）。**UI を通さず** `apply({ viewId: "viewer-1" })` → `error: game-in-progress`。**`fake.acceptedWrites` の数が増えていない**、`rejectedWrites` が空（試合中に書き込みが送られない）。
+  10. 1 回の読み取りの時間: main で `scanLolalytics` を 10 回呼んで測った中央値を `test.info().annotations` に残す（負荷の確認。合否には使わない）。
+- `sendInputEvent` で `input-event` が出ないと分かったら（§14）、Plan B（§10.1）に切り替えるか、この手順だけ `page.mouse` で外部ビューの位置（`views.describe()` の bounds + タブの位置）をクリックする形にする。
 - `e2e/playwright.electron.config.ts` の `testMatch`（`/electron(-[a-z-]+)?\.spec\.ts/`）は `electron-runes.spec.ts` を拾うので変更なし。
 - 既存の `electron.spec.ts` などは `acceptWrites` を使わず、フラグも OFF なので、`rejectedWrites` が空の確認はそのまま「何も書かない」を意味する（事前の検出も動かない）。
 
 ### 13.5 実装の順番と完了の定義
 1. fixture（`trim-lolalytics.ts`、win の HTML と `.scan.json`）、生成データ（`pnpm champion-data`）、protocol。
-2. core（scan / url / plan / apply / monitor / button / message、test-helpers）とその単体テスト。
+2. core（scan / url / plan / apply / monitor / readiness / message、test-helpers）とその単体テスト。
 3. lcu の書き込みと門、fake-lcu、統合テスト。
-4. web の fixture → story（`RunesRow` の理由ごと）→ 行の実装（Storybook の E2E とスクショの確認）。
+4. web の fixture → story（`RunesRow` の理由ごと、複数の理由、注意だけ、使える）→ 行と吹き出しの実装（Storybook の E2E とスクショの確認）。
 5. desktop の配線、Electron の E2E。
 6. 文言の更新（§4）、new-app-spec.md / new-app-design.md / progress.md、decisions.md の M-043 に「実装済み」と差異。
 
@@ -1097,7 +1119,9 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
   - vs ページ（`/lol/<a>/vs/<b>/build/`）の要約の枠が同じ形か（違えば行に理由が出る。書き込みはしない）。
   - 狭いペイン（300px）で要約の枠が隠れたり 2 つになったりしないか（`summary-hidden` / `tab-ambiguous` で分かる）。
   - ページの CSP が isolated world のスクリプトを止めないか（止めれば `scan-failed`）。
-  - 本物のページ（広告つき）で、2 秒ごとのスクリプトの 1 回の時間と CPU の負荷（E2E は切り詰めた fixture なので、本物より軽い）。
+  - 本物のページ（広告つき）で、1 回の読み取りの時間（E2E は切り詰めた fixture なので、本物より軽い）。
+  - タブをクリックしてから Qwik が描き直すまでの時間。250ms 後と 1 秒後の 2 回で足りるか（足りなければ行は前のタブのままで、押したときの読み直しで正しく入る。押したときの結果が正）。
+- Electron: WebContentsView のページの中のクリックで `input-event`（`mouseUp`）が本物の Windows でも出るか、E2E の `sendInputEvent` でも出るか（型は 45.2.2 の `electron.d.ts` で確かめた。出なければ Plan B、§10.1）。
 - Riot の扱い: この機能のためにアプリを Developer Portal に登録する必要があるか。
 
 ## 15. 持ち主の判断
@@ -1107,7 +1131,9 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 2. ルーンページは **`LoL Viewer` の 1 つだけを常に使い回す**。アプリのページが無く空きも無いときは何も上書きせず、1 つ空けてもらう（その後はそのページを使い回すと伝える）。上書きのオプションは作らない。
 3. チャンピオン違いは**常に止める**（確認は出さない）。
 4. この改訂の後に実装へ進む。
-5. **なぜ押せないかを常に見せる**。DOM が変わって読めなくなったことも分かるようにする（事前の検出 §10.1、行の文字 §10.3、理由のコード、Copy diagnostics、ログ）。
+5. **なぜ押せないかを常に見せる**。DOM が変わって読めなくなったことも分かるようにする（事前の検出 §10.1、理由の一覧 §10.3、理由のコード、Copy diagnostics、ログ）。
+6. 事前の検出に**定期的なポーリングを使わない**。出来事（読み込み、移動、ビューの中のクリック / キー、見えたとき）でだけ読み直す。
+7. 問題があればボタンの横に ⚠（止める理由）/ ⓘ（注意）を出し、ホバー / フォーカスで**全部の理由**を一覧にする。ボタンの文字は短く（`Runes` / `Runes · Highest Win`）。
 
 ### 15.2 残っていること（実装を止めない）
 1. **PUT**: 実機で使えると分かったら DELETE → POST を PUT 1 回に変えてよいか（書き込みのルートが 1 つ増えて 1 つ減る）。
@@ -1121,7 +1147,7 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 ## M-043 ルーンとサモナースペルの自動セット（Rune import、Feature Flag `runeImport`、2026-11-28）
 - 外部ビューで開いている LoLalytics のビルドページ（開いているタブ: Highest Win Build / Most Common Build）のルーンページとサモナースペルを、ペインの Runes の行のボタンで League Client に設定する。押したときだけ行い、自動では行わない。Feature Flag `runeImport`、既定 OFF（OFF なら main は読みも書きもしない）。
 - 読み取りは、main がそのビューに固定の読み取りスクリプト（core の `LOLALYTICS_SCAN_SCRIPT`）を isolated world で実行し、要約の枠のアイコンの選択を JSON で受け取る。外部ビューには引き続き preload も Node も渡さない。結果は zod と構造の検査を通ったときだけ使う。タブが決まらない・形が合わないときは何も書かない。
-- **押せるか・押せないならなぜかを常に行の文字で見せる。** フラグ ON の間、main は見えている LoLalytics のビルドページを読み込み直後・ページ内の移動の直後・2 秒ごとに読み（読むだけ）、準備 OK か理由のコード（`tab-not-found`、`summary-not-found`、`validation-failed` など）を renderer に送る。理由は決まった優先順位で 1 つだけ出す。ログには理由が変わったときだけ 1 行（コードと件数だけ）。押したときは必ず読み直す。
+- **押せるか・押せないならなぜかを常に見せる。** フラグ ON の間、main は見えている LoLalytics のビルドページを出来事があったときだけ読み直し（読み込みの完了、ページ内の移動、そのビューの中のクリック / キー（`input-event`）の 250ms 後と、変わらなければ 1 秒後にもう 1 回、ビューが見えたとき。**定期的なポーリングはしない**。読むだけ）、準備 OK か理由のコード（`tab-not-found`、`summary-not-found`、`validation-failed` など）を renderer に送る。行には短いボタン（`Runes` / `Runes · Highest Win`）、一番大事な理由、⚠（止める理由）/ ⓘ（注意）を出し、ホバー / フォーカスで今の理由を全部、決まった順で一覧にする（外部ビューに重ならないよう上向き）。ログには理由が変わったときだけ 1 行（コードと件数だけ）。押したときは必ず読み直す。
 - **「packages/lcu に書き込み系を足さない」を改訂する**: 書き込みは `WRITE_ROUTES` の 3 つ（`POST /lol-perks/v1/pages`（名前は `LoL Viewer` 固定）、`DELETE /lol-perks/v1/pages/{id}`（名前が `LoL Viewer` で始まる消せるページだけ。lcu が GET し直して確かめる）、`PATCH /lol-champ-select/v1/session/my-selection`）だけ。汎用の `request()` は作らない。本文は zod で検査する。
 - **試合中は書き込まない**: `packages/lcu` が各書き込みの直前に gameflow-phase を GET し直し、ルーンは None / Lobby / Matchmaking / ReadyCheck / ChampSelect、スペルは ChampSelect でだけ送る（それ以外・不明は拒否）。ゲームの Live Client Data API のポート（127.0.0.1:2999）が開いているときも送らない。途中でフェーズが変わったら、その後の書き込みは送らない。
 - ルーンページは `LoL Viewer` の 1 つだけを常に使い回す（DELETE → POST。複数あれば id の最も小さいもの、残りは触らない）。無ければ空きに作り、空きが無ければ何も上書きせず 1 つ空けてもらう。ユーザーのページとプリセットには触れない。スペルは今 Flash を置いている側を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば常に止める。セレクトの外ではルーンだけ設定する。

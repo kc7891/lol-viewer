@@ -250,13 +250,14 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - 保存先は renderer の settings（localStorage）。Roster は最大 50、Matchup は最大 100。デスクトップ（main）と LCU の変更は無い。
 - 設計: [teams-saved-design.md](./teams-saved-design.md)。
 
-## M-043 ルーンとサモナースペルの自動セット（Rune import、Feature Flag `runeImport`、**案**、2026-11-28）
-- **状態: 案（proposed）。** 持ち主の判断（設計書 §15）を受けて確定する。確定するまで実装しない。
-- 外部ビューで開いている LoLalytics のビルドページ（開いているタブ: Highest Win Build / Most Common Build）のルーンページとサモナースペルを、ペインの **Runes** ボタンで League Client に設定する。押したときだけ行い、自動では行わない。Feature Flag `runeImport`、既定 OFF（OFF なら main も断る）。
-- 読み取りは、main がそのビューに固定の読み取りスクリプト（core の `LOLALYTICS_SCAN_SCRIPT`）を isolated world で実行し、要約の枠のアイコンの選択を JSON で受け取る。外部ビューには引き続き preload も Node も渡さない。結果は zod と構造の検査（キーストーン 1 つ＋同じ系統の 3 つ、別の系統の 2 つ、かけら 3 つ、スペル 2 つ）を通ったときだけ使う。タブが決まらない・形が合わないときは何も書かない。
-- **「packages/lcu に書き込み系を足さない」を改訂する**: 書き込みは `WRITE_ROUTES` の 3 つ（`POST /lol-perks/v1/pages`、`DELETE /lol-perks/v1/pages/{id}`（名前が `LoL Viewer` で始まる消せるページだけ。lcu が GET し直して確かめる）、`PATCH /lol-champ-select/v1/session/my-selection`）だけ。汎用の `request()` は作らない。本文は zod で検査する。
+## M-043 ルーンとサモナースペルの自動セット（Rune import、Feature Flag `runeImport`、2026-11-28）
+- **状態: 決定（持ち主が 2026-11-28 に承認）、未実装。** 設計書 §15.1 の判断を反映した。実装を終えたら差異をここに追記する。
+- 外部ビューで開いている LoLalytics のビルドページ（開いているタブ: Highest Win Build / Most Common Build）のルーンページとサモナースペルを、ペインの Runes の行のボタンで League Client に設定する。押したときだけ行い、自動では行わない。Feature Flag `runeImport`、既定 OFF（OFF なら main は読みも書きもしない）。
+- 読み取りは、main がそのビューに固定の読み取りスクリプト（core の `LOLALYTICS_SCAN_SCRIPT`）を isolated world で実行し、要約の枠のアイコンの選択を JSON で受け取る。外部ビューには引き続き preload も Node も渡さない。結果は zod と構造の検査を通ったときだけ使う。タブが決まらない・形が合わないときは何も書かない。
+- **押せるか・押せないならなぜかを常に見せる。** フラグ ON の間、main は見えている LoLalytics のビルドページを出来事があったときだけ読み直し（読み込みの完了、ページ内の移動、そのビューの中のクリック / キー（`input-event`）の 250ms 後と、変わらなければ 1 秒後にもう 1 回、ビューが見えたとき。**定期的なポーリングはしない**。読むだけ）、準備 OK か理由のコード（`tab-not-found`、`summary-not-found`、`validation-failed` など）を renderer に送る。行には短いボタン（`Runes` / `Runes · Highest Win`）、一番大事な理由、⚠（止める理由）/ ⓘ（注意）を出し、ホバー / フォーカスで今の理由を全部、決まった順で一覧にする（外部ビューに重ならないよう上向き）。ログには理由が変わったときだけ 1 行（コードと件数だけ）。押したときは必ず読み直す。
+- **「packages/lcu に書き込み系を足さない」を改訂する**: 書き込みは `WRITE_ROUTES` の 3 つ（`POST /lol-perks/v1/pages`（名前は `LoL Viewer` 固定）、`DELETE /lol-perks/v1/pages/{id}`（名前が `LoL Viewer` で始まる消せるページだけ。lcu が GET し直して確かめる）、`PATCH /lol-champ-select/v1/session/my-selection`）だけ。汎用の `request()` は作らない。本文は zod で検査する。
 - **試合中は書き込まない**: `packages/lcu` が各書き込みの直前に gameflow-phase を GET し直し、ルーンは None / Lobby / Matchmaking / ReadyCheck / ChampSelect、スペルは ChampSelect でだけ送る（それ以外・不明は拒否）。ゲームの Live Client Data API のポート（127.0.0.1:2999）が開いているときも送らない。途中でフェーズが変わったら、その後の書き込みは送らない。
-- ルーンページは、アプリ専用のページ `LoL Viewer: <champion>` を 1 つだけ使う（あれば DELETE → POST、無ければ空きに POST、空きが無ければエラー。ユーザーのページとプリセットには触れない）。スペルは今 Flash を置いている側を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば確認を出す。セレクトの外ではルーンだけ設定する。
+- ルーンページは `LoL Viewer` の 1 つだけを常に使い回す（DELETE → POST。複数あれば id の最も小さいもの、残りは触らない）。無ければ空きに作り、空きが無ければ何も上書きせず 1 つ空けてもらう。ユーザーのページとプリセットには触れない。スペルは今 Flash を置いている側を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば常に止める。セレクトの外ではルーンだけ設定する。
 - ルーンの系統とスペルの表は Data Dragon から生成して同梱する（`pnpm champion-data`、`runes.json` / `spells.json`）。
 - 設計: [rune-import-design.md](./rune-import-design.md)。
 
@@ -264,4 +265,4 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 
 ## 未決事項
 
-- M-043（Rune import）は案。持ち主の判断を待っている項目は [rune-import-design.md](./rune-import-design.md) §15。
+現在なし（M-043 の残りの検討事項は [rune-import-design.md](./rune-import-design.md) §15.2。実装は止めない）。
