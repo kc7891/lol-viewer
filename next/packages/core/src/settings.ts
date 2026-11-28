@@ -107,6 +107,8 @@ export const SettingsSchema = z.object({
   /** In-game overlay (hold Tab, M-034). Off by default: while off the Tab key is never read. */
   inGameOverlay: z.boolean().default(false),
   overlayPosition: OverlayPositionSchema.default({ ...DEFAULT_OVERLAY_POSITION }),
+  /** Rune import (M-044). Off by default: while off, main reads no LoLalytics page, writes nothing to the League Client and refuses runes:apply. */
+  runeImport: z.boolean().default(false),
   teamPlayers: z.record(z.string(), TeamPlayerPrefSchema).default({}),
   teams: TeamsSettingsSchema.default({ ...DEFAULT_TEAMS_SETTINGS }),
   teamRosters: z.array(SavedRosterSchema).max(ROSTERS_MAX).default([]),
@@ -121,6 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarWidth: 300,
   inGameOverlay: false,
   overlayPosition: { ...DEFAULT_OVERLAY_POSITION },
+  runeImport: false,
   teamPlayers: {},
   teams: { ...DEFAULT_TEAMS_SETTINGS },
   teamRosters: [],
@@ -306,6 +309,7 @@ export function parseSettings(input: unknown): Settings {
     sidebarWidth,
     inGameOverlay,
     overlayPosition,
+    runeImport: typeof raw.runeImport === "boolean" ? raw.runeImport : DEFAULT_SETTINGS.runeImport,
     teamPlayers: parseTeamPlayers(raw.teamPlayers),
     teams: parseTeamsSettings(raw.teams),
     teamRosters: parseTeamRosters(raw.teamRosters),

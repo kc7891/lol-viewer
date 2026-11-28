@@ -274,6 +274,41 @@ export function OverlayCard({ notify }: { notify: (text: string, kind?: ToastKin
   );
 }
 
+/** Settings > Rune import (M-044): the switch. Off: no Runes row, and main reads no LoLalytics page and writes nothing to the League Client. */
+export function RuneImportCard({ notify }: { notify: (text: string, kind?: ToastKind) => void }) {
+  const { settings, update } = useSettings();
+  return (
+    <section className="card" aria-label="Rune import">
+      <h2>Rune import</h2>
+      <p className="desc">Changes apply at once.</p>
+      <div className="setting-row flag-row">
+        <div className="flag-text">
+          <label className="setting-label" htmlFor="rune-import-switch">
+            Show a Runes button on LoLalytics build pages
+          </label>
+          <span className="hint" id="rune-import-switch-desc">
+            Adds a Runes row to viewers. On a LoLalytics build page it sets the runes and summoner spells shown in the open tab in the League Client, reusing one rune page
+            named "LoL Viewer". It writes to the League Client only when you press the button, and never during a game. While on, LoL Viewer reads an open LoLalytics build
+            page when it loads and after you click in it, to show whether this works. Off: nothing is read or written.
+          </span>
+        </div>
+        <input
+          id="rune-import-switch"
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={settings.runeImport}
+          aria-describedby="rune-import-switch-desc"
+          onChange={(e) => {
+            update({ runeImport: e.target.checked });
+            notify(`Rune import: ${e.target.checked ? "on" : "off"}.`, "success");
+          }}
+        />
+      </div>
+    </section>
+  );
+}
+
 const UPDATE_TEXT: Record<UpdateStatus["state"], string> = {
   unsupported: "Update checks are off in this build.",
   idle: "Not checked yet.",
@@ -567,6 +602,7 @@ export function SettingsPage({ connection, ws, dispatch, notify, onUrlsSaved, fo
         <LcuCard connection={connection} />
         <DisplayCard />
         <OverlayCard notify={notify} />
+        <RuneImportCard notify={notify} />
         <VersionCard />
         <DebugCard ws={ws} dispatch={dispatch} />
         <LcuCheckCard connection={connection} />

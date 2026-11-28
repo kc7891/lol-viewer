@@ -12,7 +12,8 @@
  *   LOL_VIEWER_RECORDINGS_DIR  where session recordings go (default Documents/LoL Viewer Next/recordings)
  *   LOL_VIEWER_UPDATE_URL        update feed base URL (default: the app-latest GitHub Release); tests point it at a local server
  *   LOL_VIEWER_DISABLE_UPDATES=1 never check for updates (also off when not packaged or LOL_VIEWER_E2E=1)
- *   LOL_LIVE_CLIENT_URL   Live Client Data API base URL (fake in tests). Used by the recorder and, in game
+ *   LOL_LIVE_CLIENT_URL   Live Client Data API base URL (fake in tests). Used by the recorder and, in game (M-044);
+ *                         the rune import write gate (packages/lcu) uses it only when LOL_VIEWER_E2E=1, else the fixed 127.0.0.1:2999
  *   LOL_OVERLAY_FAKE_KEYS=<file>  in-game overlay: read Tab from this file (`tab` / `none`) instead of Windows (E2E only)
  *   LOL_VIEWER_USER_DATA_DIR  use this folder instead of the user's profile data (E2E: never touch real settings)
  */
@@ -29,6 +30,8 @@ import { createKeySource } from "./win-keys.ts";
 import { RecordingController } from "./recording.ts";
 import { createUpdater } from "./updater.ts";
 import { LOBBY_URI } from "./teams-core.ts";
+import { e2eLiveClientGateUrl } from "./e2e-env.ts";
+import { setupRunes } from "./runes.ts";
 import { setupTeams } from "./teams.ts";
 import { attachRendererLogging, initLogging, installProcessHandlers, log } from "./log.ts";
 
@@ -132,7 +135,10 @@ if (gotLock) void app.whenReady().then(async () => {
 
   let recording: RecordingController | null = null;
   let teams: ReturnType<typeof setupTeams> | null = null;
+  // The write gate's Live Client port is the fixed 127.0.0.1:2999; LOL_LIVE_CLIENT_URL moves it only when LOL_VIEWER_E2E=1.
+  const gateUrl = e2eLiveClientGateUrl(process.env);
   const connector = startLcuConnector({
+    ...(gateUrl ? { liveClientUrl: gateUrl } : {}),
     onEvent: (raw) => {
       recording?.onLcuEvent(raw);
       // M-038: the lobby goes to Teams only. It carries PUUIDs, so it never enters MatchState / the Hub.
@@ -154,6 +160,20 @@ if (gotLock) void app.whenReady().then(async () => {
     },
   });
   teams = teamsCtl;
+  // M-044: Rune import (setting runeImport). Off by default: nothing is read from pages or the client, and runes:apply is refused.
+  const runes = setupRunes({
+    connector,
+    views,
+    fromApp,
+    windowVisible: () => win.isVisible() && !win.isMinimized(),
+    push: (s) => {
+      if (!win.isDestroyed()) win.webContents.send("runes:status", s);
+    },
+  });
+  hub.subscribe((s) => runes.matchChanged(s));
+  win.on("restore", () => runes.windowShown());
+  win.on("show", () => runes.windowShown());
+  win.on("focus", () => runes.windowFocused());
   // M-025: Live Client Data API, only while the renderer has it on (always, M-043) and a game is in progress (GET, 127.0.0.1 only).
   const live = createLiveGate({
     start: () => {
@@ -332,7 +352,7 @@ if (gotLock) void app.whenReady().then(async () => {
   }
 
   if (process.env.LOL_VIEWER_E2E === "1") {
-    (globalThis as Record<string, unknown>).__lolViewer = { hub, views, recording: rec, live, overlay, teams: teamsCtl, overlayWindow: () => overlayWin, createKeySource };
+    (globalThis as Record<string, unknown>).__lolViewer = { hub, views, recording: rec, live, overlay, teams: teamsCtl, runes, overlayWindow: () => overlayWin, createKeySource };
   }
 
   // Finish (flush and close) an active recording before quitting.
@@ -345,6 +365,7 @@ if (gotLock) void app.whenReady().then(async () => {
       return;
     }
     live.dispose();
+    runes.dispose();
     overlay.dispose();
     connector.stop();
     void hubServer?.close();

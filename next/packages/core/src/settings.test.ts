@@ -28,7 +28,7 @@ describe("parseSettings", () => {
   });
 
   it("keeps good values", () => {
-    const s = { urls: { ...DEFAULT_URL_TEMPLATES, build: "https://x.test/{name}" }, uiSize: "large", qrButton: false, sidebarWidth: 400, inGameOverlay: true, overlayPosition: { horizontal: "right", vertical: "top" }, teamPlayers: {}, teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null }, teamRosters: [], teamMatchups: [] };
+    const s = { urls: { ...DEFAULT_URL_TEMPLATES, build: "https://x.test/{name}" }, uiSize: "large", qrButton: false, sidebarWidth: 400, inGameOverlay: true, overlayPosition: { horizontal: "right", vertical: "top" }, runeImport: true, teamPlayers: {}, teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null }, teamRosters: [], teamMatchups: [] };
     expect(parseSettings(s)).toEqual(s);
   });
 
@@ -49,6 +49,7 @@ describe("parseSettings", () => {
       sidebarWidth: 300,
       inGameOverlay: false,
       overlayPosition: { horizontal: "left", vertical: "top" },
+      runeImport: false,
       teamPlayers: {},
       teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null },
       teamRosters: [],
@@ -111,6 +112,18 @@ describe("in-game overlay setting (M-034)", () => {
     expect(old).not.toHaveProperty("featureFlags");
     expect(parseSettings({ featureFlags: { inGameOverlay: "yes" } }).inGameOverlay).toBe(false);
     expect(parseSettings({ inGameOverlay: false, featureFlags: { inGameOverlay: true } }).inGameOverlay).toBe(false);
+  });
+});
+
+describe("Rune import setting (M-044)", () => {
+  it("is off by default and keeps a stored choice", () => {
+    expect(DEFAULT_SETTINGS.runeImport).toBe(false);
+    expect(parseSettings({}).runeImport).toBe(false);
+    expect(parseSettings({ runeImport: true }).runeImport).toBe(true);
+  });
+  it("ignores a value that is not a boolean, and the old feature flag", () => {
+    expect(parseSettings({ runeImport: "yes" }).runeImport).toBe(false);
+    expect(parseSettings({ featureFlags: { runeImport: true } }).runeImport).toBe(false);
   });
 });
 

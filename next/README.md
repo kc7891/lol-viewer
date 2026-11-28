@@ -39,7 +39,7 @@ LOL_LCU_LOCKFILE=<表示されたパス> pnpm desktop:start
 ```
 packages/protocol   zod スキーマ: LCU ペイロード、MatchState、外部ビューのコマンド、URL 許可リスト
 packages/core       純粋ロジック: reducer (LcuEvent -> MatchState)、workspace (ビューア一覧・対面表・保留中の敵ピック)、URL、設定、検索、シナリオ
-packages/lcu        🔴 読み取り専用の LCU クライアント（GET + WAMP 購読のみ）
+packages/lcu        🔴 LCU クライアント（GET + WAMP 購読と、ゲートつきの書き込み 3 つ）
 packages/hub        状態ストア + 購読用サーバ（127.0.0.1 / トークン / Origin・Host 検証）
 tools/fake-lcu      シナリオを LCU と同じプロトコルで再生する偽サーバ
 tools/champion-data Data Dragon からチャンピオン表（ID・名前・URL 名・レーン適性・スキルのクールダウン）を生成
@@ -72,7 +72,7 @@ Windows CI の runner は画面が 1024×768 なので、スクショの右側�
 
 ## 安全性（設計書 §6 のうち実装済みのもの）
 
-- LCU には GET と購読しかできない（汎用の `request()` は存在しない）。偽 LCU は書き込み要求を記録し、E2E で「0 件」を確認している。
+- LCU には GET と購読、それと `WRITE_ROUTES` の 3 つの書き込み（M-044）しかできない（汎用の `request()` は存在しない）。書き込みは直前のフェーズの確認つき。偽 LCU は許可外の書き込みを記録し、E2E で「0 件」を確認している。
 - TLS 検証を緩めるのは LCU へのループバック接続だけ（プロセス全体では緩めない）。
 - 外部ビュー: preload なし、sandbox、専用 session。`https` 以外は読み込まない（ホストは自由）。既知の分析サイト（lolalytics.com / u.gg / op.gg）かそのビューと同じサイト以外への遷移や、ポップアップは既定ブラウザに回す。
 - アプリ本体のウィンドウ: sandbox、contextIsolation、ナビゲーション禁止。IPC は送り元フレームを確認し、zod で検証する。本番ビルドは CSP を強制する。

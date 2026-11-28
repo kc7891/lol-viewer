@@ -1,6 +1,6 @@
 # LoL Viewer Next
 
-League of Legends のチャンピオン情報（ビルド・カウンター・対面）を、試合の進行に合わせて LoLAnalytics などで自動的に開いて見られる Windows 用デスクトップアプリです。League Client に接続し、チャンピオン選択と試合中の情報を読み取るだけで、書き込みはしません。
+League of Legends のチャンピオン情報（ビルド・カウンター・対面）を、試合の進行に合わせて LoLAnalytics などで自動的に開いて見られる Windows 用デスクトップアプリです。League Client に接続し、チャンピオン選択と試合中の情報を読み取ります。Settings の Rune import カードで ON にしてボタンを押したときだけ、ルーンページとサモナースペルを書き込みます（試合中は書き込みません）。
 
 ## ダウンロード
 

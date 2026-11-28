@@ -1,10 +1,12 @@
 /**
- * @lol-viewer/lcu — read-only League Client (LCU) connector.
+ * @lol-viewer/lcu — League Client (LCU) connector: reads, plus three gated writes (M-044).
  *
  * Safety contract (🔴 zone, review carefully):
- *  - The ONLY HTTP verb this module can issue is GET, and only to READ_ONLY_PATHS.
- *    There is deliberately no generic `request()`; adding a write path means
- *    changing this file, so any change here deserves a careful review.
+ *  - HTTP verbs: GET to READ_ONLY_PATHS / PROBE_ROUTES, and the three WRITE_ROUTES (M-044) through write() only.
+ *    There is deliberately no generic `request()`; adding a write means changing WRITE_ROUTES here (review carefully).
+ *  - Every write first re-reads the gameflow phase (fresh GET) and is refused outside its allowed phases,
+ *    and while the game's Live Client Data port is open (never during a game). deletePerkPage also re-reads
+ *    the pages and only deletes a page whose name starts with RUNE_PAGE_NAME_PREFIX.
  *  - TLS verification is relaxed only for the loopback connection to the LCU
  *    (self-signed cert) and only on the sockets created here, never process-wide.
  *  - The auth token never leaves this module (not in events, not in logs).
@@ -13,6 +15,7 @@
  */
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { connect as netConnect } from "node:net";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
@@ -20,8 +23,14 @@ import { promisify } from "node:util";
 import WebSocket from "ws";
 import {
   isValidRiotId,
+  LcuWriteSchema,
   PROBE_PUUID_RE,
+  RUNE_PAGE_NAME_PREFIX,
+  writeAllowedInPhase,
   type ConnectionStatus,
+  type LcuWrite,
+  type LcuWriteResult,
+  type LcuWriteRoute,
   type ProbeBuildArgs,
   type ProbeQueryValue,
   type ProbeResponse,
@@ -61,9 +70,61 @@ export const PROBE_ROUTES = {
   summonerByName: { path: "/lol-summoner/v1/summoners", query: { name: "riotId" } },
   summonerByPuuid: { path: "/lol-summoner/v2/summoners/puuid/{puuid}", params: { puuid: "puuid" } },
   summonerByPuuidCached: { path: "/lol-summoner/v1/summoners-by-puuid-cached/{puuid}", params: { puuid: "puuid" } },
+  perkPages: { path: "/lol-perks/v1/pages" }, // Rune import (M-044)
+  perkInventory: { path: "/lol-perks/v1/inventory" },
 } as const satisfies Record<ProbeRouteId, ProbeRoute>;
 
 const ROUTES: Record<ProbeRouteId, ProbeRoute> = PROBE_ROUTES;
+
+/** The only non-GET requests this module can issue (M-044). */
+export const WRITE_ROUTES = {
+  createPerkPage: { method: "POST", path: "/lol-perks/v1/pages" },
+  deletePerkPage: { method: "DELETE", path: "/lol-perks/v1/pages/{id}" },
+  setSummonerSpells: { method: "PATCH", path: "/lol-champ-select/v1/session/my-selection" },
+} as const satisfies Record<LcuWriteRoute, { method: "POST" | "DELETE" | "PATCH"; path: string }>;
+
+const PHASE_PATH = "/lol-gameflow/v1/gameflow-phase" satisfies ReadOnlyPath;
+const WRITE_TIMEOUT_MS = 5000;
+const WRITE_DRAIN_MAX_BYTES = 1024 * 1024;
+
+/** Windows refuses a connect to a closed loopback port only after about 1-2 s (SYN retransmits), so this must stay well above that. */
+export const LIVE_CLIENT_PORT_TIMEOUT_MS = 3000;
+const LIVE_CLIENT_DEFAULT_URL = "https://127.0.0.1:2999";
+
+/**
+ * Is the game itself running? A single TCP connect to the Live Client Data API port (127.0.0.1:2999), no HTTP request.
+ * "closed" (connection refused) is the only answer that lets a write go on; "open" and "unknown" (timeout, any other error,
+ * a host other than 127.0.0.1) both stop it. The default target is fixed: the environment is never read here (a variable
+ * must not be able to switch the in-game check off); only an explicit `baseUrl` from the caller (E2E) moves it.
+ */
+export function liveClientPortState(
+  baseUrl: string = LIVE_CLIENT_DEFAULT_URL,
+  timeoutMs = LIVE_CLIENT_PORT_TIMEOUT_MS,
+): Promise<"open" | "closed" | "unknown"> {
+  let u: URL;
+  try {
+    u = new URL(baseUrl);
+  } catch {
+    return Promise.resolve("unknown");
+  }
+  if (u.hostname !== "127.0.0.1") return Promise.resolve("unknown");
+  const port = u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80;
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return Promise.resolve("unknown");
+  return new Promise((resolve) => {
+    let done = false;
+    const socket = netConnect({ host: "127.0.0.1", port });
+    const finish = (r: "open" | "closed" | "unknown") => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(r);
+    };
+    const timer = setTimeout(() => finish("unknown"), timeoutMs);
+    socket.once("connect", () => finish("open"));
+    socket.once("error", (e: NodeJS.ErrnoException) => finish(e.code === "ECONNREFUSED" ? "closed" : "unknown"));
+  });
+}
 
 function validParam(kind: ParamKind, v: unknown): boolean {
   switch (kind) {
@@ -417,6 +478,104 @@ export class LcuClient {
     });
   }
 
+
+  /**
+   * One of the three writes of M-044 (never anything else). In this order, and without sending anything when a step fails:
+   * 1. the input is checked against LcuWriteSchema (invalid);
+   * 2. the gameflow phase is read again right now, not taken from a cache (phase-unknown / phase), while the game's Live Client
+   *    Data port is probed at the same time; reasons are reported in this order: phase-unknown, phase, then
+   * 3. the port must be closed (game-running);
+   * 4. deletePerkPage only: the pages are read again and the page must be named like the app's page and deletable (not-app-page);
+   * 5. the request is sent.
+   * The auth token is never part of a result.
+   */
+  async write(w: LcuWrite, opts: { liveClientUrl?: string } = {}): Promise<LcuWriteResult> {
+    const parsed = LcuWriteSchema.safeParse(w);
+    if (!parsed.success) return { ok: false, reason: "invalid" };
+    const write = parsed.data;
+
+    // Both checks run at the same time (a refused connect can take seconds on Windows); both must pass before anything is sent.
+    const [phase, port] = await Promise.all([this.get(PHASE_PATH), liveClientPortState(opts.liveClientUrl)]);
+    if (typeof phase !== "string") return { ok: false, reason: "phase-unknown" };
+    if (!writeAllowedInPhase(write.route, phase)) return { ok: false, reason: "phase", phase };
+    if (port !== "closed") return { ok: false, reason: "game-running" };
+
+    let method: "POST" | "DELETE" | "PATCH";
+    let path: string;
+    let body: string | null = null;
+    switch (write.route) {
+      case "createPerkPage":
+        ({ method, path } = WRITE_ROUTES.createPerkPage);
+        body = JSON.stringify(write.body);
+        break;
+      case "setSummonerSpells":
+        ({ method, path } = WRITE_ROUTES.setSummonerSpells);
+        body = JSON.stringify(write.body);
+        break;
+      case "deletePerkPage": {
+        const pages = await this.probe(PROBE_ROUTES.perkPages.path);
+        const list = pages.status === 200 && Array.isArray(pages.body) ? (pages.body as unknown[]) : [];
+        const page = list.find((p): p is Record<string, unknown> => typeof p === "object" && p !== null && (p as { id?: unknown }).id === write.pageId);
+        if (!page || typeof page.name !== "string" || !page.name.startsWith(RUNE_PAGE_NAME_PREFIX) || page.isDeletable !== true) {
+          return { ok: false, reason: "not-app-page" };
+        }
+        ({ method } = WRITE_ROUTES.deletePerkPage);
+        path = WRITE_ROUTES.deletePerkPage.path.replace("{id}", String(write.pageId));
+        break;
+      }
+    }
+    return this.#send(method, path, body);
+  }
+
+  #send(method: "POST" | "DELETE" | "PATCH", path: string, body: string | null): Promise<LcuWriteResult> {
+    const { port, protocol } = this.#creds;
+    const req = protocol === "https" ? httpsRequest : httpRequest;
+    return new Promise((resolve) => {
+      let settled = false;
+      let timedOut = false;
+      const finish = (r: LcuWriteResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(r);
+      };
+      const r = req(
+        {
+          host: "127.0.0.1",
+          port,
+          path,
+          method,
+          headers: {
+            Authorization: this.#auth,
+            Accept: "application/json",
+            ...(body !== null ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {}),
+          },
+          rejectUnauthorized: false, // loopback LCU self-signed cert; scoped to this request
+        },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          let size = 0;
+          // The response body is read and thrown away (at most 1 MB).
+          res.on("data", (c: Buffer) => {
+            size += c.length;
+            if (size > WRITE_DRAIN_MAX_BYTES) res.destroy();
+          });
+          const done = () => finish(status >= 200 && status < 300 ? { ok: true, status } : { ok: false, reason: "http", status });
+          res.on("end", done);
+          res.on("close", done);
+          res.on("error", () => finish({ ok: false, reason: timedOut ? "timeout" : "network" }));
+        },
+      );
+      const timer = setTimeout(() => {
+        timedOut = true;
+        finish({ ok: false, reason: "timeout" });
+        r.destroy();
+      }, WRITE_TIMEOUT_MS);
+      r.on("error", () => finish({ ok: false, reason: timedOut ? "timeout" : "network" }));
+      r.end(body ?? undefined);
+    });
+  }
+
   /** Connect the event socket, then emit the current value of every path as a synthetic Update. */
   async connect(): Promise<void> {
     this.#opts.onStatus("connecting");
@@ -490,6 +649,8 @@ export type LcuConnectorOptions = LcuClientOptions & {
   retryMs?: number;
   /** Backoff ceiling. Default 60000. */
   maxRetryMs?: number;
+  /** E2E only (the caller must gate it): where the game's Live Client Data port is. Default: https://127.0.0.1:2999, never the environment. */
+  liveClientUrl?: string;
 };
 
 export type LcuConnector = {
@@ -502,6 +663,8 @@ export type LcuConnector = {
   resync: () => Promise<void>;
   /** While connected: GET one probe path (Settings LCU check, M-039; Teams, M-038). Not connected -> { status: 0, ms: 0, body: null, error: "network" }. Rejects a path buildProbePath cannot produce. */
   probe: (path: string) => Promise<ProbeResponse>;
+  /** While connected: one of the three M-044 writes, gated in LcuClient.write() (fresh phase, Live Client port, app-page check). Not connected -> { ok: false, reason: "not-connected" }. */
+  write: (w: LcuWrite) => Promise<LcuWriteResult>;
 };
 
 /** Keeps an LcuClient connected: discover credentials, connect, back off (2s, 4s ... 60s) on failure. */
@@ -601,6 +764,10 @@ export function startLcuConnector(opts: LcuConnectorOptions): LcuConnector {
       if (!isProbePath(path)) return Promise.reject(new Error("path not allowed for probe"));
       const c = client;
       return c?.connected ? c.probe(path) : Promise.resolve({ ...PROBE_NETWORK_ERROR });
+    },
+    write: (w) => {
+      const c = client;
+      return c?.connected ? c.write(w, opts.liveClientUrl ? { liveClientUrl: opts.liveClientUrl } : {}) : Promise.resolve({ ok: false, reason: "not-connected" });
     },
     snapshot: async () => {
       const c = client;

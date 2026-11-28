@@ -66,6 +66,11 @@ export function App({
   useEffect(() => {
     if (overlayOn) bridge.overlay?.setPosition({ horizontal: overlayH, vertical: overlayV });
   }, [bridge, overlayOn, overlayH, overlayV]);
+  // M-044: Rune import is a setting (Settings > Rune import). Off (the default): no Runes row, and main neither reads LoLalytics pages nor accepts runes:apply.
+  const runesOn = settings.runeImport;
+  useEffect(() => {
+    bridge.runes?.setEnabled(runesOn);
+  }, [bridge, runesOn]);
   const updateStatus = useUpdateStatus();
   const updateDot = updateAvailable ?? (updateStatus?.state === "available" || updateStatus?.state === "downloaded");
   const [ws, dispatch] = useWorkspace(match, initialWs);
@@ -182,6 +187,7 @@ export function App({
                 notify={notify}
                 initialPanels={initialPanels}
                 onAdd={add}
+                runeImport={runesOn && !!bridge.runes}
               />
             </main>
           </div>

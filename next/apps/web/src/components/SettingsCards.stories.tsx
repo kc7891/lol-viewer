@@ -4,7 +4,7 @@ import { formatProbeReport } from "@lol-viewer/core";
 import { MOCK_PROBE_REPORT, mockUpdates } from "../bridge/mock.ts";
 import { scenes, updateStatuses } from "../fixtures.ts";
 import { Harness } from "../storyHelpers.tsx";
-import { DisplayCard, OverlayCard, LcuCard, LcuCheckCard, UrlsCard, VersionCard } from "./SettingsPage.tsx";
+import { DisplayCard, OverlayCard, RuneImportCard, LcuCard, LcuCheckCard, UrlsCard, VersionCard } from "./SettingsPage.tsx";
 
 const Wrap = ({ children, options, settings }: { children: React.ReactNode; options?: Parameters<typeof Harness>[0]["bridgeOptions"]; settings?: Settings }) => (
   <Harness match={scenes.idle.match} bridgeOptions={options} settings={settings} height="auto" width={680}>
@@ -67,6 +67,15 @@ export const OverlayNotWindows: Story = {
   ),
 };
 export const OverlayBrowser: Story = { render: () => <Wrap><OverlayCard notify={() => {}} /></Wrap> };
+/** Rune import is off by default (M-044). */
+export const RuneImport: Story = { render: () => <Wrap><RuneImportCard notify={() => {}} /></Wrap> };
+export const RuneImportOn: Story = {
+  render: () => (
+    <Wrap settings={{ ...DEFAULT_SETTINGS, runeImport: true }}>
+      <RuneImportCard notify={() => {}} />
+    </Wrap>
+  ),
+};
 export const VersionDev: Story = { render: () => <Wrap><VersionCard /></Wrap> };
 export const VersionDesktop: Story = {
   render: () => (

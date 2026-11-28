@@ -11,6 +11,10 @@ import {
   type ChampionEntry,
   ItemDataSchema,
   type ItemData,
+  RuneDataSchema,
+  type RuneData,
+  SpellDataSchema,
+  type SpellData,
   type Lane,
   type SpellKey,
 } from "@lol-viewer/protocol";
@@ -160,3 +164,37 @@ export function itemDiffLine(before: ItemData | null, after: ItemData): string {
   for (const id of Object.keys(before.items)) if (!(id in after.items)) changed++;
   return `Items: ${total} (${changed} changed)`;
 }
+
+/** The subset of Data Dragon `runesReforged.json` we read (an array of styles). */
+export type DDragonRuneStyle = { id: number; name: string; slots: { runes: { id: number; name: string }[] }[] };
+
+/** Rune styles by id, with each slot's rune ids (slot 0 = keystones) and every rune's English name (M-044). */
+export function transformRunes(file: DDragonRuneStyle[], version: string): RuneData {
+  const names: Record<string, string> = {};
+  const styles = [...file]
+    .sort((a, b) => a.id - b.id)
+    .map((s) => {
+      for (const slot of s.slots) for (const r of slot.runes) names[String(r.id)] = r.name;
+      return { id: s.id, name: s.name, slots: s.slots.map((slot) => slot.runes.map((r) => r.id)) };
+    });
+  const sortedNames = Object.fromEntries(Object.entries(names).sort(([a], [b]) => Number(a) - Number(b)));
+  return RuneDataSchema.parse({ source: "Data Dragon", patch: version, styles, names: sortedNames });
+}
+
+/** The subset of Data Dragon `summoner.json` we read. */
+export type DDragonSummonerFile = { version: string; data: Record<string, { key: string; name: string }> };
+
+/** Summoner spell id (`key`) -> English name, by numeric id (M-044). */
+export function transformSpells(file: DDragonSummonerFile): SpellData {
+  const spells: Record<string, string> = {};
+  for (const s of Object.values(file.data).sort((a, b) => Number(a.key) - Number(b.key))) spells[s.key] = s.name;
+  return SpellDataSchema.parse({ source: "Data Dragon", patch: file.version, spells });
+}
+
+export const formatRunes = (d: RuneData): string => JSON.stringify(d, null, 2) + "\n";
+export const formatSpells = (d: SpellData): string => JSON.stringify(d, null, 2) + "\n";
+
+/** One summary line: "Runes: 5 styles, 63 perks". */
+export const runesSummaryLine = (d: RuneData): string => `Runes: ${d.styles.length} styles, ${Object.keys(d.names).length} perks`;
+/** One summary line: "Spells: 34". */
+export const spellsSummaryLine = (d: SpellData): string => `Spells: ${Object.keys(d.spells).length}`;

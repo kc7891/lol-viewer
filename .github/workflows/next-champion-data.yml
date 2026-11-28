@@ -53,6 +53,8 @@ jobs:
           add-paths: |
             next/packages/core/data/champions.json
             next/packages/core/data/items.json
+            next/packages/core/data/runes.json
+            next/packages/core/data/spells.json
           branch: automated/next-champion-data
           delete-branch: true
           commit-message: "chore(next): update champion data to Data Dragon ${{ steps.patch.outputs.version }}"

@@ -18,6 +18,7 @@ import { ChampionPanel } from "./ChampionPanel.tsx";
 import { ExternalViewSlot } from "./ExternalViewSlot.tsx";
 import { LanePanel } from "./LanePanel.tsx";
 import { QrPanel } from "./QrPanel.tsx";
+import { RunesRow } from "./RunesRow.tsx";
 import type { ToastKind } from "../state/toasts.tsx";
 
 export type PanelKind = "champion" | "opponent" | "lane" | "qr";
@@ -34,6 +35,11 @@ export type ViewerPaneProps = {
   notify: (text: string, kind?: ToastKind) => void;
   /** Stories: open with a panel already showing. */
   initialPanel?: PanelKind | null;
+  /** Setting runeImport (M-044) and a desktop bridge with `runes`: show the Runes row. */
+  runeImport?: boolean;
+  /** Stories: the Runes row starts in the "Runes…" state / with its reasons popover open. */
+  initialRunesApplying?: boolean;
+  initialRunesOpen?: boolean;
 };
 
 export const viewIdOf = (viewer: Pick<Viewer, "id">) => `viewer-${viewer.id}`;
@@ -48,7 +54,19 @@ export function copyText(text: string, notify: ViewerPaneProps["notify"]): void 
   }
 }
 
-export function ViewerPane({ viewer, ws, dispatch, templates, qrEnabled, highlighted, notify, initialPanel = null }: ViewerPaneProps) {
+export function ViewerPane({
+  viewer,
+  ws,
+  dispatch,
+  templates,
+  qrEnabled,
+  highlighted,
+  notify,
+  initialPanel = null,
+  runeImport = false,
+  initialRunesApplying = false,
+  initialRunesOpen = false,
+}: ViewerPaneProps) {
   const bridge = useBridge();
   const viewId = viewIdOf(viewer);
   const status = useViewStatus(viewId);
@@ -211,6 +229,16 @@ export function ViewerPane({ viewer, ws, dispatch, templates, qrEnabled, highlig
           </button>
           </div>
         </div>
+        {runeImport && (
+          <RunesRow
+            viewId={viewId}
+            fallbackUrl={url}
+            notify={notify}
+            copy={(text) => copyText(text, notify)}
+            initialApplying={initialRunesApplying}
+            initialOpen={initialRunesOpen}
+          />
+        )}
       </header>
 
       <div className="pane-body">

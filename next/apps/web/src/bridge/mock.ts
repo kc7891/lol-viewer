@@ -4,7 +4,7 @@
  * It has no `views` (ExternalViewSlot shows a placeholder) and no `app` (Settings shows "dev").
  */
 import { formatProbeReport, initialDetectorState, initialMatchState, parseScenario, reduce, toLcuEvent, type DetectorState, type ScenarioLine } from "@lol-viewer/core";
-import type { AppApi, LcuControlApi, LcuProbeProgress, LcuProbeReport, LcuProbeResult, LiveClientControlApi, LolViewerBridge, MatchState, OverlayControlApi, TeamsApi, UpdateStatus, UpdatesApi } from "@lol-viewer/protocol";
+import type { AppApi, LcuControlApi, LcuProbeProgress, LcuProbeReport, LcuProbeResult, LiveClientControlApi, LolViewerBridge, MatchState, OverlayControlApi, RuneApplyResult, RunesApi, RunesStatus, TeamsApi, UpdateStatus, UpdatesApi } from "@lol-viewer/protocol";
 import scenarioText from "../../../../scenarios/ranked-two-matches.jsonl?raw";
 
 export type MockPlayer = LolViewerBridge & {
@@ -33,6 +33,45 @@ export const MOCK_PROBE_REPORT: LcuProbeReport = {
     { n: 17, name: "summoners?name (input)", route: "summonerByName", status: "skipped", ms: 0, note: "no Riot ID entered" },
   ],
 };
+
+/** A synthetic Rune import result for the mock bridges (what pressing Runes "does" there). */
+export const MOCK_RUNE_RESULT: RuneApplyResult = {
+  status: "applied",
+  build: "win",
+  championId: 266,
+  runes: { status: "written", replaced: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400 },
+  spells: { status: "written", spellIds: [14, 4] },
+};
+
+/** Status of the mock Rune import: Aatrox's Highest Win page is ready in viewer-1. */
+export const MOCK_RUNES_STATUS: RunesStatus = {
+  enabled: true,
+  pages: "has-app-page",
+  views: {
+    "viewer-1": {
+      state: "ready",
+      url: "https://lolalytics.com/lol/aatrox/build/?lane=top",
+      build: "win",
+      championId: 266,
+      keystoneId: 8010,
+      primaryStyleId: 8000,
+      subStyleId: 8400,
+      spellIds: [4, 14],
+    },
+  },
+};
+
+/** A RunesApi pinned to `status`; apply() answers `result` after 600 ms (a stand-in for the League Client). */
+export function mockRunes(status: RunesStatus = MOCK_RUNES_STATUS, result: RuneApplyResult = MOCK_RUNE_RESULT): RunesApi {
+  return {
+    setEnabled() {},
+    onStatus(cb) {
+      cb(status);
+      return () => {};
+    },
+    apply: () => new Promise((resolve) => setTimeout(() => resolve(result), 600)),
+  };
+}
 
 export function createMockBridge(lines: ScenarioLine[] = parseScenario(scenarioText)): MockPlayer {
   const fresh = (): DetectorState => {
@@ -76,6 +115,7 @@ export function createMockBridge(lines: ScenarioLine[] = parseScenario(scenarioT
   return {
     kind: "mock",
     lcu,
+    runes: mockRunes(),
     onState(cb) {
       listeners.add(cb);
       cb(detector.match);
@@ -154,6 +194,8 @@ export type StaticBridgeOptions = {
   overlay?: OverlayControlApi | true;
   /** Give the bridge the desktop Teams API (Teams page; always on, M-043). */
   teams?: TeamsApi;
+  /** Give the bridge the desktop Rune import API (the Runes row in every pane). `result` is what pressing Runes answers. */
+  runes?: { status: RunesStatus; result?: RuneApplyResult };
 };
 
 /** A bridge pinned to one state — for stories and screenshots. */
@@ -161,5 +203,5 @@ export function staticBridge(state: MatchState, opts: StaticBridgeOptions = {}):
   const lcu = opts.lcu === true ? { reconnect() {}, resync() {} } : opts.lcu;
   const live = opts.live === true ? { setEnabled() {} } : opts.live;
   const overlay = opts.overlay === true ? { setEnabled() {}, setRows() {}, setPosition() {} } : opts.overlay;
-  return { kind: "mock", onState: (cb) => (cb(state), () => {}), ...(lcu ? { lcu } : {}), ...(live ? { live } : {}), ...(overlay ? { overlay } : {}), ...(opts.app ? { app: opts.app } : {}), ...(opts.updates ? { updates: opts.updates } : {}), ...(opts.teams ? { teams: opts.teams } : {}) };
+  return { kind: "mock", onState: (cb) => (cb(state), () => {}), ...(lcu ? { lcu } : {}), ...(live ? { live } : {}), ...(overlay ? { overlay } : {}), ...(opts.app ? { app: opts.app } : {}), ...(opts.updates ? { updates: opts.updates } : {}), ...(opts.teams ? { teams: opts.teams } : {}), ...(opts.runes ? { runes: mockRunes(opts.runes.status, opts.runes.result) } : {}) };
 }

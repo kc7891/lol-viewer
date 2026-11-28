@@ -5,19 +5,24 @@
  */
 import {
   CHAMPIONS,
+  DEFAULT_SETTINGS,
   initialDetectorState,
   initialMatchState,
   initialWorkspace,
   MAX_VIEWERS,
+  pageReadiness,
   parseScenario,
   reduce,
   scenarioEvents,
+  viewerUrl,
   workspaceReducer,
   type DetectorState,
+  type LolalyticsScan,
   type Workspace,
   type WorkspaceAction,
 } from "@lol-viewer/core";
-import type { LcuEvent, MatchState, UpdateStatus } from "@lol-viewer/protocol";
+import type { LcuEvent, MatchState, RunesPageStatus, RunesStatus, RunePageReason, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
+import runeScanJson from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build-win.scan.json";
 import scenarioText from "../../../scenarios/ranked-two-matches.jsonl?raw";
 import liveText from "../../../scenarios/live-ingame.jsonl?raw";
 
@@ -149,3 +154,123 @@ export const updateStatuses = {
   downloaded: upd({ state: "downloaded", latestVersion: "0.2.0", percent: 100 }),
   error: upd({ state: "error", error: "Could not reach the update server." }),
 } satisfies Record<string, UpdateStatus>;
+
+// ── Rune import (setting runeImport, M-044) ──
+
+const addViewerOf = (scene: Scene, name: string, lane: "top" | null = "top"): Scene =>
+  act(scene, { type: "addViewer" }, { type: "setChampion", id: scene.ws.nextId, championId: id(name) }, ...(lane ? [{ type: "setLane", id: scene.ws.nextId, lane } as const] : []));
+
+/** The viewer that shows `name`'s build page. */
+export const viewerOfChampion = (s: Scene, name: string) => {
+  const v = s.ws.viewers.find((x) => x.championId === id(name));
+  if (!v) throw new Error(`fixture viewer missing: ${name}`);
+  return v;
+};
+
+export const runesScenes = {
+  /** Champ select, my pick is Aatrox (top): the viewer of my pick shows Aatrox's Build page. */
+  champSelect: scenes.secondMatch,
+  /** Champ select, I picked another champion; an Aatrox viewer was opened by hand. */
+  wrongChampion: addViewerOf(scenes.champSelectComplete, "Aatrox"),
+  /** In the lobby (spells will be skipped). */
+  lobby: addViewerOf(act(replay(indexOf((e) => e.type === "gameflow-phase" && e.phase === "Lobby")), { type: "closeAll" }), "Aatrox"),
+  /** In game: nothing is written. */
+  inGame: addViewerOf(act(scenes.inGame, { type: "closeAll" }), "Aatrox"),
+  /** No League Client. */
+  disconnected: addViewerOf(scenes.disconnected, "Aatrox"),
+} satisfies Record<string, Scene>;
+
+/** Darius' page whose layout "changed" while I (Aatrox) am in champ select: the Not-detected scene. */
+export const runesNotDetected: Scene = addViewerOf(act(scenes.secondMatch, { type: "closeAll" }), "Darius");
+
+/** The Aatrox build page as the viewer opens it. */
+export const AATROX_URL = viewerUrl(viewerOfChampion(runesScenes.champSelect, "Aatrox"), DEFAULT_SETTINGS.urls)!;
+export const DARIUS_URL = "https://lolalytics.com/lol/darius/build/?lane=top";
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const baseScan = runeScanJson as unknown as LolalyticsScan;
+/** The committed scan result, changed the way each failure would change it (the same edits core's tests make). */
+const scanVariant = (edit: (s: LolalyticsScan) => void): LolalyticsScan => {
+  const s = clone(baseScan);
+  edit(s);
+  return s;
+};
+const status = (url: string, raw: unknown): RunesPageStatus => {
+  const r = pageReadiness(url, { url, raw });
+  if (!r) throw new Error("fixture scan is not a build page");
+  return r;
+};
+
+/** What main pushes for Aatrox's page, for every way a page can be ready or not (real core.pageReadiness over edited scan results). */
+export const RUNE_PAGE_STATUSES: Record<RunePageReason | "ready" | "ready-pick", RunesPageStatus> = {
+  ready: status(AATROX_URL, baseScan),
+  "ready-pick": status(
+    AATROX_URL,
+    scanVariant((s) => {
+      s.markers = ["pick"];
+      s.activeTabs = ["pick"];
+      s.blocks[0]!.build = "pick";
+      const row = s.blocks[0]!.primary![1]!;
+      for (const c of row) c.gray = c.id !== 9101;
+      s.blocks[0]!.spells![0]![1]!.id = 12;
+    }),
+  ),
+  "unknown-champion": status("https://lolalytics.com/lol/newchamp/build/", baseScan),
+  "scan-failed": pageReadiness(AATROX_URL, { error: "timeout", url: AATROX_URL })!,
+  "tab-not-found": status(AATROX_URL, scanVariant((s) => ((s.markers = []), (s.activeTabs = [])))),
+  "tab-ambiguous": status(AATROX_URL, scanVariant((s) => (s.markers = ["win", "pick"]))),
+  "summary-not-found": status(AATROX_URL, scanVariant((s) => (s.blocks = []))),
+  "summary-hidden": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.visible = false))),
+  "runes-incomplete": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.shards = null))),
+  "spells-incomplete": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.spells = null))),
+  "validation-failed": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.shards![0]![0]!.id = 4999))),
+};
+/** A page whose layout "changed" (no summary box) for another champion: the Not-detected scene. */
+export const DARIUS_BROKEN_STATUS: RunesPageStatus = status(DARIUS_URL, scanVariant((s) => (s.blocks = [])));
+
+const win = { build: "win", championId: 266 } as const;
+const written = { status: "written", replaced: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400 } as const;
+const err = (error: Extract<RuneApplyResult, { status: "error" }>["error"], extra: Record<string, unknown> = {}): RuneApplyResult =>
+  ({ status: "error", error, ...extra }) as RuneApplyResult;
+
+/** Every result the Runes button can end in (design 11), as plain values (the toast text comes from core.runeResultMessage). */
+export const RUNE_RESULTS: Record<string, RuneApplyResult> = {
+  applied: { status: "applied", ...win, runes: written, spells: { status: "written", spellIds: [14, 4] } },
+  appliedPick: { status: "applied", build: "pick", championId: 266, runes: written, spells: { status: "unchanged", spellIds: [12, 4] } },
+  alreadySet: { status: "applied", ...win, runes: { ...written, status: "unchanged", replaced: false }, spells: { status: "unchanged", spellIds: [14, 4] } },
+  spellsSkipped: { status: "applied", ...win, runes: written, spells: { status: "skipped", reason: "not-in-champ-select" } },
+  spellsGame: { status: "applied", ...win, runes: written, spells: { status: "failed", error: "game-in-progress" } },
+  spellsRejected: { status: "applied", ...win, runes: written, spells: { status: "failed", error: "lcu-rejected", httpStatus: 400 } },
+  spellsUnavailable: { status: "applied", ...win, runes: written, spells: { status: "failed", error: "lcu-unavailable" } },
+  disabled: err("disabled"),
+  busy: err("busy"),
+  notConnected: err("not-connected"),
+  noView: err("no-view"),
+  notBuildPage: err("not-build-page"),
+  pageNotReady: err("page-not-ready", { pageReason: "summary-not-found" }),
+  championMismatch: err("champion-mismatch", { pageChampionId: 266, myChampionId: 122 }),
+  gameInProgress: err("game-in-progress"),
+  gameInProgressAfterDelete: err("game-in-progress", { afterDelete: true }),
+  pagesFull: err("pages-full"),
+  lcuRejected: err("lcu-rejected", { httpStatus: 400 }),
+  lcuRejectedAfterDelete: err("lcu-rejected", { httpStatus: 400, afterDelete: true }),
+  lcuUnavailable: err("lcu-unavailable"),
+  lcuUnavailableAfterDelete: err("lcu-unavailable", { afterDelete: true }),
+};
+
+/** What main pushes while the setting is on: the pages state and (when there is one) this view's page status. */
+export const runesStatusOf = (viewId: string, page: RunesPageStatus | null, pages: RunesStatus["pages"] = "has-app-page"): RunesStatus => ({
+  enabled: true,
+  pages,
+  views: page ? { [viewId]: page } : {},
+});
+
+/** What the desktop app reports for a native view that shows `url`. */
+export const viewStatusOf = (viewId: string, url: string, state: ViewStatus["status"] = "ready"): ViewStatus => ({
+  viewId,
+  status: state,
+  url,
+  title: "",
+  canGoBack: false,
+  canGoForward: false,
+});

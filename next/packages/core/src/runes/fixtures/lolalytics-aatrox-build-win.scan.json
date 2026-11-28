@@ -1,0 +1,246 @@
+{
+  "v": 1,
+  "url": "https://lolalytics.com/lol/aatrox/build/",
+  "markers": [
+    "win"
+  ],
+  "activeTabs": [
+    "win"
+  ],
+  "tabsFound": true,
+  "blocks": [
+    {
+      "via": "marker",
+      "build": "win",
+      "visible": true,
+      "primary": [
+        [
+          {
+            "id": 8005,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8008,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8021,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8010,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 9101,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 9111,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8009,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 9104,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 9105,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 9103,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 8014,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8017,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8299,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ]
+      ],
+      "secondary": [
+        [
+          {
+            "id": 8446,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8463,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8401,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 8429,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8444,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8473,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 8451,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8453,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 8242,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ]
+      ],
+      "shards": [
+        [
+          {
+            "id": 5008,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 5005,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 5007,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 5008,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 5010,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 5001,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ],
+        [
+          {
+            "id": 5011,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 5013,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 5001,
+            "gray": true,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ]
+      ],
+      "spells": [
+        [
+          {
+            "id": 4,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          },
+          {
+            "id": 14,
+            "gray": false,
+            "filterGray": false,
+            "opacity": 1
+          }
+        ]
+      ]
+    }
+  ]
+}
