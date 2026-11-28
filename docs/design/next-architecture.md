@@ -265,7 +265,6 @@ flowchart TB
   - 🟢 自由: `apps/web`, `packages/ui`, `packages/core`, `tools/scenarios`, stories, tests
   - 🟡 要注意（PR で理由を説明）: `packages/protocol`（スキーマ変更はバージョンを上げてマイグレーション）, `packages/hub`
   - 🔴 注意深くレビューすべき箇所: `apps/desktop`（main / preload / 権限 / updater）, `packages/lcu`, CI のリリースジョブ
-  - CODEOWNERS とブランチ保護で仕組みとして強制する。
 - 完了の定義: `typecheck && lint && test && storybook build && e2e:storybook` が通っていて、UI を変えたなら **変更前後のスクショを PR に添付**していること。
 - 新しい UI 状態を足すときは「フィクスチャ → story → 実装」の順番にする（story を先に書く = 見た目の仕様を先に決める）。
 - Feature Flag は今の運用をそのまま引き継ぐ（`protocol` に定義、Settings に自動で出る）。
