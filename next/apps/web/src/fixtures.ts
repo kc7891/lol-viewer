@@ -10,19 +10,21 @@ import {
   initialMatchState,
   initialWorkspace,
   MAX_VIEWERS,
-  pageReadiness,
+  normalizeLolalyticsUrl,
+  pageStatusOf,
+  unknownChampionStatus,
+  readLolalyticsState,
   parseScenario,
   reduce,
   scenarioEvents,
   viewerUrl,
   workspaceReducer,
   type DetectorState,
-  type LolalyticsScan,
   type Workspace,
   type WorkspaceAction,
 } from "@lol-viewer/core";
-import type { LcuEvent, MatchState, RunesPageStatus, RunesStatus, RunePageReason, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
-import runeScanJson from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build-win.scan.json";
+import type { LcuEvent, MatchState, RunesPageStatus, RunesStatus, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
+import stateHtml from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build.state.html?raw";
 import scenarioText from "../../../scenarios/ranked-two-matches.jsonl?raw";
 import liveText from "../../../scenarios/live-ingame.jsonl?raw";
 
@@ -187,46 +189,50 @@ export const runesNotDetected: Scene = addViewerOf(act(scenes.secondMatch, { typ
 export const AATROX_URL = viewerUrl(viewerOfChampion(runesScenes.champSelect, "Aatrox"), DEFAULT_SETTINGS.urls)!;
 export const DARIUS_URL = "https://lolalytics.com/lol/darius/build/?lane=top";
 
-const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const baseScan = runeScanJson as unknown as LolalyticsScan;
-/** The committed scan result, changed the way each failure would change it (the same edits core's tests make). */
-const scanVariant = (edit: (s: LolalyticsScan) => void): LolalyticsScan => {
-  const s = clone(baseScan);
-  edit(s);
-  return s;
+/** The committed state fixture with `edit` applied to its parsed `objs` (indexes are base 36: see the fixture). */
+const stateVariant = (edit: (objs: unknown[]) => void = () => {}): string => {
+  const start = stateHtml.indexOf('type="qwik/json">') + 'type="qwik/json">'.length;
+  const end = stateHtml.indexOf("</script>", start);
+  const data = JSON.parse(stateHtml.slice(start, end)) as { objs: unknown[] };
+  edit(data.objs);
+  return stateHtml.slice(0, start) + JSON.stringify(data) + stateHtml.slice(end);
 };
-const status = (url: string, raw: unknown): RunesPageStatus => {
-  const r = pageReadiness(url, { url, raw });
-  if (!r) throw new Error("fixture scan is not a build page");
-  return r;
+const at = (ref: string) => Number.parseInt(ref, 36);
+/** What main pushes for `url`, from the real core parser (readLolalyticsState + pageStatusOf) over the (edited) fixture. */
+const statusOf = (url: string, html: string): RunesPageStatus => {
+  const key = normalizeLolalyticsUrl(url)!;
+  return pageStatusOf(readLolalyticsState(html, "document", url), key, "page");
+};
+// Edits (indexes of the fixture): pick's secondary runes "s" and "t" are made Precision runes like the primary style.
+const breakPickSecondary = (o: unknown[]) => {
+  o[at("s")] = 8014;
+  o[at("t")] = 8009;
+};
+/** Most Common uses Teleport instead of Ignite, so the two builds' summaries differ in the stories. */
+const pickTeleport = (o: unknown[]) => {
+  o[at("k")] = 12;
+};
+const dropPickRunes = (o: unknown[]) => {
+  o[at("z")] = { notset: "0" };
 };
 
-/** What main pushes for Aatrox's page, for every way a page can be ready or not (real core.pageReadiness over edited scan results). */
-export const RUNE_PAGE_STATUSES: Record<RunePageReason | "ready" | "ready-pick", RunesPageStatus> = {
-  ready: status(AATROX_URL, baseScan),
-  "ready-pick": status(
-    AATROX_URL,
-    scanVariant((s) => {
-      s.markers = ["pick"];
-      s.activeTabs = ["pick"];
-      s.blocks[0]!.build = "pick";
-      const row = s.blocks[0]!.primary![1]!;
-      for (const c of row) c.gray = c.id !== 9101;
-      s.blocks[0]!.spells![0]![1]!.id = 12;
-    }),
-  ),
-  "unknown-champion": status("https://lolalytics.com/lol/newchamp/build/", baseScan),
-  "scan-failed": pageReadiness(AATROX_URL, { error: "timeout", url: AATROX_URL })!,
-  "tab-not-found": status(AATROX_URL, scanVariant((s) => ((s.markers = []), (s.activeTabs = [])))),
-  "tab-ambiguous": status(AATROX_URL, scanVariant((s) => (s.markers = ["win", "pick"]))),
-  "summary-not-found": status(AATROX_URL, scanVariant((s) => (s.blocks = []))),
-  "summary-hidden": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.visible = false))),
-  "runes-incomplete": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.shards = null))),
-  "spells-incomplete": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.spells = null))),
-  "validation-failed": status(AATROX_URL, scanVariant((s) => (s.blocks[0]!.shards![0]![0]!.id = 4999))),
-};
-/** A page whose layout "changed" (no summary box) for another champion: the Not-detected scene. */
-export const DARIUS_BROKEN_STATUS: RunesPageStatus = status(DARIUS_URL, scanVariant((s) => (s.blocks = [])));
+/** What main pushes for Aatrox's page, for every way a page can be read or not (the real parser over edited copies of the fixture). */
+export const RUNE_PAGE_STATUSES = {
+  /** Both builds fine. */
+  read: statusOf(AATROX_URL, stateVariant(pickTeleport)),
+  /** Most Common has an invalid rune page (its secondary runes are in the primary style); Highest Win is fine. */
+  "read-partial": statusOf(AATROX_URL, stateVariant((o) => { pickTeleport(o); breakPickSecondary(o); })),
+  /** Highest Win is not in the data; Most Common is fine. */
+  "read-win-missing": statusOf(AATROX_URL, stateVariant((o) => { pickTeleport(o); o[at("i")] = { notabuild: "0" }; })),
+  /** Neither build is usable. */
+  "read-both-broken": statusOf(AATROX_URL, stateVariant((o) => { breakPickSecondary(o); dropPickRunes(o); o[at("i")] = { notabuild: "0" }; })),
+  "unknown-champion": unknownChampionStatus("https://lolalytics.com/lol/newchamp/build/"),
+  "fetch-failed": pageStatusOf({ ok: false, reason: "fetch-failed", detail: "http-503" }, normalizeLolalyticsUrl(AATROX_URL)!, "fetch"),
+  "state-not-found": statusOf(AATROX_URL, "<html><body>no state here</body></html>"),
+  "url-mismatch": statusOf(AATROX_URL, stateVariant((o) => { o[at("17")] = 122; })),
+} satisfies Record<string, RunesPageStatus>;
+/** A page whose data is gone (the site changed) for another champion: the Not-detected scene. */
+export const DARIUS_BROKEN_STATUS: RunesPageStatus = statusOf(DARIUS_URL, "<html><body>no state here</body></html>");
 
 const win = { build: "win", championId: 266 } as const;
 const written = { status: "written", replaced: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400 } as const;
@@ -247,7 +253,8 @@ export const RUNE_RESULTS: Record<string, RuneApplyResult> = {
   notConnected: err("not-connected"),
   noView: err("no-view"),
   notBuildPage: err("not-build-page"),
-  pageNotReady: err("page-not-ready", { pageReason: "summary-not-found" }),
+  pageNotReady: err("page-not-ready", { pageReason: "state-not-found", detail: "no-script" }),
+  pageNotReadyBuild: err("page-not-ready", { pageReason: "validation-failed", part: "secondary", build: "pick" }),
   championMismatch: err("champion-mismatch", { pageChampionId: 266, myChampionId: 122 }),
   gameInProgress: err("game-in-progress"),
   gameInProgressAfterDelete: err("game-in-progress", { afterDelete: true }),

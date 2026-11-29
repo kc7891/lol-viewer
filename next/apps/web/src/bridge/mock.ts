@@ -43,20 +43,19 @@ export const MOCK_RUNE_RESULT: RuneApplyResult = {
   spells: { status: "written", spellIds: [14, 4] },
 };
 
-/** Status of the mock Rune import: Aatrox's Highest Win page is ready in viewer-1. */
+/** Status of the mock Rune import: both builds of Aatrox's page are ready in viewer-1. */
 export const MOCK_RUNES_STATUS: RunesStatus = {
   enabled: true,
   pages: "has-app-page",
   views: {
     "viewer-1": {
-      state: "ready",
+      state: "read",
       url: "https://lolalytics.com/lol/aatrox/build/?lane=top",
-      build: "win",
       championId: 266,
-      keystoneId: 8010,
-      primaryStyleId: 8000,
-      subStyleId: 8400,
-      spellIds: [4, 14],
+      source: "page",
+      win: { ok: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400, spellIds: [4, 14] },
+      pick: { ok: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400, spellIds: [4, 14] },
+      diag: "/lol/aatrox/build/ source=page objs=48 candidates=1 checked=header win=ok pick=ok",
     },
   },
 };
@@ -70,6 +69,7 @@ export function mockRunes(status: RunesStatus = MOCK_RUNES_STATUS, result: RuneA
       return () => {};
     },
     apply: () => new Promise((resolve) => setTimeout(() => resolve(result), 600)),
+    reload: () => new Promise((resolve) => setTimeout(resolve, 400)),
   };
 }
 

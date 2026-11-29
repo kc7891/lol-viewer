@@ -753,23 +753,25 @@ export type LcuWriteFailure =
   | "timeout";
 export type LcuWriteResult = { ok: true; status: number } | { ok: false; reason: LcuWriteFailure; status?: number; phase?: string };
 
-export const RuneApplyRequestSchema = z.strictObject({ viewId: ViewIdSchema });
-export type RuneApplyRequest = z.infer<typeof RuneApplyRequestSchema>;
-
 export type RuneBuildTab = "win" | "pick";
-/** Why a page cannot be used (design 8.3, 10.3). The DOM ones tell which part of LoLalytics' layout changed. */
-export const RUNE_PAGE_REASONS = [
-  "unknown-champion",
-  "scan-failed",
-  "tab-not-found",
-  "tab-ambiguous",
-  "summary-not-found",
-  "summary-hidden",
-  "runes-incomplete",
-  "spells-incomplete",
-  "validation-failed",
-] as const;
+export const RuneApplyRequestSchema = z.strictObject({ viewId: ViewIdSchema, build: z.enum(["win", "pick"]) });
+export type RuneApplyRequest = z.infer<typeof RuneApplyRequestSchema>;
+export const RuneReloadRequestSchema = z.strictObject({ viewId: ViewIdSchema });
+export type RuneReloadRequest = z.infer<typeof RuneReloadRequestSchema>;
+
+/**
+ * Why a whole page cannot be used (M-045 design 17.8): the page's data could not be loaded or read, or is for another page.
+ * `unknown-champion`: the slug is not in the champion data.
+ */
+export const RUNE_PAGE_REASONS = ["unknown-champion", "fetch-failed", "state-not-found", "url-mismatch"] as const;
 export type RunePageReason = (typeof RUNE_PAGE_REASONS)[number];
+/** Why one build (Highest Win / Most Common) cannot be used. */
+export const RUNE_BUILD_REASONS = ["build-not-found", "validation-failed"] as const;
+export type RuneBuildReason = (typeof RUNE_BUILD_REASONS)[number];
+/** Counts-only details of a page reason: `http-NNN`, or one of these words. */
+export const RUNE_READ_DETAILS = ["timeout", "too-large", "network", "not-html", "no-script", "bad-json", "bad-shape", "no-builds", "ambiguous", "champion", "lane"] as const;
+const RuneReadDetailSchema = z.union([z.enum(RUNE_READ_DETAILS), z.string().regex(/^http-[1-5]\d\d$/)]);
+export type RuneReadDetail = z.infer<typeof RuneReadDetailSchema>;
 export const RUNE_PARTS = ["primary", "secondary", "shards", "spells"] as const;
 export type RunePart = (typeof RUNE_PARTS)[number];
 
@@ -795,8 +797,11 @@ export type RuneApplyResult =
   | {
       status: "error";
       error: RuneApplyError;
-      /** page-not-ready */ pageReason?: RunePageReason;
+      /** page-not-ready */ pageReason?: RunePageReason | RuneBuildReason;
       part?: RunePart;
+      detail?: RuneReadDetail;
+      /** page-not-ready for one build: which one was pressed */
+      build?: RuneBuildTab;
       /** champion-mismatch */ pageChampionId?: number;
       myChampionId?: number;
       httpStatus?: number;
@@ -807,25 +812,36 @@ export type RuneApplyResult =
 
 // Readiness pushed by main (design 10.1). Validated by the renderer with safeParse (a bad push is ignored).
 const ScanUrlSchema = z.string().max(2048);
-export const RunesPageStatusSchema = z.discriminatedUnion("state", [
+const RuneBuildStatusSchema = z.discriminatedUnion("ok", [
   z.strictObject({
-    state: z.literal("ready"),
-    /** wc.getURL() when scanned; the renderer treats the status as stale (loading) when the view's URL differs. */
-    url: ScanUrlSchema,
-    build: z.enum(["win", "pick"]),
-    championId: z.number().int().positive(),
+    ok: z.literal(true),
     keystoneId: PerkIdSchema,
     primaryStyleId: StyleIdSchema,
     subStyleId: StyleIdSchema,
     /** As the page lists them. */
     spellIds: z.tuple([SpellIdSchema, SpellIdSchema]),
   }),
+  z.strictObject({ ok: z.literal(false), reason: z.enum(RUNE_BUILD_REASONS), part: z.enum(RUNE_PARTS).optional() }),
+]);
+export type RuneBuildStatus = z.infer<typeof RuneBuildStatusSchema>;
+export const RunesPageStatusSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("read"),
+    /** The normalized URL of the page the data belongs to; the renderer treats the status as "reading" when its own normalized URL differs. */
+    url: ScanUrlSchema,
+    championId: z.number().int().positive(),
+    /** Where the data came from: the view's own response (page) or one extra request by main (fetch). */
+    source: z.enum(["page", "fetch"]),
+    win: RuneBuildStatusSchema,
+    pick: RuneBuildStatusSchema,
+    /** Counts only (core.pageStatusOf): what "Copy diagnostics" copies and what the log gets. */
+    diag: z.string().max(600),
+  }),
   z.strictObject({
     state: z.literal("unavailable"),
     url: ScanUrlSchema,
     reason: z.enum(RUNE_PAGE_REASONS),
-    part: z.enum(RUNE_PARTS).optional(),
-    /** Counts only (core.scanDiagnostics): what "Copy diagnostics" copies and what the log gets. */
+    detail: RuneReadDetailSchema.optional(),
     diag: z.string().max(600),
   }),
 ]);
@@ -839,11 +855,13 @@ export const RunesStatusSchema = z.strictObject({
 export type RunesStatus = z.infer<typeof RunesStatusSchema>;
 
 export interface RunesApi {
-  /** Setting runeImport (from the renderer's settings). Main neither scans nor applies while false. */
+  /** Setting runeImport (from the renderer's settings). Main neither reads pages nor applies while false. */
   setEnabled(enabled: boolean): void;
   /** Current readiness, then every change (like TeamsApi.onState: a push that arrives first wins). */
   onStatus(cb: (s: RunesStatus) => void): () => void;
   apply(req: RuneApplyRequest): Promise<RuneApplyResult>;
+  /** The Reload button: load the page again (main reads the data from the response). Nothing is written. */
+  reload(req: RuneReloadRequest): Promise<void>;
 }
 
 // ── Static rune and summoner spell data (generated from Data Dragon; see tools/champion-data) ──

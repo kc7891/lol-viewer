@@ -1,19 +1,23 @@
 /**
  * Rune import (M-044) over the real data path on Linux, no League Client: scenario -> fake LCU (HTTP + WAMP, writes accepted)
- * -> the real connector (probe + gated write) -> core. The page scan is the committed LoLalytics fixture read with jsdom.
+ * -> the real connector (probe + gated write) -> core. The page data is the committed LoLalytics state fixture, read by the real parser.
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyLolalyticsBuild, createRunesMonitor, parseScenario, runeResultMessage, type ScanResult } from "@lol-viewer/core";
-import { scanHtml } from "../../core/src/runes/test-helpers.ts";
+import { applyLolalyticsBuild, createRunesMonitor, parseScenario, readLolalyticsState, runeResultMessage, type CurrentResult } from "@lol-viewer/core";
+import { stateHtml } from "../../core/src/runes/test-helpers.ts";
 import { buildProbePath, findCredentials, startLcuConnector, type LcuConnector } from "@lol-viewer/lcu";
 import { startFakeLcu, type FakeLcu } from "@lol-viewer/fake-lcu";
 
 const scenario = parseScenario(readFileSync(new URL("../../../scenarios/rune-import.jsonl", import.meta.url), "utf8"));
-const html = readFileSync(new URL("../../core/src/runes/fixtures/lolalytics-aatrox-build-win.html", import.meta.url), "utf8");
 const PAGE_URL = "https://lolalytics.com/lol/aatrox/build/?lane=top";
-const scan = async (): Promise<ScanResult> => ({ url: PAGE_URL, raw: scanHtml(html, PAGE_URL) });
+/** The page's builds as the monitor's `current` gives them (the fixture's state, read by the real parser). */
+const builds = async (): Promise<CurrentResult> => {
+  const r = readLolalyticsState(stateHtml(), "document", PAGE_URL);
+  if (!r.ok) throw new Error("fixture");
+  return { url: PAGE_URL, championId: r.championId, source: "page", win: r.win, pick: r.pick };
+};
 const PERKS = [8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013];
 
 const cleanups: (() => unknown)[] = [];
@@ -58,7 +62,7 @@ async function setup(opts: { to: number; liveClientUrl?: string; onWrite?: (fake
   cleanups.push(() => conn.stop());
   await until(() => statuses.includes("connected"));
   const apply = () =>
-    applyLolalyticsBuild({ scan, get: conn.probe, write: conn.write, buildPath: (id) => buildProbePath(id) }, { viewId: "viewer-1" });
+    applyLolalyticsBuild({ builds, get: conn.probe, write: conn.write, buildPath: (id) => buildProbePath(id) }, { viewId: "viewer-1", build: "win" });
   return { fake, conn, apply };
 }
 const pagesOf = (fake: FakeLcu) => fetchJson<{ id: number; name: string; current: boolean }[]>(fake, "/lol-perks/v1/pages");
@@ -88,7 +92,7 @@ describe("Rune import against the fake LCU", () => {
     expect(fake.rejectedWrites).toEqual([]);
   });
 
-  it("in game: nothing is scanned, written or even attempted", async () => {
+  it("in game: the page is not read, nothing is written or even attempted", async () => {
     const { fake, apply } = await setup({ to: 9000 });
     expect(await apply()).toEqual({ status: "error", error: "game-in-progress" });
     expect(fake.acceptedWrites).toEqual([]);
@@ -149,13 +153,14 @@ describe("Rune import against the fake LCU", () => {
     const monitor = createRunesMonitor({
       isTarget: () => false,
       targets: () => [],
-      scan,
+      url: () => null,
+      intercepting: () => false,
+      fetchPage: async () => ({ error: "network" }),
+      reloadView: () => {},
       get: conn.probe,
       buildPath: (id) => buildProbePath(id),
       push: () => {},
       log: (_l, m) => logs.push(m),
-      setTimeout: (fn, ms) => setTimeout(fn, ms),
-      clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
       now: () => clock,
     });
     cleanups.push(() => monitor.dispose());

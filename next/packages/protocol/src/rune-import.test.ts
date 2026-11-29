@@ -4,6 +4,7 @@ import {
   PerkPageBodySchema,
   RUNE_WRITE_PHASES,
   RuneApplyRequestSchema,
+  RuneReloadRequestSchema,
   RunesPageStatusSchema,
   RunesStatusSchema,
   SPELL_WRITE_PHASES,
@@ -73,26 +74,41 @@ describe("LcuWriteSchema", () => {
 });
 
 describe("RuneApplyRequestSchema", () => {
-  it("accepts a view id only", () => {
-    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1" }).success).toBe(true);
-    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1", confirmChampionId: 1 }).success).toBe(false);
-    expect(RuneApplyRequestSchema.safeParse({ viewId: "Not Valid" }).success).toBe(false);
+  it("accepts a view id and a build", () => {
+    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1", build: "win" }).success).toBe(true);
+    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1", build: "pick" }).success).toBe(true);
+    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1" }).success).toBe(false);
+    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1", build: "other" }).success).toBe(false);
+    expect(RuneApplyRequestSchema.safeParse({ viewId: "viewer-1", build: "win", confirmChampionId: 1 }).success).toBe(false);
+    expect(RuneApplyRequestSchema.safeParse({ viewId: "Not Valid", build: "win" }).success).toBe(false);
+  });
+  it("Reload takes a view id only", () => {
+    expect(RuneReloadRequestSchema.safeParse({ viewId: "viewer-1" }).success).toBe(true);
+    expect(RuneReloadRequestSchema.safeParse({ viewId: "viewer-1", build: "win" }).success).toBe(false);
+    expect(RuneReloadRequestSchema.safeParse({ viewId: "x y" }).success).toBe(false);
   });
 });
 
 describe("RunesStatusSchema", () => {
-  const ready = { state: "ready", url: "https://lolalytics.com/lol/aatrox/build/", build: "win", championId: 266, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400, spellIds: [4, 14] };
-  const unavailable = { state: "unavailable", url: "https://lolalytics.com/lol/aatrox/build/", reason: "summary-not-found", diag: "x" };
-  it("accepts ready and unavailable pages", () => {
-    expect(RunesPageStatusSchema.safeParse(ready).success).toBe(true);
-    expect(RunesPageStatusSchema.safeParse({ ...unavailable, part: "primary" }).success).toBe(true);
-    expect(RunesStatusSchema.safeParse({ enabled: true, pages: "full", views: { "viewer-1": ready, "viewer-2": unavailable } }).success).toBe(true);
+  const okBuild = { ok: true, keystoneId: 8010, primaryStyleId: 8000, subStyleId: 8400, spellIds: [4, 14] };
+  const read = { state: "read", url: "https://lolalytics.com/lol/aatrox/build/", championId: 266, source: "page", win: okBuild, pick: { ok: false, reason: "validation-failed", part: "secondary" }, diag: "x" };
+  const unavailable = { state: "unavailable", url: "https://lolalytics.com/lol/aatrox/build/", reason: "state-not-found", detail: "no-script", diag: "x" };
+  it("accepts read and unavailable pages", () => {
+    expect(RunesPageStatusSchema.safeParse(read).success).toBe(true);
+    expect(RunesPageStatusSchema.safeParse({ ...unavailable, reason: "fetch-failed", detail: "http-503" }).success).toBe(true);
+    expect(RunesPageStatusSchema.safeParse({ ...unavailable, detail: undefined }).success).toBe(true);
+    expect(RunesStatusSchema.safeParse({ enabled: true, pages: "full", views: { "viewer-1": read, "viewer-2": unavailable } }).success).toBe(true);
   });
   it("rejects bad pushes", () => {
-    expect(RunesPageStatusSchema.safeParse({ ...ready, spellIds: [4] }).success).toBe(false);
+    expect(RunesPageStatusSchema.safeParse({ ...read, win: { ...okBuild, spellIds: [4] } }).success).toBe(false);
+    expect(RunesPageStatusSchema.safeParse({ ...read, source: "cache" }).success).toBe(false);
+    expect(RunesPageStatusSchema.safeParse({ ...read, pick: { ok: false, reason: "summary-not-found" } }).success).toBe(false);
     expect(RunesPageStatusSchema.safeParse({ ...unavailable, reason: "other" }).success).toBe(false);
+    expect(RunesPageStatusSchema.safeParse({ ...unavailable, reason: "scan-failed" }).success).toBe(false);
+    expect(RunesPageStatusSchema.safeParse({ ...unavailable, detail: "http-99" }).success).toBe(false);
+    expect(RunesPageStatusSchema.safeParse({ ...unavailable, detail: "whatever" }).success).toBe(false);
     expect(RunesPageStatusSchema.safeParse({ ...unavailable, diag: "x".repeat(601) }).success).toBe(false);
     expect(RunesStatusSchema.safeParse({ enabled: true, pages: "maybe", views: {} }).success).toBe(false);
-    expect(RunesStatusSchema.safeParse({ enabled: true, pages: "full", views: { "Bad Id": ready } }).success).toBe(false);
+    expect(RunesStatusSchema.safeParse({ enabled: true, pages: "full", views: { "Bad Id": read } }).success).toBe(false);
   });
 });

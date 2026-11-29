@@ -1,20 +1,21 @@
 /**
- * Rune import in the main process (🔴 zone, M-044): the IPC and the wiring of core's readiness monitor and apply flow to the
- * League Client connector and the external views. Every IPC call comes from our own window only and is checked with the
- * protocol's zod schemas. The setting runeImport (default off): while off, no view events are listened to, nothing is
- * read from pages or the client, and runes:apply is refused. Writes only go through connector.write (gated in packages/lcu).
+ * Rune import in the main process (🔴 zone, M-044, M-045): the IPC and the wiring of core's readiness monitor and apply flow to
+ * the League Client connector and the external views. Every IPC call comes from our own window only and is checked with the
+ * protocol's zod schemas. The setting runeImport (default off): while off, no debugger is attached to any view, no view event
+ * is listened to, nothing is read from pages or the client, and runes:apply / runes:reload are refused. Writes only go through
+ * connector.write (gated in packages/lcu).
  * Logs: codes and counts only (no names, no PUUIDs, no URL queries).
  */
 import { ipcMain } from "electron";
 import { applyLolalyticsBuild, createRunesMonitor } from "@lol-viewer/core";
 import { buildProbePath, type LcuConnector } from "@lol-viewer/lcu";
-import { RuneApplyRequestSchema, type MatchState, type RuneApplyResult, type RunesStatus } from "@lol-viewer/protocol";
+import { RuneApplyRequestSchema, RuneReloadRequestSchema, type MatchState, type RuneApplyResult, type RunesStatus } from "@lol-viewer/protocol";
 import type { ExternalViewManager } from "./external-views.ts";
 import { log } from "./log.ts";
 
 export type RunesSetup = {
   connector: Pick<LcuConnector, "probe" | "write">;
-  views: Pick<ExternalViewManager, "scanLolalytics" | "isScanTarget" | "scanTargets" | "setViewEvents">;
+  views: Pick<ExternalViewManager, "isScanTarget" | "scanTargets" | "setRuneImport" | "intercept" | "url" | "intercepting" | "fetchPage" | "reloadView">;
   fromApp: (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => boolean;
   /** The window is shown and not minimized (no scans otherwise). */
   windowVisible: () => boolean;
@@ -30,24 +31,42 @@ export function setupRunes({ connector, views, fromApp, windowVisible, push }: R
   const monitor = createRunesMonitor({
     isTarget: (id) => windowVisible() && views.isScanTarget(id),
     targets: () => (windowVisible() ? views.scanTargets() : []),
-    scan: (id) => views.scanLolalytics(id),
+    url: (id) => views.url(id),
+    intercepting: (id) => views.intercepting(id),
+    fetchPage: (url) => views.fetchPage(url),
+    reloadView: (id) => views.reloadView(id),
     get: (path) => connector.probe(path),
     buildPath: (id) => buildProbePath(id),
     push,
     log: (level, msg) => (level === "warn" ? log.warn("runes", msg) : log.info("runes", msg)),
-    setTimeout: (fn, ms) => setTimeout(fn, ms),
-    clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     now: () => Date.now(),
   });
 
   ipcMain.on("runes:set-enabled", (e, v: unknown) => {
     if (!fromApp(e) || typeof v !== "boolean" || v === enabled) return;
     enabled = v;
-    views.setViewEvents(v ? (id, kind) => monitor.viewEvent(id, kind) : null);
-    monitor.setEnabled(v);
+    // Order matters: the debugger is detached before the monitor forgets everything, and attached before the monitor reads.
+    if (!v) views.setRuneImport(null);
+    monitor.setEnabled(false);
+    if (v) {
+      views.setRuneImport({
+        event: (id, kind) => monitor.viewEvent(id, kind),
+        body: (id, kind, pageUrl, body) => monitor.intercepted(id, kind, pageUrl, body),
+        status: (id, pageUrl, http) => monitor.documentStatus(id, pageUrl, http),
+        lost: (id) => monitor.interceptionLost(id),
+      });
+      monitor.setEnabled(true);
+    }
     log.info("runes", v ? "on" : "off");
   });
   ipcMain.handle("runes:get-status", (e) => (fromApp(e) ? monitor.status : null));
+  ipcMain.handle("runes:reload", async (e, raw: unknown): Promise<void> => {
+    if (!fromApp(e)) return;
+    const req = RuneReloadRequestSchema.safeParse(raw);
+    if (!req.success || !enabled) return;
+    log.info("runes", `reload ${req.data.viewId}`);
+    await monitor.reload(req.data.viewId);
+  });
 
   const logResult = (viewId: string, r: RuneApplyResult) => {
     if (r.status === "applied") {
@@ -56,7 +75,7 @@ export function setupRunes({ connector, views, fromApp, windowVisible, push }: R
       return;
     }
     const detail =
-      r.error === "page-not-ready" ? `/${r.pageReason ?? "?"}${r.part ? `/${r.part}` : ""}`
+      r.error === "page-not-ready" ? `/${r.pageReason ?? "?"}${r.build ? `/${r.build}` : ""}${r.part ? `/${r.part}` : ""}${r.detail ? `/${r.detail}` : ""}`
       : r.error === "champion-mismatch" ? ` page=${r.pageChampionId} mine=${r.myChampionId}`
       : r.error === "lcu-rejected" ? ` http=${r.httpStatus ?? 0} afterDelete=${r.afterDelete === true}`
       : r.afterDelete ? " afterDelete=true"
@@ -78,7 +97,7 @@ export function setupRunes({ connector, views, fromApp, windowVisible, push }: R
     try {
       result = await applyLolalyticsBuild(
         {
-          scan: () => views.scanLolalytics(viewId),
+          builds: () => monitor.current(viewId),
           get: (path) => connector.probe(path),
           write: (w) => connector.write(w),
           buildPath: (id) => buildProbePath(id),
@@ -110,8 +129,12 @@ export function setupRunes({ connector, views, fromApp, windowVisible, push }: R
     get stats() {
       return monitor.stats;
     },
+    /** The interceptor's counters and attachment (null while the setting is off). */
+    get intercept() {
+      return views.intercept();
+    },
     dispose(): void {
-      views.setViewEvents(null);
+      views.setRuneImport(null);
       monitor.dispose();
     },
   };

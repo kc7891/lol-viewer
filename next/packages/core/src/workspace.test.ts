@@ -18,7 +18,8 @@ import {
   firstEmptyRow,
   initialWorkspace,
   opponentSuggestions,
-  quickPicks,
+  enemyPicks,
+  MAX_ENEMY_PICKS,
   workspaceReducer,
   type MatchupRow,
   type Workspace,
@@ -333,14 +334,14 @@ describe("user actions", () => {
 describe("derived values", () => {
   const table = () => match(initialWorkspace(), ms({ allies: [[AHRI, "middle"]], enemies: [THRESH, ZED, LEE, JINX, GAREN] }));
 
-  it("quickPicks: enemies in row order, current opponent excluded, at most 5", () => {
-    const ws = table();
-    expect(quickPicks(ws, { opponentId: null })).toEqual([GAREN, LEE, ZED, JINX, THRESH]);
-    expect(quickPicks(ws, { opponentId: ZED })).toEqual([GAREN, LEE, JINX, THRESH]);
-    const dup = run(ws, { type: "debugAdd", side: "enemy", championId: GAREN });
-    expect(dup.rows.filter((r) => r.enemy === GAREN)).toHaveLength(1); // side full: nothing added
-    const dupFull = { ...ws, rows: ws.rows.map((r, i) => (i === 4 ? { ...r, enemy: GAREN } : r)) };
-    expect(quickPicks(dupFull, { opponentId: null })).toEqual([GAREN, LEE, ZED, JINX]);
+  it("enemyPicks: locked-in enemies in pick order, deduplicated, at most 5; only in champ select and in game", () => {
+    const enemies = [THRESH, ZED, LEE, JINX, GAREN, ASHE];
+    expect(MAX_ENEMY_PICKS).toBe(5);
+    expect(enemyPicks({ phase: "ChampSelect", enemies })).toEqual([THRESH, ZED, LEE, JINX, GAREN]);
+    expect(enemyPicks({ phase: "ChampSelect", enemies: [ZED, ZED, LEE] })).toEqual([ZED, LEE]);
+    expect(enemyPicks({ phase: "ChampSelect", enemies: [] })).toEqual([]);
+    expect(enemyPicks({ phase: "InProgress", enemies })).toHaveLength(5);
+    for (const phase of ["None", "Lobby", "Matchmaking", "ReadyCheck", ""]) expect(enemyPicks({ phase, enemies })).toEqual([]);
   });
 
   it("opponentSuggestions: table enemies, else other viewers' champions and opponents (not my own champion)", () => {

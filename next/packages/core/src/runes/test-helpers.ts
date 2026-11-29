@@ -1,70 +1,63 @@
 /**
- * Helpers for the unit tests and the Electron E2E (M-044): read a saved LoLalytics page with jsdom the way the app reads
- * a live one. NOT exported from the package index (jsdom is a dev dependency); import this file by path from tests.
+ * Helpers for the unit tests and the Electron E2E (M-044, M-045): variants of the committed LoLalytics state fixtures.
+ * NOT exported from the package index; import this file by path from tests.
  */
-import { JSDOM } from "jsdom";
-import { LOLALYTICS_SCAN_SCRIPT } from "./scan-script.ts";
+import { readFileSync } from "node:fs";
 
-/** Run LOLALYTICS_SCAN_SCRIPT on `html` (scripts of the page never run: runScripts "outside-only") and return its JSON. */
-export function scanHtml(html: string, url: string): unknown {
-  const dom = new JSDOM(html, { url, runScripts: "outside-only" });
-  try {
-    return JSON.parse(JSON.stringify(dom.window.eval(LOLALYTICS_SCAN_SCRIPT)));
-  } finally {
-    dom.window.close();
-  }
+const read = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+const STATE_HTML = read("lolalytics-aatrox-build.state.html");
+const Q_DATA = read("lolalytics-aatrox-build.q-data.json");
+
+export type StateOpts = {
+  /** header.cid (default 266, Aatrox) */
+  championId?: number;
+  /** header.lane (default "top" for the page, "jungle" for q-data) */
+  lane?: string;
+  /** Edit the parsed `objs` (indexes are base 36 strings: see the fixture) before it is written. */
+  mutate?: (objs: unknown[]) => void;
+};
+
+type Obj = Record<string, unknown>;
+const at = (objs: unknown[], ref: unknown): number => Number.parseInt(String(ref), 36);
+
+function edit(objs: unknown[], o: StateOpts): void {
+  const parent = objs.find((x): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x) && "header" in x && "summary" in x)!;
+  const header = objs[at(objs, parent.header)] as Obj;
+  if (o.championId !== undefined) objs[at(objs, header.cid)] = o.championId;
+  if (o.lane !== undefined) objs[at(objs, header.lane)] = o.lane;
+  o.mutate?.(objs);
 }
 
-/**
- * Run inside the page: makes the DOM look as if "Most Common Build" were open (what the real page is expected to do on a click;
- * see the design 8.4 and 14): the summary comment becomes summary_pick, the two tabs swap their colors, the second primary row
- * selects 9101 instead of 9111, and the second spell is Teleport (12) instead of Ignite (14).
- */
-export const PICK_MUTATION_SCRIPT = String.raw`(() => {
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) n.data = n.data.replace(/summary_win\b/, "summary_pick");
-  const win = document.querySelector('[data-type="win"]');
-  const pick = document.querySelector('[data-type="pick"]');
-  if (win && pick) {
-    win.classList.replace("bg-[#3a7e93]", "bg-[#214753]");
-    pick.classList.replace("bg-[#214753]", "bg-[#3a7e93]");
-  }
-  const byRune = (id) => document.querySelector('img[src*="/rune"][src*="/' + id + '.webp"]');
-  const off = byRune(9111);
-  const on = byRune(9101);
-  if (off) off.classList.add("grayscale", "opacity-70");
-  if (on) on.classList.remove("grayscale", "opacity-70");
-  const spell = document.querySelector('img[src*="/spell"][src*="/14.webp"]');
-  if (spell) {
-    spell.setAttribute("src", spell.getAttribute("src").replace("/14.webp", "/12.webp"));
-    spell.setAttribute("alt", "Teleport");
-  }
-})()`;
-
-/** The page as it looks after PICK_MUTATION_SCRIPT ran. */
-export function toPickVariant(html: string): string {
-  const dom = new JSDOM(html, { url: "https://lolalytics.com/lol/aatrox/build/", runScripts: "outside-only" });
-  try {
-    dom.window.eval(PICK_MUTATION_SCRIPT);
-    return dom.serialize();
-  } finally {
-    dom.window.close();
-  }
+/** The Aatrox build page with its Qwik state (the real state's shape, only what the parser needs). */
+export function stateHtml(o: StateOpts = {}): string {
+  const start = STATE_HTML.indexOf('type="qwik/json">') + 'type="qwik/json">'.length;
+  const end = STATE_HTML.indexOf("</script>", start);
+  const data = JSON.parse(STATE_HTML.slice(start, end)) as { objs: unknown[] };
+  edit(data.objs, o);
+  return STATE_HTML.slice(0, start) + JSON.stringify(data) + STATE_HTML.slice(end);
 }
 
-/** The page without the summary box (the element after the summary comment): a layout that "changed" (reason summary-not-found). */
-export function withoutSummary(html: string): string {
-  const dom = new JSDOM(html, { url: "https://lolalytics.com/lol/aatrox/build/", runScripts: "outside-only" });
-  try {
-    const walker = dom.window.document.createTreeWalker(dom.window.document.body, 128 /* SHOW_COMMENT */);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!/\bq:key=\S*:summary_(win|pick)\b/.test((n as Comment).data)) continue;
-      let el = n.nextSibling;
-      while (el && el.nodeType !== 1) el = el.nextSibling;
-      el?.remove();
-    }
-    return dom.serialize();
-  } finally {
-    dom.window.close();
-  }
+/** The q-data.json body of the same page: lane "jungle", the two builds swapped (so a read of it shows in the buttons). */
+export function qData(o: StateOpts = {}): string {
+  const data = JSON.parse(Q_DATA) as { _objs: unknown[] };
+  edit(data._objs, o);
+  return JSON.stringify(data);
 }
+
+/** The page without its state (a site change): the qwik/json script is gone. */
+export function withoutState(html: string): string {
+  const i = html.indexOf("<script type=\"qwik/json\">");
+  const j = html.indexOf("</script>", i);
+  return i < 0 || j < 0 ? html : html.slice(0, i) + html.slice(j + "</script>".length);
+}
+
+/** What an ad iframe loads in the E2E: no script, it reloads itself every second (a meta refresh). */
+export const AD_FRAME_HTML = '<!doctype html><meta http-equiv="refresh" content="1"><body style="margin:0">ad</body>';
+
+/** The page with an ad iframe at the end of the body. */
+export function withAdFrame(html: string, src = "/ad-frame.html"): string {
+  return html.replace("</body>", `<iframe id="ad" src="${src}" width="300" height="60" style="border:0"></iframe></body>`);
+}
+
+export const WIN_PERKS = [8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013];
+export const PICK_PERKS = [8010, 9111, 9105, 8299, 8473, 8453, 5008, 5008, 5001];

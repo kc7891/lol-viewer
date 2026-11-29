@@ -1323,63 +1323,127 @@ test("Teams layout: ☆ Save sits on the row of ◀ n / N ▶ at 1280px, and the
 
 // ── Rune import (setting runeImport, M-044) ──
 
-test("Runes row: pressing Ready shows Runes… and then the toast from the mock League Client", async ({ page }) => {
-  await open(page, "components-runesrow--ready");
-  const row = page.locator(".runes-row").first();
-  await expect(row).toHaveAttribute("data-ready", "true");
-  const btn = row.getByRole("button", { name: "Apply runes: Highest Win" });
-  await expect(btn).toHaveText("Runes · Highest Win");
-  await expect(row.locator(".runes-detail")).toHaveText("Conqueror + Resolve · Flash + Ignite");
+const rowOf = (page: Page) => page.locator(".runes-row").first();
+const winBtn = (page: Page) => rowOf(page).getByRole("button", { name: "Apply runes: Highest Win" });
+const pickBtn = (page: Page) => rowOf(page).getByRole("button", { name: "Apply runes: Most Common" });
+
+test("Runes row: two buttons, both ready; pressing Most Common shows Applying… and then the mock result", async ({ page }) => {
+  await open(page, "components-runesrow--ready-no-popover");
+  const row = rowOf(page);
+  await expect(row).toHaveAttribute("data-mode", "ready");
+  await expect(winBtn(page)).toHaveText("Highest Win");
+  await expect(pickBtn(page)).toHaveText("Most Common");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(row.locator(".runes-detail")).toHaveText("Highest Win: Conqueror + Resolve · Flash + Ignite");
   await expect(row.locator(".runes-status")).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Reload the LoLalytics page" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
-  await btn.click();
-  await expect(row.getByRole("button", { name: "Applying runes" })).toHaveText("Runes…");
-  await expect(row.getByRole("button", { name: "Apply runes: Highest Win" })).toBeVisible();
+  await pickBtn(page).click();
+  await expect(row.getByRole("button", { name: "Applying runes" })).toHaveText("Applying…");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "true"); // both stop while one applies
+  await expect(pickBtn(page)).toBeVisible({ timeout: 5000 });
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
 });
 
-test("Runes row: in game the button is disabled and the warning explains it on focus", async ({ page }) => {
+test("Runes row: hovering Most Common shows its summary beside the buttons; the popover lists both builds", async ({ page }) => {
+  await open(page, "components-runesrow--ready-no-popover");
+  const row = rowOf(page);
+  await pickBtn(page).hover();
+  await expect(row.locator(".runes-detail")).toHaveText("Most Common: Conqueror + Resolve · Flash + Teleport");
+  const tip = page.locator(".runes-reasons:not([hidden])");
+  await expect(tip).toBeVisible();
+  await expect(tip.locator(".runes-reason")).toHaveText([/Highest Win — Conqueror \+ Resolve · Flash \+ Ignite/, /Most Common — Conqueror \+ Resolve · Flash \+ Teleport/]);
+});
+
+test("Runes row: one build invalid (partial): only that button stops and says why", async ({ page }) => {
+  await open(page, "components-runesrow--partial");
+  const row = rowOf(page);
+  await expect(row).toHaveAttribute("data-mode", "partial");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(row.locator(".runes-detail")).toHaveText("Most Common: invalid rune page");
+  await expect(row.locator(".runes-status")).toHaveAttribute("data-kind", "warn");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toContainText("validation-failed/pick/secondary");
+  await expect(row.getByRole("button", { name: "Reload the LoLalytics page" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Copy rune detection diagnostics" })).toBeVisible();
+});
+
+test("Runes row: no build data (Reload): both stop, Reload reloads and comes back", async ({ page }) => {
+  await open(page, "components-runesrow--reload");
+  const row = rowOf(page);
+  await expect(row).toHaveAttribute("data-mode", "reload");
+  await expect(row).toHaveAttribute("data-blocked", "state-not-found");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(row.locator(".runes-detail")).toContainText("Build data not found · state-not-found/no-script");
+  const reload = row.getByRole("button", { name: "Reload the LoLalytics page" });
+  await expect(reload).toHaveAttribute("aria-disabled", "false");
+  await reload.click();
+  await expect(reload).toHaveText("Reloading…");
+  await expect(reload).toHaveAttribute("aria-disabled", "true");
+  await expect(reload).toHaveText("Reload", { timeout: 5000 });
+});
+
+test("Runes row: Reading is neutral (no warning, nothing pressable, no Reload); a failed page offers Reload", async ({ page }) => {
+  await open(page, "components-runesrow--reading");
+  const row = rowOf(page);
+  await expect(row).toHaveAttribute("data-mode", "reading");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(row.locator(".runes-detail")).toHaveText("Reading the page…");
+  await expect(row.locator(".runes-status")).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Reload the LoLalytics page" })).toHaveCount(0);
+  await open(page, "components-runesrow--page-failed");
+  await expect(rowOf(page)).toHaveAttribute("data-blocked", "page-failed");
+  await expect(rowOf(page).locator(".runes-detail")).toHaveText("Page didn't load");
+  await expect(rowOf(page).getByRole("button", { name: "Reload the LoLalytics page" })).toBeVisible();
+});
+
+test("Runes row: in game both buttons are disabled and the warning explains it on focus", async ({ page }) => {
   await open(page, "components-runesrow--in-game");
-  const row = page.locator(".runes-row").first();
+  const row = rowOf(page);
   await expect(row).toHaveAttribute("data-blocked", "in-game");
-  await expect(row.getByRole("button", { name: "Apply runes" })).toHaveAttribute("aria-disabled", "true");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape"); // the story opens the popover; close it, then open it by focus
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
   await row.locator(".runes-status").focus();
-  const tip = page.getByRole("tooltip");
+  const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
   await expect(tip).toContainText("In game");
-  // upward: its bottom edge is above the row
   const t = await tip.boundingBox();
   const r = await row.boundingBox();
-  expect(t!.y + t!.height).toBeLessThanOrEqual(r!.y);
+  expect(t!.y + t!.height).toBeLessThanOrEqual(r!.y); // upward: its bottom edge is above the row
 });
 
-test("Runes row: several reasons are listed in the fixed order, with the first one and +2 beside the button", async ({ page }) => {
+test("Runes row: several reasons are listed in the fixed order, with the first one and +2 beside the buttons", async ({ page }) => {
   await open(page, "components-runesrow--multiple-reasons");
-  const row = page.locator(".runes-row").first();
-  await expect(row.locator(".runes-detail")).toHaveText("Rune summary not found · summary-not-found +2");
-  const tip = page.getByRole("tooltip");
+  const row = rowOf(page);
+  await expect(row.locator(".runes-detail")).toHaveText("Build data not found · state-not-found/no-script +2");
+  const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
   await expect(tip.locator(".runes-reason")).toHaveCount(3);
-  await expect(tip.locator(".runes-reason").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.code))).resolves.toEqual(["summary-not-found", "wrong-champion", "pages-full"]);
-  await expect(row.locator(".runes-status")).toHaveAttribute("aria-label", "3 problems: Rune summary not found; Wrong champion; Rune pages full");
+  await expect(tip.locator(".runes-reason").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.code))).resolves.toEqual(["state-not-found", "wrong-champion", "pages-full"]);
+  await expect(row.locator(".runes-status")).toHaveAttribute("aria-label", "3 problems: Build data not found; Wrong champion; Rune pages full");
 });
 
-test("Runes row: a note only (outside champ select) keeps the button usable and shows ⓘ", async ({ page }) => {
+test("Runes row: a note only (outside champ select) keeps the buttons usable and shows ⓘ", async ({ page }) => {
   await open(page, "components-runesrow--spells-skipped-note");
-  const row = page.locator(".runes-row").first();
-  await expect(row.getByRole("button", { name: "Apply runes: Highest Win" })).toHaveAttribute("aria-disabled", "false");
-  await expect(row.locator(".runes-status")).toHaveAttribute("data-kind", "info");
-  await expect(page.getByRole("tooltip")).toContainText("Spells skipped");
+  await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(rowOf(page).locator(".runes-status")).toHaveAttribute("data-kind", "info");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toContainText("Spells skipped");
 });
 
-test("Runes row: Copy diagnostics appears only when a page reason has them", async ({ page }) => {
-  await open(page, "components-runesrow--summary-not-found");
-  await expect(page.locator(".runes-row").first().getByRole("button", { name: "Copy rune detection diagnostics" })).toBeVisible();
+test("Runes row: Copy diagnostics appears only when there is a problem to report", async ({ page }) => {
+  const copy = (p: Page) => p.getByRole("button", { name: "Copy rune detection diagnostics" }).first();
+  await open(page, "components-runesrow--reload");
+  await expect(copy(page)).toBeVisible();
   await open(page, "components-runesrow--ready");
-  await expect(page.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
+  await expect(copy(page)).toHaveCount(0);
   await open(page, "components-runesrow--in-game");
-  await expect(page.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
+  await expect(copy(page)).toHaveCount(0);
 });
 
 test("Runes row: with the setting off a pane has no Runes row", async ({ page }) => {
@@ -1387,22 +1451,144 @@ test("Runes row: with the setting off a pane has no Runes row", async ({ page })
   await expect(page.locator(".runes-row")).toHaveCount(0);
 });
 
-test("Runes row in a pane: the popover sits above the row, never over the page area", async ({ page }) => {
-  await open(page, "components-viewerpane--runes-row-not-detected");
-  const row = page.locator(".runes-row");
-  await expect(row).toHaveAttribute("data-blocked", "summary-not-found");
-  const tip = page.getByRole("tooltip");
-  await expect(tip).toBeVisible();
-  const t = await tip.boundingBox();
-  const r = await row.boundingBox();
-  const body = await page.locator(".pane-body").boundingBox();
-  expect(t!.y + t!.height).toBeLessThanOrEqual(r!.y);
-  expect(t!.y + t!.height).toBeLessThanOrEqual(body!.y);
+test("Runes row in a pane: the popover never goes over the page area (below the header)", async ({ page }) => {
+  for (const id of ["components-viewerpane--runes-row-not-detected", "components-viewerpane--header-narrow-runes-reasons"]) {
+    await open(page, id);
+    const row = page.locator(".runes-row");
+    await expect(row).toHaveAttribute("data-blocked", "state-not-found");
+    const tip = page.locator(".runes-reasons:not([hidden])");
+    await expect(tip).toBeVisible();
+    const t = (await tip.boundingBox())!;
+    const head = (await page.locator(".pane-head").boundingBox())!;
+    const body = (await page.locator(".pane-body").boundingBox())!;
+    expect(t.y + t.height).toBeLessThanOrEqual(head.y + head.height);
+    expect(t.y + t.height).toBeLessThanOrEqual(body.y);
+  }
+});
+
+const HEADER_PARTS = [".ph-ident", ".enemy-picks", ".nav-group", ".ph-close", ".ph-page", ".runes-row"];
+for (const [id, rows] of [
+  ["components-viewerpane--header-wide", 2],
+  ["components-viewerpane--header-medium", 3],
+  ["components-viewerpane--header-narrow", 4],
+] as const) {
+  test(`Pane header (${id}): ${rows} rows, nothing overlaps, everything is inside the header`, async ({ page }) => {
+    await open(page, id);
+    const head = (await page.locator(".pane-head").boundingBox())!;
+    const boxes: { sel: string; x: number; y: number; width: number; height: number }[] = [];
+    for (const sel of HEADER_PARTS) boxes.push({ sel, ...(await page.locator(`.pane-head ${sel}`).first().boundingBox())! });
+    for (const b of boxes) {
+      expect(b.x, b.sel).toBeGreaterThanOrEqual(head.x - 0.5);
+      expect(b.x + b.width, b.sel).toBeLessThanOrEqual(head.x + head.width + 0.5);
+      expect(b.y + b.height, b.sel).toBeLessThanOrEqual(head.y + head.height + 0.5);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        expect(w > 0.5 && h > 0.5, `${a.sel} overlaps ${b.sel}`).toBe(false);
+      }
+    }
+    // the two Runes buttons are whole, inside the Runes area, and side by side (labels are never cut)
+    const area = boxes.find((b) => b.sel === ".runes-row")!;
+    const buttons = page.locator(".runes-row .runes-btn");
+    await expect(buttons).toHaveCount(2);
+    const bb = [(await buttons.nth(0).boundingBox())!, (await buttons.nth(1).boundingBox())!];
+    for (const b of bb) {
+      expect(b.x).toBeGreaterThanOrEqual(area.x - 0.5);
+      expect(b.x + b.width).toBeLessThanOrEqual(area.x + area.width + 0.5);
+    }
+    expect(bb[0]!.x + bb[0]!.width).toBeLessThanOrEqual(bb[1]!.x);
+    for (const label of await page.locator(".runes-row .runes-btn-label").all()) {
+      expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    // rows: the boxes' vertical centers fall in `rows` separate bands (items are centered in fixed-height rows)
+    const centers = boxes.map((b) => b.y + b.height / 2).sort((a, b) => a - b);
+    const bands = centers.filter((c, i) => i === 0 || c - centers[i - 1]! > 12).length;
+    expect(bands).toBe(rows);
+    // the external page starts right below the header
+    const body = (await page.locator(".pane-body").boundingBox())!;
+    expect(Math.round(body.y)).toBe(Math.round(head.y + head.height));
+  });
+}
+
+for (const id of ["components-viewerpane--header-narrow-reload", "components-viewerpane--header-narrow-partial", "components-viewerpane--header-wide-reload"]) {
+  test(`Runes area (${id}): the buttons, Reload, the warning and the detail are whole and do not overlap`, async ({ page }) => {
+    await open(page, id);
+    const area = (await page.locator(".runes-row").boundingBox())!;
+    const parts = page.locator(".runes-row .runes-btn, .runes-row .runes-reload, .runes-row .runes-status");
+    const boxes = [];
+    for (const el of await parts.all()) boxes.push((await el.boundingBox())!);
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    for (const b of boxes) {
+      expect(b.x).toBeGreaterThanOrEqual(area.x - 0.5);
+      expect(b.x + b.width).toBeLessThanOrEqual(area.x + area.width + 0.5);
+    }
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i - 1]!.x + boxes[i - 1]!.width).toBeLessThanOrEqual(boxes[i]!.x + 0.5);
+    for (const label of await page.locator(".runes-row .runes-btn-label").all()) expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // the diagnostics button is in the row only where it fits; the popover always has it
+    await page.locator(".runes-status").focus();
+    await expect(page.locator(".runes-reasons:not([hidden])").getByRole("button", { name: "Copy diagnostics" })).toBeVisible();
+  });
+}
+
+test("Runes popover: keyboard reachable (Enter on the warning moves into it), stays open while focused, Esc returns", async ({ page }) => {
+  await open(page, "components-viewerpane--header-narrow-reload");
+  const icon = page.locator(".runes-status");
+  await icon.focus();
+  await page.keyboard.press("Escape");
+  await icon.focus();
+  await page.keyboard.press("Enter");
+  const copy = page.getByRole("dialog", { name: "Rune import details" }).getByRole("button", { name: "Copy diagnostics" });
+  await expect(copy).toBeFocused();
+  await page.waitForTimeout(400); // longer than the close delay: it stays while focus is inside
+  await expect(page.locator(".runes-reasons:not([hidden])")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
+  await expect(icon).toBeFocused();
+});
+
+test("Enemy picks: five in pick order, the opponent is pressed; pressing another one sets it", async ({ page }) => {
+  await open(page, "components-viewerpane--header-wide");
+  const group = page.getByRole("group", { name: "Enemy picks" });
+  const buttons = group.getByRole("button");
+  await expect(buttons).toHaveCount(5);
+  const pressed = group.locator('[aria-pressed="true"]');
+  await expect(pressed).toHaveCount(1);
+  const other = group.locator('[aria-pressed="false"]').first();
+  const label = await other.getAttribute("aria-label");
+  await other.click();
+  await expect(group.getByRole("button", { name: label! })).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed).toHaveCount(1);
+});
+
+test("Enemy picks: at 300px the visible icons are whole (the rest are hidden, not cut)", async ({ page }) => {
+  await open(page, "components-viewerpane--header-narrow");
+  const group = (await page.locator(".enemy-picks").boundingBox())!;
+  const buttons = page.locator(".enemy-pick");
+  const n = await buttons.count();
+  let visible = 0;
+  for (let i = 0; i < n; i++) {
+    const b = (await buttons.nth(i).boundingBox())!;
+    if (b.y + b.height <= group.y + group.height + 0.5 && b.x + b.width <= group.x + group.width + 0.5) visible++;
+  }
+  expect(visible).toBeGreaterThanOrEqual(3);
+  const clipped = page.locator(".enemy-picks").evaluate((el) => el.scrollHeight);
+  await expect(clipped).resolves.toBeGreaterThanOrEqual(24);
+});
+
+test("Enemy picks: none outside champ select; in ARAM they cannot be pressed", async ({ page }) => {
+  await open(page, "components-viewerpane--header-no-champ-select");
+  await expect(page.getByRole("group", { name: "Enemy picks" })).toHaveCount(0);
+  await open(page, "components-viewerpane--header-aram");
+  await expect(page.locator(".enemy-pick").first()).toBeDisabled();
 });
 
 test("Toasts: every Rune import message is shown", async ({ page }) => {
   await open(page, "components-toasts--rune-messages");
-  await expect(page.locator(".toast")).toHaveCount(21);
+  await expect(page.locator(".toast")).toHaveCount(22);
   await expect(page.locator(".toast").first()).toContainText("Applied Highest Win Build: Conqueror + Resolve, Ignite + Flash");
 });
 

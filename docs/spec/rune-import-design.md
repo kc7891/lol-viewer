@@ -521,6 +521,8 @@ FakeLcu += {
 
 ## 8. LoLalytics の読み取り
 
+> **M-045 で §17.2・§17.5・§17.6 に置き換え（DOM は読まない。外部ビューでスクリプトは実行しない）。以下は M-044 の記録であり、コードには残っていない。**
+
 ### 8.1 対象の URL（`parseLolalyticsBuildUrl`）
 - `https:`、ホストが `lolalytics.com` か `www.lolalytics.com`。
 - パスが `/^\/lol\/([a-z0-9]+)\/build\/?$/` か `/^\/lol\/([a-z0-9]+)\/vs\/[a-z0-9]+\/build\/?$/`。クエリ（`?lane=top&tier=…`）とハッシュは見ない。
@@ -770,6 +772,8 @@ export async function applyLolalyticsBuild(deps: RuneApplyDeps, req: RuneApplyRe
 ## 10. UI と事前の検出
 
 ### 10.1 事前の検出（`createRunesMonitor`、core のスケジューラ。main が動かす）
+
+> **M-045 で §17.7 に置き換え（きっかけは URL の変化だけ。タイマー・`input-event`・読み込みの出来事は無い）。以下は M-044 の記録。**
 **定期的なポーリングはしない**（持ち主の判断）。出来事があったときだけ、決まった遅れの後に 1 回読む。
 
 ```ts
@@ -839,6 +843,8 @@ export function createRunesMonitor(deps: RunesMonitorDeps): {
 - 既定 OFF（持ち主の判断）。アプリで初めての LCU への書き込みなので、使う人が自分で ON にする。Feature Flag の仕組みは M-043 でやめたため、`inGameOverlay`（M-034）と同じ設定にした。旧 `featureFlags.runeImport` は公開前だったので引き継がない（古い設定の読み込みは寛容なまま）。
 
 ### 10.3 理由の一覧（`runeReadiness`、core の純粋関数）
+
+> **M-045 で §17.9 に置き換え（14 種。`loading` と DOM の理由は無く、`page-failed`・`fetch-failed`・`state-not-found`・`url-mismatch`・ビルドごとの理由が入った）。以下は M-044 の記録。**
 ```ts
 export type RuneReasonCode =
   | "not-connected" | "in-game" | "phase-not-allowed" | "not-build-page" | "loading"
@@ -911,6 +917,8 @@ export function runeReadiness(i: {
 - `phase`・`connection`・`myChampionId` は renderer の MatchState から取る（LCU に追加の問い合わせはしない）。ルーンページの空きだけが main からの `runes.pages`。
 
 ### 10.4 行と吹き出し（`RunesRow`）
+
+> **M-045 で §17.9・§17.13 に置き換え（2 つのボタン、Reload、ヘッダーの grid の `runes` の枠）。以下は M-044 の記録。**
 - 置き場所: ヘッダーの **4 段目**（`.pane-row.runes-row`、最後の段）。設定 ON のとき**全ペインに**出す（`.pane-row` は折り返さず、全ペインのヘッダーが同じ高さという既存の規則を保つ）。Live Game ページには出さない。
 - 3 段目に入れない理由: ペインの最小幅は 300px（`MIN_PANE_WIDTH`）。3 段目はすでにクイックピック（最大 5 個）と `◀ ▶ ⟳ QR ↗`（約 170px）で埋まり、`overflow: hidden` で切れる。専用の行は外部ビューの高さを約 30px 減らすが、設定 ON のときだけ。
 ```
@@ -977,6 +985,8 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 ## 13. テスト
 
 ### 13.1 単体テスト（`pnpm test`）
+
+> **M-045 で §17.16 に置き換え。以下の DOM（jsdom）のテストは無くなった。**
 - protocol `src/rune-import.test.ts`:
   - `writeAllowedInPhase`: 3 つの route × 全フェーズの表（`None, Lobby, Matchmaking, ReadyCheck, ChampSelect, GameStart, InProgress, Reconnect, WaitingForStats, PreEndOfGame, EndOfGame, CheckedIntoTournament, TerminatedInError, "", "champselect", null, 1`）。許可はルーン 5 つ、スペル `ChampSelect` だけ。
   - `PerkPageBodySchema`: 9 個でない、名前が `LoL Viewer` 以外（`LoL Viewer: Aatrox` も拒否）、系統が同じ、余計なキー、`current: false` を拒否。`SummonerSpellsBodySchema`: 同じ ID、余計なキーを拒否。`LcuWriteSchema` の 3 種。`RuneApplyRequestSchema` が余計なキー（`confirmChampionId` など）を拒否。`RunesStatusSchema` / `RunesPageStatusSchema` の正常と異常。
@@ -1024,6 +1034,8 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 7. `createRunesMonitor` を本物の connector の `probe` で動かし（scan は偽物）、`pages` が `has-app-page` → 6 の状態で `full` → `Page B` を `fake.set` で消し、`windowFocused()` を呼ぶと `free-slot`（呼ばなければ `full` のまま。定期的には読まない）。
 
 ### 13.3 Storybook（`pnpm storybook:build && pnpm e2e:storybook`）
+
+> **M-045 で §17.16 に置き換え。**
 「fixture → story → 実装」の順。
 - fixture（`apps/web/src/fixtures.ts`）:
   - 場面（本物の reducer で作る）: `scenes.runesChampSelect`（`scenes.champSelectComplete` に Aatrox の Build ビューア、lane top を `act` で足す）、Lobby の場面、InProgress の場面（既存）。自分のチャンピオンが Aatrox と違う場面は、`champSelectComplete` の自分のピック（Aatrox でなければそのまま使い、Aatrox なら別のチャンピオンのビューアにする）で作る。
@@ -1040,6 +1052,8 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 - スクショ（`e2e/screenshots/storybook/`）は**自分で開いて確認する**（特に 300px の枠で文字が読めるか、吹き出しが行より上にあるか）。
 
 ### 13.4 Electron の E2E（`e2e/electron-runes.spec.ts`、新規）
+
+> **M-045 で §17.16 に置き換え（ローカルの https サーバー）。**
 - 偽 LCU: `startFakeLcu({ lines: rune-import.jsonl, autoplay: false, acceptWrites: true })`。`LOL_LIVE_CLIENT_URL` は**渡さない**（CI の 2999 は閉じている）。`LOL_VIEWER_E2E=1`、`LOL_VIEWER_USER_DATA_DIR` は既存と同じ。
 - **外部ビューへの fixture の出し方**: アプリのコードは変えず、テストが main で外部ビューの session に https の処理を登録する（本番の動きは何も変わらない。抜け道を作らない）:
   ```ts
@@ -1097,6 +1111,8 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 ---
 
 ## 14. 未確認のこと（本物の League Client / 本物のサイトでしか確かめられない）
+
+> M-045 で、LoLalytics の DOM に関する項目（Most Common のときの DOM、Qwik のコメント、CSP、`input-event`）は不要になった。代わりに **§17.19** の項目が未確認。LCU の項目は変わらず未確認。
 - `POST /lol-perks/v1/pages` の `current: true` で、クライアントの表示（チャンピオンセレクトのルーン欄）がすぐ変わるか。
 - `PUT /lol-perks/v1/pages/{id}` が使えるか（使えれば書き込みを 1 回に減らせる）。
 - `ownedPageCount` にプリセットのページが含まれるか。空きの数え方（`isDeletable` のページ数）が合っているか。満杯で POST したときの応答。
@@ -1171,3 +1187,595 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 13. **スクリーンショット（変更前後）**: [screenshots/rune-import/](./screenshots/rune-import/)（1200px 幅に縮小）。変更前は main の同じ画面（Runes の行が無い）、変更後はこのブランチの Storybook / E2E の画像。E2E のページの中身が素の HTML なのは、LoLalytics の fixture に CSS が無いため（アプリの表示ではない）。
     - 変更前: `before-storybook-viewerpane-build.png`（ViewerPane / Build、行なし）、`before-electron-viewers.png`（Electron の 3 ペイン）
     - 変更後: `after-storybook-viewerpane-runes-ready.png`（ready）、`after-storybook-viewerpane-runes-not-detected.png`（検出できない理由 3 つ、吹き出しつき）、`after-storybook-runesrow-multiple-reasons.png`（560px と 300px）、`after-electron-runes-ready.png`、`after-electron-runes-not-detected.png`（吹き出しを開いた形）、`after-electron-runes-in-game.png`
+
+---
+
+## 17. 改訂（M-045、2026-11-29）: ページのデータからビルドを読む、2 つのボタン、ペインのヘッダー
+
+この節は §8（LoLalytics の読み取り）、§10.1（事前の検出）、§10.3（理由の一覧）、§10.4（行）、§13 の該当部分を**置き換える**。書き込み（§9、`WRITE_ROUTES`、試合中の門、ページの使い回し、チャンピオン違い）、通知（§11）の考え方、ログの規則（§12）は変えない。実装者は §17.17 の文書の更新も行う。
+
+（この節は 2026-11-29 に 3 回書き直した。1 回目の「DOM を読む・2 秒後」案、2 回目の「DOM が落ち着くのを待つ」案は採らない。§17.18。）
+
+### 17.1 背景
+1. **不具合**（持ち主の報告、本物の Windows とライブの LoLalytics）: LoLalytics が落ち着いているのに、Runes のボタンがときどき `Loading…`（`Waiting for the LoLalytics page to load.`）になって押せなかった。広告の iframe の読み込みで出る `did-start-loading` を ViewStatus の `loading` にし、それを止める理由にしていたため。`did-stop-loading` での読み直しも広告で走っていた。
+2. **見つけたこと**: LoLalytics のビルドページの SSR の HTML は、`<script type="qwik/json">`（`{refs, ctx, objs, subs}`）に **Highest Win と Most Common の両方のビルド**を持っている。サイトの中の移動（Qwik City の SPA）で読む `…/build/q-data.json`（`{"_entry": "…", "_objs": [...]}`）も同じ形。だから、開いているタブを DOM から推測する必要は無い（§17.2）。
+3. **持ち主の決定**: 読み込みの出来事は使わない。外部ビューでスクリプトを動かさない。**ビューが自分で受け取った応答**を読む（追加の要求を出さない）。ボタンは `Highest Win` と `Most Common` の 2 つにする。
+
+### 17.2 データの形（2026-11-29 に保存したページで確かめた）
+保存したページ（`aatrox.html`、約 710 KB、`<script type="qwik/json">` は 1 つ、本文 427,470 文字、`objs` 15,231 個）を調べた結果:
+- **参照の規則**: `objs` は配列。**オブジェクトと配列の中身はすべて文字列**（27,373 個を調べて例外なし）で、それは `objs` の添字の **36 進数**（`"1ex"` → 1869）。`objs` の要素そのものは数値・真偽・null・文字列・オブジェクト・配列。
+- **特別な文字列**: 先頭が制御文字（0x00〜0x1F）の文字列は Qwik の特別な値（見つかったもの: `\u0001` undefined、`\u0002` QRL（`q-xxx.js#s_…`）、`\u0003` task、`\u0005` URL、`\u0011` 派生シグナル、`\u0012` シグナル、`\u0013` コンポーネント）。**ビルドの読み取りでは、数値・配列・オブジェクトが要る場所に特別な文字列があれば「無い」とみなす**（追いかけない・評価しない）。
+- **ビルドのある場所**（`objs[1881]`。添字は固定にしない）: キー `win` と `pick` を持つオブジェクトで、それぞれが
+  `{ sums: { ids: [4, 14], n, wr }, runes: { page: { pri: 0, sec: 3 }, set: { pri: [...4], sec: [...2], mod: [...3] }, wr, n }, skillorder, skillpriority, items }`。
+  - win: `sums.ids [4,14]`、`runes.set.pri [8010,9111,9104,8299]`、`sec [8451,8444]`、`mod [5008,5008,5013]`（DOM と同じ）。
+  - pick: `sums.ids [4,14]`、`pri [8010,9111,9105,8299]`、`sec [8453,8473]`、`mod [5008,5008,5001]`。
+  - `runes.page.pri / sec` は系統の**順番**で ID ではない。使わない。系統は今と同じく perk の ID から `runes.json`（`perkSlot`）で決める。
+  - `sec` の並びは**スロットの順とは限らない**（win は `[8451 (slot 3), 8444 (slot 2)]`）。LCU に送る前にスロットの順に並べる（今の DOM の読み取りの結果と同じ `[8444, 8451]` になる）。
+  - キー `win` / `pick` を持つオブジェクトはほかにも 2 つある（`{win: "Highest Win Build", pick: "Most Common Build"}` などの文言）。形で見分ける。
+- **ビルドの親**: キー `summary` でビルドを指すオブジェクト（`objs[11743]`）は `header`、`summary`、`graph`、`nav`、`response` などを持ち、`header` = `{ patch: "16.23", defaultLane: "top", cid: 266, lane: "top", queue: 420, … }`、`response` = `{ valid: true, … }`。**`header.cid` を URL のチャンピオンと、`header.lane` を URL の `lane` と照らし合わせられる**。
+- ページの文脈のオブジェクト（キー `path`、`cid`、`champion`、`lane`、`vs`、`tier`、`patch` …）もあるが、`lane` が `all` など URL の既定に依るので照合には使わない（`header` を使う）。
+- q-data.json（持ち主の調査: `https://lolalytics.com/lol/darius/build/q-data.json`、`application/json`、約 209 KB）は `{_entry, _objs}` で、同じ 36 進の参照。`win` / `pick` のオブジェクトがある。`header` があるかは**未確認**（§17.19）。
+
+### 17.3 結論
+- **主な読み取り = ビューの通信を覗く**: Rune import が ON の間だけ、LoLalytics のビューに `webContents.debugger` を付け、CDP の **Fetch ドメインだけ**を、決まった狭いパターン・応答の段階で有効にする。ビューが受け取った**ビルドページの HTML**と **q-data.json** の本文を読み（`Fetch.getResponseBody`）、**応答は変えずにそのまま流す**（`Fetch.continueRequest`）。要求は増えない。本文は core の純粋な関数が解析する（§17.5）。
+- **予備 = main が 1 回取りに行く**: 今の URL のデータが覗けていないとき（設定を ON にしたときにすでに開いていたページ、debugger が付けられない / 外れた、キャッシュから戻ったページなど）だけ、main がそのビューの session で今の URL の HTML を 1 回 `session.fetch` する。理由のコードをログに書く（§17.7）。
+- **きっかけ = URL の変化だけ**: main frame の文書の移動（`did-navigate`）と、main frame のページ内の移動で正規化した URL が変わったとき（`did-navigate-in-page`）。クリック、`input-event`、読み込みの出来事、DOM の読み取り、待ち時間は**すべて使わない**。ポーリングもしない。
+- **外部ビューではスクリプトを一切実行しない**（`LOLALYTICS_SCAN_SCRIPT` と `executeJavaScriptInIsolatedWorld` は消す）。preload・Node も今と同じく渡さない。
+- **ボタンは 2 つ**: `Highest Win` と `Most Common`。押した方のビルドを適用する。片方だけ壊れていれば、その方だけ押せず、自分の理由を出す。共通の止める理由（試合中、チャンピオン違い、ページが満杯など）は両方を止める。読めないときは `Reload`（ページを読み込み直す）を出す。読んでいる間は `Reading the page…`。同じ正規化 URL の間は最後の結果を出し続ける。
+- 同じ PR で、ペインのヘッダーを 4 段から**ふつうの幅で 2 段**に作り直し、相手の選択の横に**敵のピックのアイコン**を出す（§17.13。実装済み）。
+
+### 17.4 URL の正規化（`packages/core/src/runes/url.ts`）
+```ts
+/** The cache key of a LoLalytics build page: null unless parseLolalyticsBuildUrl accepts it. */
+export function normalizeLolalyticsUrl(url: string): string | null;
+/** "https://lolalytics.com/lol/darius/build/q-data.json?lane=top" -> the page URL "https://lolalytics.com/lol/darius/build/?lane=top" (null otherwise). */
+export function pageUrlOfQData(url: string): string | null;
+```
+- `https:` だけ。ホストは `lolalytics.com`（`www.` は外す）。パスは `parseLolalyticsBuildUrl` が受け付けるもの（`/lol/<slug>/build/`、`/lol/<a>/vs/<b>/build/`）で、末尾の `/` をそろえる。
+- クエリは**全部残し**（データがクエリで変わるため。安全側）、キーの順に並べる。`#` 以降、`utm_*`、Qwik の内部の `qaction` / `qfunc` / `qdata` は外す。
+- 例: `https://www.lolalytics.com/lol/Aatrox/build?tier=diamond&lane=top#x` → `https://lolalytics.com/lol/aatrox/build/?lane=top&tier=diamond`。
+
+### 17.5 解析（`packages/core/src/runes/lolalytics-state.ts`、新規、🟢、純粋）
+```ts
+export const LOLALYTICS_LIMITS = { htmlChars: 4_000_000, jsonChars: 3_000_000, objs: 100_000, members: 1_000_000, depth: 8 } as const;
+/** The text of the first <script type="qwik/json"> (attributes in any order), or null. indexOf only: no regex over the page. */
+export function extractQwikJson(html: string): string | null;
+export type BuildRead = { ok: true; build: PageBuild } | { ok: false; reason: "build-not-found" | "validation-failed"; part?: RunePart };
+export type StateRead =
+  | { ok: true; championId: number; lane: string | null; patch: string | null; win: BuildRead; pick: BuildRead; checked: "header" | "single"; stats: { objs: number } }
+  | { ok: false; reason: "state-not-found"; detail: "no-script" | "too-large" | "bad-json" | "bad-shape" | "no-builds" | "ambiguous" }
+  | { ok: false; reason: "url-mismatch"; detail: "champion" | "lane" };
+/** One parser for both containers: an HTML page (qwik/json `objs`) or a q-data.json body (`_objs`). */
+export function readLolalyticsState(text: string, kind: "document" | "q-data", pageUrl: string): StateRead;
+```
+手順:
+1. 大きさ: `kind === "document"` は `htmlChars` を超えたら `too-large`。`extractQwikJson`: `type="qwik/json"` を `indexOf` で探し、その前の `<script` とその後の `>` を確かめ、次の `</script>` までを取る（無ければ `no-script`）。中身が `jsonChars` を超えたら `too-large`。q-data は本文そのもの（`jsonChars` まで）。
+2. `JSON.parse`（失敗 → `bad-json`）。最上位がオブジェクトで、`objs`（document）か `_objs`（q-data）が配列で、長さが `objs` 以内（違えば `bad-shape`）。
+3. **参照の解決** `deref(v)`: 文字列で、`/^[0-9a-z]{1,6}$/` に合い、36 進の値が `objs` の範囲内 → `objs[i]`。それ以外（特別な文字列、範囲外、数値など）→ `undefined`。**再帰で全体を作り直さない**。必要な場所だけ、深さ `depth` までたどる（循環しても深さで止まる）。
+4. **ビルドの候補**: `objs` を 1 回だけ走査し（メンバーの数が `members` を超えたら `too-large`）、キー `win` と `pick` を両方持つオブジェクトのうち、`isBuild(deref(o.win)) || isBuild(deref(o.pick))` のもの。`isBuild(b)` = `b` がオブジェクトで、`deref(b.sums)` に `ids`、`deref(deref(b.runes).set)` に `pri`・`sec`・`mod` のキーがある。
+5. **親と照合**: 同じ走査で、キー `summary` が候補を指すオブジェクト `P` を探し、`deref(P.header)` の `cid`（正の整数）と `lane`（文字列）を取る。
+   - URL のチャンピオン（`parseLolalyticsBuildUrl(pageUrl).championId`）と `cid` が合う候補が 1 つ以上 → その最初のもの（`checked: "header"`）。同じ cid の候補で中身が違うものが 2 つ以上 → `ambiguous`。URL に `lane` があり、`header.lane` が違う → `url-mismatch / lane`。
+   - `header` を持つ候補があるが、どれも cid が合わない → `url-mismatch / champion`。
+   - `header` を持つ候補が 1 つも無い（q-data で header が無い場合など）→ 候補がちょうど 1 つなら使う（`checked: "single"`）、2 つ以上なら `ambiguous`、0 なら `no-builds`。
+6. **ビルドごとに独立に**（win / pick）: `deref` で `sums.ids`（2 個）、`runes.set.pri`（4 個）、`sec`（2 個）、`mod`（3 個）を取り、どれも整数の配列でなければ `build-not-found`。数値は `deref` した値（数値の要素）だけ。続けて `validateBuild`（下）。
+7. `validateBuild({ pri, sec, mod, spells }): { ok: true; build: PageBuild } | { ok: false; reason: "validation-failed"; part: RunePart }`（今の `readLolalyticsBuild` の後半の検査を移す）:
+   - primary: `perkSlot(pri[0])` が系統 S のスロット 0（キーストーン）、`pri[1..3]` が同じ系統 S のスロット 1・2・3 を 1 つずつ（スロットの順に並べ直す）。
+   - secondary: 2 つとも同じ系統 T（T ≠ S）、スロットは 1〜3 で違うもの。**スロットの順に並べる**。
+   - shards: `isStatShardId` が 3 つ（順はそのまま）。spells: 2 つ、違う、`isSpellId`。
+   - `PageBuild = { build: "win" | "pick"; primaryStyleId; subStyleId; perkIds: number[9]; spellIds: [number, number] }`（今と同じ型）。
+- 速さの目安: 427 KB の JSON の `JSON.parse` と 1 回の走査は数 ms〜10 ms。解析は `Fetch.continueRequest` の**後**に行うので、ページを止めない。
+- 結果は renderer に送る形（§17.8 の `RunesPageStatus`）に `pageStatusOf(read, url, source)` で変え、`diag`（件数とコードだけ、600 文字以内）を付ける: `"/lol/aatrox/build/ source=page objs=15231 candidates=1 checked=header win=ok pick=validation-failed/secondary"`。
+
+### 17.6 覗き見（`apps/desktop/src/lolalytics-intercept.ts`、新規、🔴）
+**実験で確かめたこと**（2026-11-29、Electron 45.2.2、Linux、xvfb、使い捨ての app と自分で立てた https サーバー。scratchpad。リポジトリには入れていない）:
+- `debugger.attach("1.3")` → `Fetch.enable({ patterns })` で、パターンに合う応答の段階の要求で `Fetch.requestPaused` が来る。本文は `Fetch.getResponseBody` で、**HTML でも `base64Encoded: true`** で返った。`Fetch.continueRequest({ requestId })`（ほかの値は付けない）で、ページは**元の本文をそのまま**受け取った（ページの JS が読んだ q-data の長さ・題が元どおり）。`Fetch.continueResponse` は応答を書き換えるための（実験的な）命令なので使わない。
+- **ディスクキャッシュから返った応答**（2 回目の `fetch`、同じ URL をもう一度 `loadURL`）、**Back**、**reload** でも止まった。
+- ページの JS の `fetch()` は `resourceType: "XHR"` で来た（`Fetch` ではない）→ q-data のパターンには `resourceType` を付けない。
+- パターン `https://lolalytics.com/lol/*`・`resourceType: "Document"` では、**同じホストの `/lol/` の下の子 frame の文書（iframe）も止まった**（`frameId` が違う）。main frame の `frameId` は `Target.getTargetInfo().targetInfo.targetId` と同じだった → 文書は `frameId === targetId` のときだけ読む。パスも `/build/` に絞る。
+- 別ホストの広告の iframe（`ads.example`）は止まらなかった。
+- DevTools を開いても debugger は外れず、止まり続けた。2 回目の `attach` は `Debugger is already attached to the target` を投げた。ビューを閉じると `detach`（`target closed`）。
+- **`protocol.handle("https")` で返した応答は、CDP の Fetch では一度も止まらなかった**（今の E2E の fixture の出し方では試せない → §17.16）。
+- （実験の最初の 2 回で、プロキシの都合で本物の lolalytics.com のページを数回読んでしまった。そのとき service worker（`/service-worker.js`、Qwik の先読み用）が登録されたが、その後の文書の読み込みもすべて止まった。）
+
+**パターン**（この 4 つだけ。`?` は CDP のパターンでは 1 文字の wildcard なので使わない）:
+```ts
+const PATTERNS = [
+  { urlPattern: "https://lolalytics.com/lol/*/build/*", resourceType: "Document", requestStage: "Response" },
+  { urlPattern: "https://www.lolalytics.com/lol/*/build/*", resourceType: "Document", requestStage: "Response" },
+  { urlPattern: "https://lolalytics.com/lol/*/build/q-data.json*", requestStage: "Response" },
+  { urlPattern: "https://www.lolalytics.com/lol/*/build/q-data.json*", requestStage: "Response" },
+];
+```
+**送ってよい命令**（これ以外は送れない関数にする）: `Target.getTargetInfo`、`Fetch.enable`、`Fetch.disable`、`Fetch.getResponseBody`、`Fetch.continueRequest`（`requestId` だけ）。Network・Runtime・DOM・Page などのドメインは有効にしない。スクリプトは実行しない。
+
+**止まった要求の扱い**（core の純粋な関数で決める。単体テストする）:
+```ts
+// packages/core/src/runes/intercept.ts
+export type PausedInfo = { url: string; resourceType: string; frameId: string; status?: number; headers?: { name: string; value: string }[]; errorReason?: string };
+export type PausedAction =
+  | { action: "continue" }                                                         // not ours: continue at once, read nothing
+  | { action: "status"; kind: "document"; pageUrl: string; http: number }          // our main-frame document, not 200: record fetch-failed/http-N, read nothing
+  | { action: "read"; kind: "document" | "q-data"; pageUrl: string; maxChars: number };
+export function classifyPaused(p: PausedInfo, mainFrameId: string): PausedAction;
+```
+- `errorReason` がある、または 3xx → `continue`。
+- 文書: `resourceType === "Document"`、`frameId === mainFrameId`、`normalizeLolalyticsUrl(url)` が null でない。200 で `content-type` が `text/html` → `read`（`maxChars = htmlChars`）。200 以外 → `status`。それ以外 → `continue`。
+- q-data: `pageUrlOfQData(url)` が null でない、200、`content-type` が `application/json` → `read`（`jsonChars`）。それ以外 → `continue`。
+- `content-length` があり、上限を超える → `continue`（読まない。行は §17.7 の予備で直る）。
+
+**流れ**（`requestPaused` 1 つにつき）:
+```ts
+const a = classifyPaused(info, mainFrameId);
+if (a.action !== "read") { void cont(); if (a.action === "status") onStatus(viewId, a.pageUrl, a.http); return; }
+const body: Promise<string | null> = (async () => {
+  try {
+    const r = await withTimeout(send("Fetch.getResponseBody", { requestId }), 5000);  // never hold the page longer than 5 s
+    if (r.body.length > Math.ceil(a.maxChars * 4 / 3) + 4) return null;            // check the base64 size before decoding
+    const text = r.base64Encoded ? Buffer.from(r.body, "base64").toString("utf8") : r.body;
+    return text.length <= a.maxChars ? text : null;
+  } catch { return null; }
+  finally { await cont(); }                                                         // always continue, unchanged
+})();
+onBody(viewId, a.kind, a.pageUrl, body);   // the monitor registers it as "in flight" now, parses after the page went on
+```
+`cont = () => send("Fetch.continueRequest", { requestId }).catch(() => {})`。
+
+**付け外し**（`LolalyticsInterceptor`。`ExternalViewManager` が持つ）:
+```ts
+export class LolalyticsInterceptor {
+  constructor(onBody: OnBody, onStatus: OnStatus, onLost: (viewId: string, reason: string) => void, log: Log);
+  /** Attach + Fetch.enable (once per view; resolves within 1 s or gives up). false: not available (logged once). */
+  ensure(viewId: string, wc: Electron.WebContents): Promise<boolean>;
+  release(viewId: string, wc: Electron.WebContents): void;   // Fetch.disable + detach (if we attached)
+  active(viewId: string): boolean;
+  readonly stats: { paused: number; read: number; continued: number };
+}
+```
+- 付ける: 設定 ON のとき、LoLalytics のホストのビュー。(a) `#attach` で URL のホストが lolalytics なら、`await ensure()`（最大 1 秒）してから `loadURL`（最初の文書を覗けるように）。(b) main frame の文書の移動の開始（`did-start-navigation`、`isMainFrame && !isSameDocument`）の行き先が lolalytics。(c) 設定を ON にしたとき、今 lolalytics を表示しているビュー全部。
+- 外す: 設定 OFF（全ビュー）、`did-navigate` の行き先が lolalytics 以外、ビューの破棄（`wc.close()` の前）。
+- `attach` が失敗した（ほかの何かがすでに付けている）→ `active = false`、ログ `runes intercept viewer-3 unavailable`（1 回）。予備（§17.7）で動く。
+- `debugger.on("detach")`（DevTools 以外の理由、クラッシュなど）→ `active = false`、`onLost(viewId, reason)`。次の main frame の文書の移動の開始でもう一度 `ensure` する（ページ内の移動では付け直さない）。
+- 止めるのは**応答の段階**だけで、`getResponseBody` は最大 5 秒で諦めて必ず続ける。解析は続けた後。
+
+### 17.7 monitor（`packages/core/src/runes/monitor.ts`、書き直し、🟢）
+```ts
+export const RUNES_CACHE_SIZE = 16;
+export const RUNES_CACHE_TTL_MS = 10 * 60_000;
+export const RUNES_FETCH_MIN_INTERVAL_MS = 10_000;  // per key, except Reload
+export const RUNES_PAGES_FOCUS_MIN_MS = 5000;        // unchanged
+export type RunesViewEvent = "navigated" | "in-page" | "shown" | "hidden" | "destroyed";
+export type FetchPageResult = { status: number; text: string } | { error: "timeout" | "too-large" | "network" | "not-html" };
+export type RunesMonitorDeps = {
+  isTarget(viewId: string): boolean;          // window visible && view shown && LoLalytics build URL
+  targets(): string[];                        // window visible ? views.scanTargets() : [] (setEnabled(true), windowShown)
+  url(viewId: string): string | null;         // wc.getURL()
+  intercepting(viewId: string): boolean;      // interceptor.active(viewId)
+  fetchPage(url: string): Promise<FetchPageResult>;
+  reloadView(viewId: string): void;           // wc.reload(): the page loads again and the interceptor reads it
+  get(path: string): Promise<ProbeResponse>; buildPath(id: ProbeRouteId): string;
+  push(s: RunesStatus): void; log(level: "info" | "warn", msg: string): void; now(): number;
+};
+export type CurrentBuilds = { url: string; championId: number; source: "page" | "fetch"; win: BuildRead; pick: BuildRead };
+export type RunesMonitor = {
+  readonly status: RunesStatus;
+  readonly stats: { intercepted: number; fetches: number; pageReads: number };
+  setEnabled(on: boolean): void;
+  viewEvent(viewId: string, kind: RunesViewEvent): void;
+  /** A body the view itself received (interceptor). Registered as in flight at once; parsed when it resolves. */
+  intercepted(viewId: string, kind: "document" | "q-data", pageUrl: string, body: Promise<string | null>): void;
+  /** The view's own main-frame document came back with a non-200 status. */
+  documentStatus(viewId: string, pageUrl: string, http: number): void;
+  interceptionLost(viewId: string): void;
+  /** The Reload button. */
+  reload(viewId: string): Promise<void>;
+  /** For runes:apply: the builds for the view's current URL (fetches once when there are none). */
+  current(viewId: string): Promise<CurrentBuilds | { error: RunePageReason; detail?: string } | null>;
+  windowShown(): void; windowFocused(): void; lcuChanged(): void;
+  afterApply(viewId: string): void;           // pages state only (no page read)
+  dispose(): void;
+};
+```
+**キャッシュ**: 正規化 URL → `{ at, source: "page" | "fetch", read: StateRead | FetchFailure }`。LRU で最大 16。`at` から 10 分を過ぎたものは表示には使わない（その URL を表示し直すとき予備で取る）。in-flight: 正規化 URL → Promise（覗いた本文の解析、または予備の取得）。
+
+**view ごと**: `key`（今表示している正規化 URL）、`dirty`。
+
+| 出来事 | すること |
+|---|---|
+| `intercepted(view, kind, pageUrl, body)` | `key = normalize(pageUrl)`。in-flight に登録 → 本文が来たら `readLolalyticsState`、`stats.intercepted++`、キャッシュに入れる（`source: "page"`）→ **今その `key` を表示しているビュー全部**に送る。本文が null（大きすぎる・取れなかった）なら何も入れない（そのビューの `navigated` が予備を使う）。q-data の先読み（ホバーで読んだもの）もこれでキャッシュに入り、後で URL が変わったときに使われる |
+| `documentStatus(view, pageUrl, http)` | キャッシュに `fetch-failed / http-N` を入れ、そのビューに送る（予備の取得はしない） |
+| `navigated`（main frame の文書の移動。同じ URL の reload も） | `evaluate(view, force = true)` |
+| `in-page`（main frame のページ内の移動） | 正規化 URL が `key` と違うときだけ `evaluate(view)` |
+| `evaluate(view)`（内部） | `key = normalize(url(view))`。null → そのビューを `views` から消して送る（ビルドページでない）。`views[view].key = key`。キャッシュに 10 分以内のものがある → 送る。in-flight がある → それを待って送る。どちらも無い: 見えていなければ `dirty`（何もしない）。見えていれば**予備の取得**（下）。`navigated` で `intercepting(view)` が true なのにデータが無いとき、理由は `no-intercept` |
+| `shown` / `windowShown` | `dirty` か、`views` に状態が無いビューだけ `evaluate` |
+| `hidden` | 何もしない（予備の取得もしない。覗き見は続く） |
+| `destroyed` | `views` から消して送る |
+| `interceptionLost(view)` | 印を付けるだけ。次の `navigated` / `in-page` で、データが無ければ予備を使う（理由 `no-debugger`） |
+| `reload(view)` | `intercepting(view)` → キャッシュの `key` の分を消し、そのビューの状態を消して送り（`Reading the page…`）、`reloadView(view)`（ページを読み込み直す。覗き見が新しい文書を読み、続く `navigated` で表示する。**追加の要求は無い**）。覗き見できない → 予備の取得（間隔の制限なし、理由 `reload`）。resolve はどちらも「始めた」時点 |
+| `setEnabled(true)` | 空の状態を送り、ページの状態を読み、見えている LoLalytics のビュー全部を `evaluate`（そのページはすでに読み込み済みで覗けていないので、ビューごとに予備の取得が 1 回。理由 `attached-late`）。見えていないビューは `shown` のとき |
+| `setEnabled(false)` / `dispose` | 状態と in-flight の印を全部捨てる（キャッシュも捨てる）。OFF は空の状態を送る |
+| `lcuChanged` / `windowFocused` / `afterApply` | ページの状態（今と同じ） |
+
+**予備の取得** `fallback(key, reason)`: 同じ `key` の in-flight があれば待つ。前回の予備の取得から 10 秒以内（Reload を除く）なら、キャッシュの結果（無ければ `fetch-failed / network`）を使う。それ以外 → `stats.fetches++`、ログ `runes fallback viewer-3 reason=<attached-late|no-intercept|no-debugger|reload|stale|apply>`（パスとクエリは書かない）、`fetchPage(key)` → 200 なら `readLolalyticsState(text, "document", key)`、それ以外は `fetch-failed / http-N` か `/timeout` など。キャッシュに `source: "fetch"` で入れて送る。
+
+**どのくらい予備を使うか**（ふつうは少ない）: (1) 設定を ON にした瞬間に開いていた LoLalytics のビューごとに 1 回。(2) debugger が付けられない / 外れた間の URL の変化ごとに 1 回。(3) ビューの文書が要求を出さずに表示されたとき（Back の bfcache などで、覗き見に応答が来なかった。実験では Back でも止まったので稀のはず）。(4) Qwik がページ内の移動で URL を先に変えて q-data を後で読む場合（§17.19。順番は未確認）。(5) 10 分より古いデータの URL を表示し直したとき。ログの `reason=` で数えられる。
+
+**apply 用の `current(view)`**: `key = normalize(url(view))`。キャッシュにあり、`source === "page"` なら**古さに関わらず**それを返す（**ページが表示しているものそのもの**。本物のサイトがその後に更新されていても、ユーザーが見ているのはこれ）。`source === "fetch"` で 10 分以内ならそれ。in-flight なら待つ。どれも無ければ予備の取得（理由 `apply`）をしてから返す。
+
+**守ること**（単体テストで確かめる）: monitor にタイマーは無い。ポーリングしない。見えていないビューのために取りに行かない。正規化 URL ごとに in-flight は最大 1 つ。設定 OFF の間は何も読まない・取りに行かない。
+
+### 17.8 renderer に送る状態（`packages/protocol`、🟡）
+```ts
+export const RUNE_PAGE_REASONS = ["unknown-champion", "fetch-failed", "state-not-found", "url-mismatch"] as const;
+export const RUNE_BUILD_REASONS = ["build-not-found", "validation-failed"] as const;
+export const RUNE_READ_DETAILS = ["http-400", /* … any "http-NNN" … */ "timeout", "too-large", "network", "not-html",
+  "no-script", "bad-json", "bad-shape", "no-builds", "ambiguous", "champion", "lane"] as const; // http-NNN: z.string().regex(/^http-[1-5]\d\d$/)
+const RuneBuildStatusSchema = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), keystoneId: PerkIdSchema, primaryStyleId: StyleIdSchema, subStyleId: StyleIdSchema, spellIds: z.tuple([SpellIdSchema, SpellIdSchema]) }),
+  z.strictObject({ ok: z.literal(false), reason: z.enum(RUNE_BUILD_REASONS), part: z.enum(RUNE_PARTS).optional() }),
+]);
+export const RunesPageStatusSchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("read"), url: ScanUrlSchema, championId: z.number().int().positive(), source: z.enum(["page", "fetch"]),
+    win: RuneBuildStatusSchema, pick: RuneBuildStatusSchema, diag: z.string().max(600) }),
+  z.strictObject({ state: z.literal("unavailable"), url: ScanUrlSchema, reason: z.enum(RUNE_PAGE_REASONS),
+    detail: RuneReadDetailSchema.optional(), diag: z.string().max(600) }),
+]);
+export const RuneApplyRequestSchema = z.strictObject({ viewId: ViewIdSchema, build: z.enum(["win", "pick"]) });
+export const RuneReloadRequestSchema = z.strictObject({ viewId: ViewIdSchema });
+// RunesApi: + reload(req: RuneReloadRequest): Promise<void>
+// RuneApplyResult (page-not-ready): pageReason: RunePageReason | RuneBuildReason; part?; detail?
+```
+`RunesStatus`（`enabled`、`pages`、`views`）の形は今と同じ。`url` は正規化した URL（renderer も `normalizeLolalyticsUrl` で ViewStatus の URL を正規化して比べる）。
+
+### 17.9 readiness と Runes の行（`readiness.ts`、`RunesRow.tsx`、🟢）
+**理由の一覧**（§10.3 を置き換える。並び順も表の順）:
+
+| # | code | 範囲 | label | text | codeText |
+|---|---|---|---|---|---|
+| 1 | `not-connected` | 共通 | `No League Client` | （今と同じ） | — |
+| 2 | `in-game` | 共通 | `In game` | （今と同じ） | — |
+| 3 | `phase-not-allowed` | 共通 | `Not available now` | （今と同じ） | — |
+| 4 | `not-build-page` | 共通 | `Not a build page` | （今と同じ） | — |
+| 5 | `page-failed` | 共通 | `Page didn't load` | `The LoLalytics page didn't load. Press Reload to try again.` | — |
+| 6 | `unknown-champion` | 共通 | `Unknown champion` | （今と同じ） | `unknown-champion` |
+| 7 | `fetch-failed` | 共通 | `Page data not loaded` | `Couldn't load this LoLalytics page's data ({why}). Press Reload to try again.`（why: `HTTP 503` / `no answer` / `too large` / `not a web page`） | `fetch-failed/{detail}` |
+| 8 | `state-not-found` | 共通 | `Build data not found` | `Couldn't find the build data in this LoLalytics page (the site may have changed). Update LoL Viewer.` | `state-not-found/{detail}` |
+| 9 | `url-mismatch` | 共通 | `Data for another page` | `The page's data is for a different {champion\|lane} than its address. Press Reload.` | `url-mismatch/{detail}` |
+| 10 | `build-not-found` | ビルド | `{Build}: not found` | `The {Build} build is not in this page's data (the site may have changed).` | `build-not-found/{win\|pick}` |
+| 11 | `validation-failed` | ビルド | `{Build}: invalid rune page` | `The {Build} runes on this page don't make a valid rune page (the site or the rune data may have changed).` | `validation-failed/{win\|pick}/{part}` |
+| 12 | `wrong-champion` | 共通 | `Wrong champion` | （今と同じ） | — |
+| 13 | `pages-full` | 共通 | `Rune pages full` | （今と同じ） | — |
+| 14 | `spells-skipped` | 注意 | `Spells skipped` | （今と同じ） | — |
+
+`{Build}` は `Highest Win` / `Most Common`。消すもの: `loading`、`scan-failed`、`tab-not-found`、`tab-ambiguous`、`summary-not-found`、`summary-hidden`、`runes-incomplete`、`spells-incomplete`。
+
+```ts
+export type RuneReadinessInput = {
+  connection: ConnectionStatus; phase: string; myChampionId: number | null;
+  view: { url: string; failed: boolean } | null;    // ViewStatus: failed = status === "error" ("loading" is not an input)
+  fallbackUrl: string | null; runes: RunesStatus | null; viewId: string;
+  applying: "win" | "pick" | null; reloading: boolean;
+};
+export type RuneButton = {
+  build: "win" | "pick"; label: "Highest Win" | "Most Common"; ariaLabel: string;
+  disabled: boolean; ready: RuneBuildSummary | null;  // keystone, sub style, spells
+  /** For title and the detail text on hover: "Conqueror + Resolve · Flash + Ignite", or this build's first reason label. */
+  line: string;
+};
+export type RuneReadiness = {
+  reasons: RuneReasonItem[];          // shared blocks, then build blocks (each with build), then notes
+  buttons: [RuneButton, RuneButton];  // always win, pick
+  mode: "ready" | "partial" | "reading" | "reload" | "blocked";
+  showReload: boolean; reloadDisabled: boolean;
+  icon: "warn" | "info" | null; detail: string; summary: string; diag: string | null;
+};
+```
+集め方: 1〜4・12・13 は今と同じ。URL がビルドページで championId があるとき —
+`view?.failed` → `page-failed`（状態は見ない）。そうでなく `runes.views[viewId]` が無い、またはその `url` が今の正規化 URL と違う → **reading**。`unavailable` → その理由（共通）。`read` → `win` / `pick` をそれぞれ見て、`ok: false` ならそのビルドの理由。
+
+ボタンと表示:
+- 共通の止める理由がある → 両方 `disabled`。`detail` は先頭の止める理由（今の形、`+N`）。
+- reading → 両方 `disabled`、`detail = "Reading the page…"`、`icon: null`。
+- それ以外 → 各ボタンは自分のビルドが ok なら押せる。片方だけ ok → `mode: "partial"`、⚠、`detail` は押せない方の理由の label（例 `Most Common: invalid rune page`）。両方 ok → `mode: "ready"`、`detail` はホバー / フォーカスしているボタンの `line`（どちらでもなければ Highest Win の `line`）。
+- `showReload`: `page-failed`・`fetch-failed`・`state-not-found`・`url-mismatch` のどれかがある、または両方のビルドが ok でない。Reload は試合中・未接続でも押せる（ページを読み込み直すだけ）。`reloading` の間は押せず、文字は `Reloading…`。
+- `applying` の間: 押したボタンの文字が `Applying…`、両方 `disabled`、Reload も押せない。
+- `aria-label`: `Apply runes: Highest Win` / `Apply runes: Most Common`（押せなくても同じ名前。`aria-disabled`）、適用中は `Applying runes`。Reload は `Reload the LoLalytics page`。
+- 吹き出し（今の上向きの吹き出し）: 理由があれば理由を、無ければ**両方のビルドの要約**を 2 行で出す（`Highest Win — Conqueror + Resolve · Flash + Ignite`）。各ボタンの `title` は自分の `line`。
+- 行の属性: `data-mode`、`data-blocked`（先頭の止める理由の code）、各ボタンに `data-build="win|pick"` と `data-ready`。
+
+```
+┌ .runes-row (data-mode="ready") ───────────────────────────────────────────────┐
+│ [◆ Highest Win] [◆ Most Common]  Conqueror + Resolve · Flash + Ignite         │
+├ .runes-row (data-mode="partial") ─────────────────────────────────────────────┤
+│ [◆ Highest Win] [◇ Most Common] ⚠ Most Common: invalid rune page              │
+├ .runes-row (data-mode="reload", data-blocked="state-not-found") ──────────────┤
+│ [◇ Highest Win] [◇ Most Common] [⟳ Reload] ⚠ Build data not found · state-… │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+ボタンの見た目: 今の `.runes-btn`（押せる: アクセントの色、押せない: `--text-3`）を 2 つ。高さ 1.7rem、間 0.25rem。Reload は `.icon-btn.text`（`IconRefresh` + `Reload`）。
+
+### 17.10 適用（`apply.ts`、`runes.ts`）
+- `applyLolalyticsBuild(deps, req: { viewId, build })`: `deps.scan` を `deps.builds(): ReturnType<RunesMonitor["current"]>` に替える。返ったもののうち `req.build` のビルドを取り、**もう一度 `validateBuild` を通してから**（念のため）、今と同じ流れ（フェーズの確認 → チャンピオン違い → ページの計画 → 書き込み）。ビルドが無い・壊れている・共通の理由 → `page-not-ready`（`pageReason` と `part` / `detail`）で何も書かない。
+- 使うデータは §17.7 の `current`: そのビューが表示しているページから覗いたもの（古さに関わらず。**画面に出ているもの = 書くもの**）。無ければ 1 回取りに行ってから。
+- 書き込みの安全の規則は全部そのまま（各書き込みの直前のフェーズの GET とポートの確認、`WRITE_ROUTES` の 3 つ、試合中は書かない、チャンピオン違いは止める、設定 OFF なら何もしない）。
+- `RuneResultMessage` の `Applied {Tab}` は `Applied Highest Win Build` / `Applied Most Common Build` のまま。
+
+### 17.11 IPC・preload・desktop の配線（🔴）
+- `runes:apply`（`{ viewId, build }`）、`runes:reload`（`{ viewId }`、本体ウィンドウからだけ、zod、設定 OFF なら何もしない）。`runes:set-enabled` で `views.setRuneImport(on, listener)`（覗き見の付け外しと出来事の listener を一度に）。
+- `external-views.ts`: 一時的に残っている `did-stop-loading` の listener（monitor の `loaded`）を消す（`did-start-loading` はすでに使っていない）。`input-event` の listener、`scanLolalytics`、`SCAN_WORLD_ID` を消す（`isScanTarget` / `scanTargets` は monitor の `isTarget` / `targets` のために残す）。出来事は `navigated`（`did-navigate`）、`in-page`（main frame の `did-navigate-in-page`）、`shown` / `hidden` / `destroyed`。`fetchPage(url)`: `normalizeLolalyticsUrl(url)` が null なら `network` で断る。そのビューの session（`persist:external`）の `session.fetch(url, { headers: { accept: "text/html" }, signal })`、10 秒で打ち切り、`content-type` が `text/html` でなければ `not-html`、本文はストリームで読み 4,000,000 文字を超えたら中止して `too-large`。リダイレクトの後の URL も正規化して同じでなければ `fetch-failed / network`。`reloadView(viewId)` = `wc.reload()`。
+- `preload.ts`: `apply(req)`、`reload(req)`。mock（`apps/web/src/bridge/mock.ts`）: `reload: () => new Promise((r) => setTimeout(r, 400))`。
+- E2E 用の診断（`__lolViewer.runes`、`LOL_VIEWER_E2E=1` のときだけ）: `stats`（monitor の `intercepted` / `fetches` / `pageReads`）と、覗き見の `stats`（`paused` / `read` / `continued`）、`intercepting(viewId)`。
+
+### 17.12 ViewStatus（読み込みの状態）の扱い
+**実装済み**（0ad1844）。この改訂で残っている作業は、monitor の `loaded` のために一時的に残した `did-stop-loading` の listener（`external-views.ts`）を消すことだけ（§17.11）。
+
+- renderer で `ViewStatus.status` を読むのは Runes の行だけ（2026-11-29 に確認）。これからは `error` だけを読む。
+- `external-views.ts` の作り方を main frame だけにする（広告で変わらない）:
+  - `loading`: attach（URL が変わった / `force`）と、main frame の文書の移動の開始（`did-start-navigation` で `isMainFrame && !isSameDocument`）から、その `did-navigate` か main frame の `did-fail-load` まで。
+  - `error`: main frame の `did-fail-load`（code ≠ -3）から、次の main frame の文書の移動の開始まで（今と同じ）。
+  - それ以外は `ready`。`did-start-loading` / `did-stop-loading` は使わない。`page-title-updated` と `did-navigate(-in-page)` は今の状態のまま URL・題・Back/Forward を送る（`did-navigate-in-page` は main frame のときだけ送る）。
+- main frame の読み込みに失敗したとき（`error`）は、readiness がページの状態を見ずに `page-failed` を出し、Reload を出す（失敗の前のデータで押せてしまわない）。
+
+
+### 17.13 ペインのヘッダーの作り直し（`ViewerPane.tsx`、`styles.css`、🟢）
+**実装済み**（80bec29、スクショ 046d249）。下は設計の記録。この改訂で変えるのは、grid area `runes`（`.runes-row`）の中身を §17.9 の 2 つのボタンにすることと、吹き出しの中身（理由か両方のビルドの要約）だけ。grid・段の数・敵のアイコン・`reasonsPopoverPlacement` は今のまま使う。
+
+持ち主の声: 4 段に積まれていて見た目が悪い。コンパクトにする。相手の選択の横に、チャンピオンセレクトで敵チームが選んだチャンピオンのアイコンを出す。
+
+**変更前**（今。幅 986px でも 4 段、3 段目はほぼ空）
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ [◉ Yasuo ▾] VS [◉ Ahri ▾]                                                ✕ │
+│ [Build|Counter|ARAM] [Mid ▾]                                                │
+│ (vs ◉◉◉◉ quick picks)                                      ◀ ▶ ⟳ ⊞QR ↗    │
+│ [◆ Runes · Most Common] ⓘ Lethal Tempo + Resolve · Flash + Ignite           │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+**変更後: 広い（ペインの幅 ≥ 760px）— 2 段**
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ [◉ Yasuo ▾] vs [◉ Ahri ▾]  ◉ ◉ [◉] ◉ ◉                  ◀ ▶ ⟳ ⊞QR ↗   ✕ │
+│ [Build|Counter|ARAM] [Mid ▾]  [◆ Highest Win] [◆ Most Common]  Lethal Tem… │
+└─────────────────────────────────────────────────────────────────────────────┘
+   ident                        enemies（[◉] = 今の相手）     nav          close
+   page                         runes（enemies と左端がそろう）
+```
+**中くらい（480〜759px）— 3 段**（Runes が OFF なら 2 段）
+```
+┌──────────────────────────────────────────────────────────┐
+│ [◉ Yasuo ▾] vs [◉ Ahri ▾]  ◉ ◉ [◉] ◉ ◉                ✕ │
+│ [Build|Counter|ARAM] [Mid ▾]             ◀ ▶ ⟳ ⊞QR ↗    │
+│ [◆ Highest Win] [◆ Most Common]  Lethal Tempo + Resol…   │
+└──────────────────────────────────────────────────────────┘
+```
+**狭い（< 480px、最小 300px）— 4 段**（Runes が OFF なら 3 段）
+```
+┌──────────────────────────────┐
+│ [◉ Yasu… ▾] vs [◉ Ahri ▾]  ✕ │
+│ ◉ ◉ [◉] ◉        ◀ ▶ ⟳ ⊞QR ↗ │   ← 入らないアイコンは丸ごと隠す（途中で切らない）
+│ [Build|Counter|ARAM] [Mid ▾] │
+│ [◆ Highest Win][◆ Most Common]│
+└──────────────────────────────┘
+```
+
+**DOM**（並びは全部の幅で同じ。幅による段の組み替えは CSS の grid とコンテナクエリだけで行い、要素を作り直さない。Runes の行の `applying` などの状態が幅の変化で消えないため）:
+```tsx
+<header className="pane-head" data-runes={runeImport ? "true" : undefined} style={{ "--enemies-min": `${enemiesMin}px` } as CSSProperties}>
+  <div className="ph-ident">{/* Champion select · "vs" · Opponent select: the current buttons, unchanged */}</div>
+  {enemies.length > 0
+    ? <div className="enemy-picks" role="group" aria-label="Enemy picks">{/* buttons below */}</div>
+    : <div className="enemy-picks" data-empty="true" />}
+  <div className="nav-group" role="group" aria-label="Page navigation">{/* Back, Forward, Reopen page, QR, Open in browser: unchanged */}</div>
+  <button type="button" className="icon-btn ph-close" aria-label="Close viewer" title="Close viewer">…</button>
+  <div className="ph-page">{/* .seg "Page type" + Lane select: unchanged */}</div>
+  {runeImport && <RunesRow … />}   {/* root: <div className="runes-row"> (no "pane-row") */}
+</header>
+```
+- `enemiesMin = n === 0 ? 0 : n * 24 + (n - 1) * 2`（n = アイコンの数。広い・中くらいの段で、敵のアイコンの列がこれより狭くならない。名前のラベルが先に省略される）。
+- `.pane-row` と `.foot-row`、`.quick-picks`、`.quick-pick`、`.quick-vs` のクラスと CSS は消す。
+
+**CSS**（値はこのまま使う。既存のトークン・部品: `.select-btn`、`.seg`、`.icon-btn`、`--enemy`、`--enemy-soft`、`--line`、`--radius-s`）:
+```css
+.viewer-pane { container: pane / inline-size; }
+.pane-head {
+  display: grid;
+  column-gap: 0.4rem;
+  row-gap: 0.3rem;
+  padding: 0.35rem 0.5rem;
+  grid-auto-rows: 1.9rem;            /* every row has the same fixed height: headers of side-by-side panes stay equal */
+  align-items: center;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+  /* wide (>= 760px) */
+  grid-template-columns: minmax(0, max-content) minmax(var(--enemies-min, 0px), 1fr) max-content max-content;
+  grid-template-areas: "ident enemies nav close" "page runes runes runes";
+}
+.pane-head:not([data-runes]) { grid-template-areas: "ident enemies nav close" "page . . ."; }
+@container pane (max-width: 759.98px) {
+  .pane-head { grid-template-areas: "ident enemies enemies close" "page page nav nav" "runes runes runes runes"; }
+  .pane-head:not([data-runes]) { grid-template-areas: "ident enemies enemies close" "page page nav nav"; }
+}
+@container pane (max-width: 479.98px) {
+  .pane-head { grid-template-columns: minmax(0, 1fr) max-content max-content;
+    grid-template-areas: "ident ident close" "enemies nav nav" "page page page" "runes runes runes"; }
+  .pane-head:not([data-runes]) { grid-template-areas: "ident ident close" "enemies nav nav" "page page page"; }
+}
+.ph-ident { grid-area: ident; } .enemy-picks { grid-area: enemies; } .nav-group { grid-area: nav; justify-self: end; }
+.ph-close { grid-area: close; justify-self: end; } .ph-page { grid-area: page; } .runes-row { grid-area: runes; }
+.ph-ident, .ph-page, .runes-row, .nav-group { display: flex; align-items: center; gap: 0.3rem; min-width: 0; overflow: clip; overflow-clip-margin: 3px; }
+.ph-ident > .select-btn { flex: 0 1 auto; max-width: 11rem; min-width: 3.6rem; }  /* the icon and the chevron stay visible */
+.ph-page > .select-btn.lane { flex: 0 1 auto; min-width: 0; }
+.enemy-picks { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 2px; height: 24px; min-width: 0; overflow: hidden; }
+.enemy-pick { flex: none; width: 24px; height: 24px; padding: 1px; background: var(--enemy-soft); border: 1px solid transparent; border-radius: var(--radius-s); line-height: 0; }
+.enemy-pick:hover:not(:disabled) { border-color: var(--enemy); }
+.enemy-pick[aria-pressed="true"] { border-color: var(--enemy); box-shadow: 0 0 0 1px var(--enemy); }
+.enemy-pick:disabled { opacity: 0.35; }
+```
+- 1 列目（`minmax(0, max-content)`）は ident と page の広い方。広いときは敵のアイコンと Runes の左端がそろう。
+- 狭いとき、敵のアイコンが入らなければ、折り返した分は `height: 24px; overflow: hidden` で**丸ごと**隠れる（途中で切れない）。300px・QR あり・5 体なら 3 体見える（実測。§17.15。全員は Opponent の一覧にある）。
+- ヘッダーの高さ（border を除く）: 広い 4.8rem（2 段）、中くらい 7.0rem（3 段）、狭い 9.2rem（4 段）。今はどの幅でも約 8.9rem。全ペインは同じ幅（`PaneStrip` の等分）なので、同じ段の数になり、外部ビューの上端がそろう（今の規則を保つ）。
+
+**敵のピックのアイコン**:
+- 出すもの: core の新しい純粋関数 `enemyPicks(match: Pick<MatchState, "phase" | "enemies">): number[]`（`workspace.ts`）= `phase` が `ChampSelect` か `IN_GAME_PHASES` のとき `distinct(match.enemies).slice(0, MAX_ENEMY_PICKS)`、それ以外は `[]`。`MAX_ENEMY_PICKS = 5`。`match.enemies` は theirTeam の順（＝ピックの順）で、LCU が見せるのは**決定（ロック）した敵だけ**（敵のホバーは LCU に出ない）。ブラインドピックでは試合が始まるまで空。Lobby などでは出さない（前の試合の敵を出さない）。
+- 今の `quickPicks`（matchup の表の敵、今の相手を除く）と `MAX_QUICK_PICKS` は消し、`enemyPicks` に置き換える（テストも）。Opponent の一覧の「Suggested」（`opponentSuggestions`）は変えない。
+- ボタン: `<button type="button" className="enemy-pick" aria-label={\`Set ${name} as opponent\`} aria-pressed={id === viewer.opponentId} title={id === viewer.opponentId ? \`${name} (current opponent)\` : \`Set ${name} as opponent\`} disabled={aram} onClick={() => pickOpponent(id)}>` に `<ChampionIcon id={id} size={20} />`。今の相手も**出して強調する**（前は除いていた）。押す処理は Opponent の一覧で選ぶときと同じ `pickOpponent`（`setOpponent` の 1 つの経路）。今の相手を押しても変わらない（reducer が同じ値を無視する）。
+- ViewerPane は `useMatchState()` で MatchState を取る（RunesRow と同じ）。
+
+**Runes の理由の吹き出し**: 広いとき Runes は 2 段目にあり、上にはこのペインの 1 段目とトップバーしか無いので、上向きの空きが狭くなる（約 80px）。2 つのボタンの行では、要約 2 行か理由 1〜3 つが出る。吹き出しは**外部ビューの上端（ヘッダーの下端）より下には決して出さない**まま、入らなければヘッダーの上に下へ伸ばす:
+```ts
+export function reasonsPopoverPlacement(
+  anchor: { left: number; top: number },        // the .runes-group rect
+  viewport: { width: number; height: number },
+  floorY: number,                               // the pane header's bottom = the native view's top
+  contentHeight: number,                        // the popover's scrollHeight (0 on the first pass)
+  width = 420,
+): PopoverPlacement {
+  const w = Math.max(0, Math.min(width, viewport.width - 16));
+  const bottomY = Math.min(floorY - 2, Math.max(anchor.top - 4, 8 + contentHeight));
+  return { left: Math.max(8, Math.min(anchor.left, viewport.width - w - 8)), bottom: viewport.height - bottomY, maxHeight: Math.max(0, bottomY - 8), width: w };
+}
+```
+入るとき（理由が 1〜2 つ）は今と同じく行の上。入らないときだけ行に少し重なる（HTML の上なので許される。ネイティブのビューには重ならない）。`RunesRow` は開いたとき `floorY = group.closest(".pane-head")?.getBoundingClientRect().bottom ?? anchor.top`、`contentHeight = pop.current.scrollHeight` で 2 回目の計算をする（`useLayoutEffect`）。
+
+**変わらないアクセシブルな名前**: `Champion`、`Opponent`、`Close viewer`、`Page type`（group）、`Lane`、`Back`、`Forward`、`Reopen page`、`QR`、`Open in browser`、`Set <name> as opponent`。Runes の行の名前は §17.9 のとおり変わる。**変わるもの**: group `Quick opponents` → `Enemy picks`（参照しているテストは無い）、group `Page navigation` を足す、Runes の行の `.pane-row` クラスを外す。
+
+- 狭いとき（300px）の Runes の段: 2 つのボタン（各約 100px）を先に置き、詳細の文は残りの幅で省略する。Reload があるときは `[◇ Highest Win] [◇ Most Common] [⟳]`（Reload は文字を隠してアイコンだけ。`aria-label` は同じ）。ボタンの文字は省略しない（`flex: none`）。300px で `Highest Win` + `Most Common` + Reload のアイコン + ⚠ ≈ 270px で入る。
+
+### 17.14 ファイルごとの変更
+| ファイル | 変更 |
+|---|---|
+| `packages/core/src/runes/url.ts` | `normalizeLolalyticsUrl`、`pageUrlOfQData`（§17.4） |
+| `packages/core/src/runes/lolalytics-state.ts`（新規） | §17.5（`extractQwikJson`、`readLolalyticsState`、`validateBuild`、`pageStatusOf`、`LOLALYTICS_LIMITS`） |
+| `packages/core/src/runes/intercept.ts`（新規） | `classifyPaused`（§17.6） |
+| `packages/core/src/runes/scan.ts`、`scan-script.ts` | **消す**（`PageBuild` と検査は `lolalytics-state.ts` へ移す）。`LOLALYTICS_SCAN_SCRIPT` は無くなる |
+| `packages/core/src/runes/monitor.ts` | §17.7 に書き直し |
+| `packages/core/src/runes/readiness.ts`、`message.ts` | §17.9、§17.10（理由の表、2 つのボタン、`page-not-ready` の文） |
+| `packages/core/src/runes/apply.ts` | §17.10 |
+| `packages/core/src/runes/test-helpers.ts` | DOM の関数（`scanHtml`、`PICK_MUTATION_SCRIPT`、`withoutSummary`、`toPickVariant`）を消し、§17.16 の fixture を作る関数に替える。jsdom は要らなくなるので `packages/core` の devDependencies から外す |
+| `packages/core/scripts/trim-lolalytics.ts` | 保存したページから §17.16 の state の fixture を作るように書き直す |
+| `packages/core/src/runes/fixtures/` | 古い `lolalytics-aatrox-build-win.html` と `.scan.json` を消し、§17.16 の fixture に替える |
+| `packages/core/src/workspace.ts` | （実装済み: `enemyPicks`。§17.13）変更なし |
+| `packages/protocol/src/index.ts`（🟡） | §17.8、`ViewStatusSchema.status` の注釈（§17.12） |
+| `apps/desktop/src/lolalytics-intercept.ts`（新規、🔴） | §17.6 |
+| `apps/desktop/src/external-views.ts`（🔴） | §17.11、§17.12。覗き見の付け外し |
+| `apps/desktop/src/runes.ts`、`preload.ts`、`main.ts`（🔴） | §17.11 |
+| `apps/web/src/components/RunesRow.tsx`、`runes-placement.ts` | §17.9、§17.13 の吹き出し |
+| `apps/web/src/components/ViewerPane.tsx`、`styles.css` | ヘッダーは実装済み（§17.13）。Runes の段の CSS（2 つのボタン、Reload、狭いときの Reload のアイコンだけの形）と、`RunesRow` に渡すものだけ |
+| `apps/web/src/bridge/mock.ts`、`fixtures.ts`、stories、`storyHelpers.tsx` | §17.16 |
+| `packages/hub/src/runes-integration.test.ts` | scan の偽物を `builds` の偽物に、monitor の deps を §17.7 に |
+| `e2e/electron-runes.spec.ts`、`e2e/lolalytics-server.ts`（新規、テストだけ）、`e2e/fixtures/tls/`（新規）、`e2e/electron.spec.ts`、`e2e/storybook.spec.ts` | §17.16 |
+
+### 17.15 実装メモ（M-045、2026-11-29）
+**実測**（Electron 45.2.2、Linux、`executeJavaScriptInIsolatedWorld`。この方法は使わなくなったので参考）: 待たされるのは最初の読み込み（main frame の load。sub-frame を含む）が終わるまでだけで、その後は広告 iframe が読み込み直していても約 1ms で返った。
+
+**実装した差異**（設計との違いと、その理由）:
+- ヘッダー（§17.13）: 300px・QR あり・5 体で、敵のアイコンは 3 体が見える（設計は 4 体）。300px の Runes の段は、2 つのボタンの文字だけ（アイコンを隠す）にして、`Reload`（アイコンだけ）と ⚠ まで 284px に収めた。`Copy diagnostics` の行のボタンは 480px 未満では隠し、吹き出しの中に同じボタン（`Copy diagnostics`）を足した。
+- `RuneApplyResult`（エラー）に `build` を足した（`page-not-ready` のとき、押した方のビルド。文言の `{Build}` のため）。`RunesApi.reload` と `RuneReloadRequestSchema` は設計どおり。
+- `monitor.current(viewId)` は、URL が LoLalytics のビルドページでなければ `{ error: "not-build-page" }`（`null` は「ビューが無い」）。`apply` はそれを `not-build-page` にする。
+- 予備の取得の理由 `attached-late`: 設定を ON にした時点で見えていなかったビュー（Settings のタブを開いている間は、ふつうこうなる）の最初の読み取りも `attached-late` にする（`shown` のとき、その設定の間に一度も評価していないビューなら）。`navigated` などで評価済みのビューは `no-intercept`。
+- `session.fetch` の応答の `url` は Electron では空のことがあったので、リダイレクトの確認は `response.redirected` のときだけ URL を比べる。
+- E2E: 証明書と鍵（`e2e/fixtures/tls/`、テスト専用）をコミットした。ホストの解決は `--host-resolver-rules`（`lolalytics.com` はローカルのサーバー、ほかは `~NOTFOUND`、127.0.0.1 と localhost は除く）、プロキシは `setProxy({ mode: "direct" })`、証明書は `setCertificateVerifyProc` の指紋の一致だけ。どれもテストのコードだけで、本番のコードにテスト用の切り替えは無い。
+- 保存した本物のページ（`aatrox.html`）の解析は `LOLALYTICS_SAVED_PAGE=<パス>` を付けたときだけ走る（CI では skip）。手元で実行して、win / pick の値が §17.2 のとおりになることを確かめた。fixture（`.state.html`、`.q-data.json`）は `pnpm lolalytics-fixture <保存したページ>` で作る（q-data の fixture は合成）。
+- `jsdom` と `@types/jsdom` は `packages/core` の devDependencies から外した。
+- **レビュー指摘の修正**（PR #183）:
+  - 覗き見（`lolalytics-intercept.ts`）: 設定を OFF にしたとき、まだ待っている attach（`getTargetInfo` / `Fetch.enable` の途中）は、`dispose` / `release` の世代で取り消され、待ちの後に Fetch を無効にして detach する（付いたままにならない）。`release` は読み取り中の本文が終わるまで `Fetch.disable` / detach を待つ。`getResponseBody` が 5 秒で終わらなくても、**読み終わるまで `continueRequest` を送らない**（ページを壊さない・切り詰めない）。monitor には 5 秒で null を渡す（遅い本文は捨てる）。detach のとき `message` / `detach` の listener を外す（再 attach で二重に処理しない）。
+  - `external-views.ts`: LoLalytics の読み込みを attach 待ちで遅らせたときは、ビューごとの連番（`loadSeq`）が最新のときだけ `loadURL` する（後から別の URL に attach したページを上書きしない）。設定を ON にしたとき、移動の途中（`getURL` がまだ LoLalytics でない）のビューも、その URL が LoLalytics なら attach する。LoLalytics の文書が commit されて、まだ attach されていなければ attach する。main frame の読み込みが `ERR_ABORTED` で終わったときも `loading` のままにしない。
+  - monitor: `Reload` は**必ずビューを読み込み直す**（`page-failed` を消すため）。覗き見できないときは、それに加えて 1 回取る。間隔の制限で取れなかったとき、データが無ければ何も作らない（以前は 10 分有効の `fetch-failed` を入れていた）。
+  - UI: ボタンの横の要約は、どのビルドの説明か分かるよう `Highest Win: …` / `Most Common: …`（ボタンにホバー / フォーカスしたビルドのもの。既定は Highest Win）。吹き出しは `role="dialog"`（非モーダル）で、フォーカスが中にある間は開いたまま。キーボードで ⚠ に Enter すると開いて `Copy diagnostics` にフォーカスが移り、Esc で ⚠ に戻る。300px の Runes の段は、文字幅が +18% でも収まる余白（35px）を持たせた（ボタンの文字を小さく、縮められるように）。
+  - ドキュメント: `new-app-spec.md` §2.2 のヘッダーを grid の 2〜4 段と Enemy picks に直した。
+
+### 17.16 テスト
+**fixture**（`packages/core/src/runes/fixtures/`。合成か、公開ページから作ったもので、個人のデータは無い）:
+- `lolalytics-aatrox-build.state.html`: `pnpm lolalytics-fixture <保存したページ>` が作る。保存したページの qwik/json から、ビルドの親（`header`、`summary`）と文脈のオブジェクトから**たどれる部分だけ**を残して添字を振り直した `objs` を、同じ形式（36 進の参照、特別な文字列はたどれた分そのまま）で `<!doctype html><html><head><title>…</title></head><body><h1>Aatrox</h1><script type="qwik/json">…</script></body></html>` に入れる（数 KB〜数十 KB）。win / pick の値は §17.2 のとおり。
+- `lolalytics-aatrox-build.q-data.json`: 同じ部分を `{"_entry": "<data object>", "_objs": [...]}` にした合成の q-data（`header.lane` を `jungle` にし、win と pick を入れ替えた変種。q-data を読んだことがボタンの要約の変化で分かるように）。本物の q-data を持ち主が保存したら置き換える（§17.19）。
+- `test-helpers.ts`（テストだけ）: `stateHtml(opts?: { championId?: number; lane?: string; mutate?: (objs: unknown[]) => void })`（fixture を読み、`header.cid` などを変えた変種を作る）、`qData(opts?)`、`withoutState(html)`（qwik/json を消す）、`withAdFrame(html, src = "/ad-frame.html")`、`AD_FRAME_HTML`（`<meta http-equiv="refresh" content="1">` だけ。JS なしで 1 秒ごとに読み込み直す）。
+
+**core の単体（`pnpm test`）**
+- `lolalytics-state.test.ts`:
+  1. state の fixture → `ok`、`checked: "header"`、`championId 266`、win の `perkIds` が `[8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013]`（secondary はスロットの順）・`spellIds [4, 14]`、pick が `[8010, 9111, 9105, 8299, 8473, 8453, 5008, 5008, 5001]`・`[4, 14]`。系統は 8000 / 8400。
+  2. q-data の fixture（`kind: "q-data"`、page URL `…/build/?lane=jungle`）→ win と pick が入れ替わった値。`header` を消した q-data → `checked: "single"`。
+  3. 保存した本物のページ（`aatrox.html`）がローカルにあれば同じ値（`describe.skipIf(!exists)`。CI では skip。コミットはしない）。
+  4. 壊れた入力: qwik/json が無い → `state-not-found/no-script`。壊れた JSON → `bad-json`。`objs` が配列でない → `bad-shape`。pick の `runes` を消す → win は ok、pick は `build-not-found`。pick の `sec` を同じ系統に → `validation-failed/secondary`（win は ok）。数値の場所に特別な文字列（`"\u0001"`）→ `build-not-found`。
+  5. 守り: 自分を指すオブジェクト（`objs[i] = { win: "<i>", pick: "<i>" }`）・1 万段の入れ子・100,001 個の `objs`・4 MB を超える HTML・3 MB を超える JSON → 止まらずに（各 100ms 以内）`build-not-found` か `too-large`。`</script>` の無い巨大な HTML の走査も 100ms 以内。
+  6. 照合: `header.cid` を 122 に → `url-mismatch/champion`。URL に `?lane=jungle`、`header.lane: "top"` → `url-mismatch/lane`。同じ cid で中身の違う候補が 2 つ → `ambiguous`。文言だけの `{win: "Highest Win Build", pick: …}` は候補にならない。
+  7. `extractQwikJson`: 属性の順が違う（`<script q:container type="qwik/json">`）、script が 2 つ（最初のもの）。
+  8. `pageStatusOf` の `diag` に名前・ID・クエリが入らず、600 文字以内。
+- `url.test.ts`: §17.4 の例、`utm_*` と `#` と `qaction` を外す、クエリの順、`www.`、http は null、counters は null、`pageUrlOfQData`（クエリを保つ、`q-data.json` 以外は null）。
+- `intercept.test.ts`（`classifyPaused`）: main frame の build の文書 200 → `read`。子 frame の文書（`frameId` 違い）・`/lol/adslot.html`・3xx・`errorReason`・`content-length` 超え・`text/html` でない → `continue`。main frame の文書 404 → `status`。q-data 200 `application/json` → `read`（page URL つき）。広告のホストの URL → `continue`（念のため。パターンで止まらないはず）。
+- `monitor.test.ts`（書き直し。タイマーなし。`fetchPage`・`intercepted` の本文は手で解決できる Promise）:
+  1. 覗いた文書（`intercepted`）→ `navigated` → 送られる。`fetches` は 0。
+  2. 覗けていない URL へ `navigated` → `fetchPage` がちょうど 1 回（理由 `no-intercept`）。
+  3. 覗いた本文の解決前に `navigated` → 待つ。`fetches` は 0。
+  4. q-data の先読み（今と違う URL）→ 状態は変わらない。その後その URL へ `in-page` → キャッシュから送られる。`fetches` 0。
+  5. 正規化で同じ URL への `in-page`（`#` や `utm_` の違い）→ 何もしない。
+  6. 見えていないビュー → 取りに行かない。`shown` → 1 回。
+  7. 設定 OFF → `intercepted`・出来事は無視、`fetchPage` は呼ばれない。ON → 見えているビューごとに 1 回（`attached-late`）。
+  8. `interceptionLost` → 次の `in-page` で 1 回（`no-debugger`）。
+  9. `reload`: 覗き見あり → `reloadView` が呼ばれ、`fetchPage` は呼ばれず、状態が消える（reading）。覗き見なし → `fetchPage` 1 回（10 秒の制限を受けない）。
+  10. `documentStatus(…, 503)` → `fetch-failed/http-503`、`fetchPage` は呼ばれない。
+  11. 予備の取得の 10 秒の制限、LRU の 16、10 分の期限（`now` を進める）。
+  12. `current`: `source: "page"` は 1 時間たっても取りに行かない。無ければ 1 回取ってから返す（`apply`）。
+  13. ページの状態（`lcuChanged`・`windowFocused`・`afterApply`）のテストは今のものを残す。
+- `readiness.test.ts`: 14 の理由の表（label・text・codeText を完全一致）。2 つのボタン: 両方 ok（`ready`、`detail` は Highest Win の要約、`hover: "pick"` で Most Common の要約）、片方だけ（`partial`、押せない方だけ `disabled`、⚠、`detail`）、両方壊れている（`reload`、`showReload`）、reading（両方 `disabled`、`Reading the page…`、icon なし、Reload なし）、共通の理由（試合中 + 片方壊れている → 両方 `disabled`、理由は両方並ぶ）、`page-failed`（状態を見ない、Reload あり）、`applying: "pick"`（Most Common が `Applying…`、両方 `disabled`）、`reloading`。**ちらつかない**: 入力に読み込みの状態が無い。同じ正規化 URL の `read` は常に使う。
+- `apply.test.ts`: `build: "pick"` で pick の ID を書く。ビルドが壊れている → `page-not-ready`（`validation-failed`、`part`）で書かない。`builds()` が `fetch-failed` → 書かない。今の安全のテスト（フェーズ、チャンピオン違い、満杯など）はそのまま。
+- `message.test.ts`: 新しい理由の `page-not-ready` の文。
+- `workspace.test.ts`: `enemyPicks`（§17.13）。
+- web `runes-placement.test.ts`: §17.13。
+
+**Storybook**
+- fixture（`apps/web/src/fixtures.ts`）: `RUNE_PAGE_STATUSES` を、本物の `readLolalyticsState` + `pageStatusOf` に state の fixture とその変種を通して作る（`read`、`read-partial`（pick が `validation-failed`）、`state-not-found`、`fetch-failed`（`http-503`）、`url-mismatch`、`unknown-champion`）。
+- `RunesRow.stories.tsx`: 理由ごとの story（14 行のうち状態から作れるもの全部）、`Ready`、`ReadyHoverMostCommon`、`Partial`、`Reading`、`Reload`（state-not-found）、`Reloading`、`ApplyingMostCommon`、`MultipleReasons`、`MultipleReasonsNarrow`。行の枠は `className="pane-head story-frame" data-runes="true"` に `style={{ gridTemplateAreas: '"runes"', gridTemplateColumns: "minmax(0, 1fr)" }}`。
+- `ViewerPane.stories.tsx`: §17.13 の `HeaderWide`・`HeaderMedium`・`HeaderNarrow`・`HeaderNarrowRunesReasons`・`HeaderNoChampSelect`・`HeaderAram`（`PaneDemo` に `width`）。
+- `e2e/storybook.spec.ts`: §17.13 のレイアウトの確認（重ならない、段の数、敵のアイコン、狭いときアイコンが切れない、吹き出しはヘッダーの下端より下に出ない）は実装済み。2 つのボタンの Runes の段でも通ることを確かめる（重ならない確認に `.runes-row` の中のボタンも足す）。Runes: `Ready` で `Apply runes: Most Common` を押す → `Applying…` → モックのトースト。`Partial` で Most Common だけ `aria-disabled="true"`。`Reload` で `Reload the LoLalytics page` を押す → `Reloading…` → 戻る。`Reading` で両方 `aria-disabled`、`Reading the page…`。古い理由（`summary-not-found` など）の story を参照するテストを直す。
+- スクショを自分で開いて確かめる（300px で 2 つのボタンが読めるか）。PR に変更前後を貼る。
+
+**Electron の E2E**（`e2e/electron-runes.spec.ts` を書き直す）
+- **fixture の出し方を変える**: CDP の Fetch は `protocol.handle` の応答を見ない（§17.6 の実験）ので、テストは**本物の https のサーバー**を立てる（アプリのコードは変えない）:
+  - `e2e/lolalytics-server.ts`（テストだけ）: `node:https` で 127.0.0.1 の空きポート。証明書は `e2e/fixtures/tls/lolalytics-test.crt` / `.key`（テスト専用の自己署名。CN / SAN `lolalytics.com`、`www.lolalytics.com`。10 年。README に「テスト専用。何の秘密でもない」と書く。GitHub の push protection が鍵を止めたら、テストの開始時に `openssl` で作る形に替える）。道: `/lol/aatrox/build/` → `withAdFrame(stateHtml())`、`/lol/darius/build/` → 切り替えられる（最初は `withoutState(...)`、後で `stateHtml({ championId: 122 })`）、`/lol/aatrox/build/q-data.json` → クエリの `lane` に応じて `qData(...)`、`/ad-frame.html` → `AD_FRAME_HTML`、ほか 404。道ごとの回数を数える。
+  - 起動の引数に `--host-resolver-rules=MAP lolalytics.com 127.0.0.1:<port>,MAP www.lolalytics.com 127.0.0.1:<port>` を足す（サーバーを先に立てる。`LOL_VIEWER_EXE` のときも）。
+  - ビューを開く前に、テストが main で `session.fromPartition("persist:external")` に `setProxy({ mode: "direct" })`（環境のプロキシを通らず、本物のサイトに行かない）と `setCertificateVerifyProc((req, cb) => cb(req.hostname.endsWith("lolalytics.com") && req.certificate.fingerprint === FP ? 0 : -3))` を設定する（テストの証明書だけを受け入れ、ほかは Chromium の判断のまま）。予備の `session.fetch` も同じ session なので同じサーバーに行く。
+  - 本番には何も足さない（環境変数による切り替えも要らない）。
+- 手順:
+  1. 設定 OFF: Runes の行なし、`apply` → `disabled`。Aatrox のビューの `debugger.isAttached()` は false。`stats.intercepted` / `fetches` は 0。
+  2. 設定 ON → ビューに debugger が付く。すでに読み込み済みなので予備の取得がちょうど 1 回（`fetches === 1`、サーバーの Aatrox の文書の回数 +1）→ `data-mode="ready"`、`Apply runes: Highest Win` / `Apply runes: Most Common` が押せる、詳細 `Conqueror + Resolve · Flash + Ignite`。
+  3. **Reopen（⟳）**: 押す → 覗き見で読む（`intercepted` +1、`fetches` は増えない）。renderer に入れた MutationObserver（`.runes-row` の属性）の記録は空（同じ URL なので最後の結果を出し続ける）。
+  4. **広告**: 5 秒待つ → サーバーの `/ad-frame.html` の回数は 3 以上増え、覗き見の `paused` は増えず、`intercepted` / `fetches` も増えず、記録は空。
+  5. `Highest Win` を押す → DELETE → POST（`[8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013]`）→ PATCH（`{spell1Id: 14, spell2Id: 4}`）。もう一度 → `Already set`。`Most Common` を押す → DELETE → POST（`[8010, 9111, 9105, 8299, 8473, 8453, 5008, 5008, 5001]`）。スペルは同じなので PATCH は無い（`unchanged`）。`LoL Viewer` のページは 1 つ。
+  6. **サイトの中の移動（SPA）**: テストがビューの main world で（テストのコードだけ）`fetch("/lol/aatrox/build/q-data.json?lane=jungle").then(() => history.pushState({}, "", "/lol/aatrox/build/?lane=jungle"))` を実行 → `intercepted` +1、`fetches` 増えず、Highest Win の要約が q-data の値（入れ替えた方）に変わる。続けて先読み: `fetch("…/q-data.json?lane=support")` だけ → 行は変わらない（`intercepted` +1）。その後 `pushState(…?lane=support)` → `intercepted`・`fetches` とも増えずに `?lane=support` のデータに変わる。
+  7. **壊れたページ**（Darius、`advanceTo(5000)`）: 覗き見で読む → `data-blocked="state-not-found"`、両方 `aria-disabled="true"`、⚠、`Reload the LoLalytics page` が見える。吹き出しは `state-not-found/no-script` を含み、ヘッダーの下端より上。Copy diagnostics は `/lol/darius/build/` を含みクエリを含まない。Aatrox の行は `wrong-champion`、UI を通さない `apply({ viewId: "viewer-1", build: "win" })` → `champion-mismatch`、書き込みは増えない。サーバーの Darius を `stateHtml({ championId: 122 })` に替え、1.5 秒待っても行は変わらない（ポーリングしない）。Reload を押す → ビューが読み込み直され、覗き見で読む（`intercepted` +1、`fetches` は増えない）→ `data-mode="ready"`。
+  8. **debugger が外れたとき**: テストが main で Darius のビューの `debugger.detach()` → `pushState(…?lane=top)`（ページ内の移動。付け直さない）→ 予備の取得がちょうど 1 回（`fetches` +1）、行は ready。
+  9. 試合中: 両方の行が `in-game`、`apply` は `game-in-progress`、書き込みは増えない（今と同じ）。
+  10. 設定 OFF → 全ビューの `debugger.isAttached()` が false。その後 Reopen しても `paused` / `intercepted` / `fetches` は増えない。
+  11. 解析の時間: main で `readLolalyticsState` を fixture で 10 回測った中央値を注記に残す（合否には使わない）。
+- `e2e/electron.spec.ts`: §17.13 のヘッダーの確認は実装済み。変更なし。
+- 書き込みの門のポートのテスト（今の spec の先頭の 1 件）はそのまま残す。
+
+### 17.17 文書の更新（実装者）
+- この設計書: §8 の先頭に「M-045 で §17.2・§17.5・§17.6 に置き換え（DOM は読まない）」、§10.1 に「§17.7 に置き換え」、§10.3 に「§17.9 に置き換え」、§10.4 に「§17.9・§17.13 に置き換え」、§13 の該当箇所に「§17.16」と書き、古い本文は消すか打ち消し線にする。§14 に §17.19 を足す。実装メモに差異を足す。
+- `new-app-spec.md`: §2.2 の Runes の行（2 つのボタン、Reload、`Reading the page…`、ヘッダーの 2 段と敵のピック）、§3.9（覗き見・予備の取得・きっかけ・IPC `runes:reload`）、§9.1 の未確認。
+- `new-app-design.md` の §187 付近: 「外部ビューの LoLalytics ページには、固定の読み取りスクリプトだけを isolated world で実行し」を「外部ビューではスクリプトを実行しない。Rune import が ON の間だけ、ビューが受け取ったビルドページの HTML と q-data.json を CDP の Fetch ドメインで読み取る（応答は変えない）」に直す。
+- `next/CLAUDE.md` の 🔴 の項目の 3 つ目を次に置き換える: 「外部ビューに preload や Node 権限を渡さない。iframe は使わない。**外部ビューではスクリプトを一切実行しない。** Rune import（設定 ON）の間だけ、LoLalytics のビューに `webContents.debugger` を付け、CDP の **Fetch ドメインだけ**を、ビルドページの文書と `q-data.json` のパターン・応答の段階で使い、ビューが受け取った本文を読み取る（応答は変えずに `Fetch.continueRequest` で流す。送ってよい命令は `Target.getTargetInfo` / `Fetch.enable` / `Fetch.disable` / `Fetch.getResponseBody` / `Fetch.continueRequest` だけ）。覗けなかったときだけ、main が今の URL のビルドページを 1 回 `session.fetch` してよい。この範囲を広げる変更は 🔴 扱い。」
+- `progress.md`: Rune import の行に M-045。ヘッダーの作り直し。
+- decisions.md の M-044 の「読み取りは…isolated world で実行し…」と「事前の検出」の文の後に「（M-045 で置き換え）」を足す。
+
+### 17.18 採らなかった案
+- **DOM のタブを読む**（M-044 の方法と、この改訂の 1 回目・2 回目の案）: どちらのタブが開いているかを DOM から推測するしかなく、Qwik の描き直しの時間に左右される。ビューでスクリプトを実行する必要もある。ページのデータには両方のビルドがあるので要らない。
+- **固定の 2 秒後に読む / アクションの後の最初の `did-stop-loading` で読む / `did-finish-load`**: 待ち時間に根拠が無い。`did-stop-loading` は全 frame（広告）の集計で、タブのクリックや SPA の移動では読み込みが起きない。`did-finish-load` は広告の iframe を待つ。
+- **今の DOM の中の qwik/json を読む**: サイトの中の移動（SPA）の後は古いままのことがあり、ビューでスクリプトを実行する必要がある。
+- **main が毎回自分で取りに行く**（主な方法として）: URL ごとに要求が 1 つ増える。持ち主の判断で、予備にだけ使う。
+- **`protocol.handle("https")` を view の session に付けて中継する**: 広告を含むビューの**すべての**通信が main の JS を通る。
+- **`webRequest`**: 本文が取れない。
+- **CDP の Network ドメイン（`Network.getResponseBody`）**: すべての要求の記録を有効にすることになり、範囲が広い。Fetch ドメインはパターンで絞れる。
+- **`Network.setBypassServiceWorker`**: service worker を避けられるが、ページの動きを変える。
+- **Rescan を押したら読み直して適用 / ボタン 1 つ**: 何を書くか見えない。2 つのボタンなら、どちらを書くかが押す前に分かる。
+- **ヘッダーの段の組み替えを React で行う**: Runes の行が作り直され、適用中の状態や吹き出しが消える。
+- **isolated world で読み取りスクリプトを実行する（待ちの問題）**: 実測（§17.15）では、`executeJavaScriptInIsolatedWorld` が待たされるのはページの最初の読み込み（sub-frame を含む）が終わるまでだけで、その後は広告の iframe が読み込み直していても約 1ms で返った。待ちは問題にならなかったが、スクリプトの実行そのものをやめたので、この点は関係なくなった。
+
+### 17.19 未確認（本物の Windows と LoLalytics でだけ確かめられる）
+- 本物の LoLalytics で、Qwik City のサイトの中の移動が `q-data.json` を**URL を変える前に**読むか（後なら、その移動ごとに予備の取得が 1 回。ログの `reason=no-intercept` で分かる）。q-data に `header` があるか（無ければ `checked: "single"`）。
+- service worker（Qwik の先読み用）が文書や q-data を返すことがあるか（あれば覗き見に来ない → 予備。実験では文書は止まり続けた）。
+- Back / Forward で bfcache から戻ったとき覗き見に来るか（実験の Back では止まった）。
+- `vs` ページ（`/lol/<a>/vs/<b>/build/`）の state の形（`header.cid` は自分のチャンピオンのはず）。
+- ARAM・ほかのモードのページで `summary` の形が同じか（違えば `state-not-found` / `build-not-found` が出る。書き込みはしない）。
+- Windows の本物の Electron で、DevTools を開いたときも debugger が付いたままか（Linux の実験では付いたまま）。
+- 敵のピックの表示: ドラフトで敵の決定がいつ `theirTeam` に出るか、ブラインドピックでは出ないこと。
+- §14 のうち LCU の項目は変わらず未確認。LoLalytics の DOM の項目（Most Common のときの DOM、Qwik のコメント、CSP、`input-event`）は、DOM を読まなくなったので不要。

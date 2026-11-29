@@ -96,6 +96,17 @@ async function expectViewsMatchSlots(count: number) {
     expect(rects[i]!.y).toBe(rects[0]!.y);
     expect(rects[i]!.x).toBeGreaterThanOrEqual(rects[i - 1]!.x + rects[i - 1]!.width);
   }
+  // M-045: the native view starts right below its pane header, and the headers of side-by-side panes are equally tall
+  // (2 / 3 / 4 grid rows by the pane's width: 1.9rem rows).
+  const heads = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".viewer-pane")].map((pane) => {
+      const head = pane.querySelector(".pane-head")!.getBoundingClientRect();
+      const slot = pane.querySelector<HTMLElement>("[data-view-id]")?.getBoundingClientRect();
+      return { bottom: Math.round(head.bottom), height: Math.round(head.height), slotTop: slot ? Math.round(slot.top) : null };
+    }),
+  );
+  for (const h of heads) if (h.slotTop !== null) expect(h.slotTop).toBe(h.bottom);
+  expect(new Set(heads.map((h) => h.height)).size).toBeLessThanOrEqual(1);
 }
 
 const panes = () => page.locator(".viewer-pane");

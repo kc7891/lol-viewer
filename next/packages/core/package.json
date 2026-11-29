@@ -9,9 +9,5 @@
   "dependencies": {
     "@lol-viewer/protocol": "workspace:*",
     "zod": "4.6.7"
-  },
-  "devDependencies": {
-    "@types/jsdom": "21.1.7",
-    "jsdom": "26.1.0"
   }
 }

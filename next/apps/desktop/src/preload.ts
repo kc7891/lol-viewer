@@ -3,7 +3,7 @@
  * nothing else — no ipcRenderer, no Node. Inputs are validated again in main.
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { AppInfo, LcuProbeOptions, LcuProbeProgress, LcuProbeResult, LolViewerBridge, MatchState, OverlayPosition, OverlayRows, RecorderStatus, RuneApplyRequest, RuneApplyResult, RunesApi, RunesStatus, TeamsApi, TeamsState, UpdateStatus, ViewCommand, ViewStatus } from "@lol-viewer/protocol";
+import type { AppInfo, LcuProbeOptions, LcuProbeProgress, LcuProbeResult, LolViewerBridge, MatchState, OverlayPosition, OverlayRows, RecorderStatus, RuneApplyRequest, RuneApplyResult, RuneReloadRequest, RunesApi, RunesStatus, TeamsApi, TeamsState, UpdateStatus, ViewCommand, ViewStatus } from "@lol-viewer/protocol";
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -50,6 +50,7 @@ const runes: RunesApi = {
     return off;
   },
   apply: (req: RuneApplyRequest) => ipcRenderer.invoke("runes:apply", req) as Promise<RuneApplyResult>,
+  reload: (req: RuneReloadRequest) => ipcRenderer.invoke("runes:reload", req) as Promise<void>,
 };
 
 const bridge: LolViewerBridge = {
