@@ -14,7 +14,7 @@ const status = (page: RunesPageStatus | null, pages: RunesStatus["pages"] = "has
 });
 function input(over: Partial<RuneReadinessInput> = {}): RuneReadinessInput {
   return {
-    connection: "connected", phase: "ChampSelect", myChampionId: 266, view: { url: AATROX, status: "ready" }, fallbackUrl: null,
+    connection: "connected", phase: "ChampSelect", myChampionId: 266, view: { url: AATROX, failed: false }, fallbackUrl: null,
     runes: status(readyPage()), viewId: "viewer-1", applying: false, ...over,
   };
 }
@@ -51,9 +51,9 @@ describe("runeReadiness: one reason at a time (every row of the table)", () => {
     ["not-connected", { connection: "disconnected" }, { label: "No League Client", text: "Connect to the League Client first.", codeText: null }, "No League Client"],
     ["in-game", { phase: "InProgress" }, { label: "In game", text: "Not available during a game. LoL Viewer never changes runes or summoner spells while a game is running.", codeText: null }, "In game"],
     ["phase-not-allowed", { phase: "CheckedIntoTournament" }, { label: "Not available now", text: "Not available in the current League Client state (CheckedIntoTournament).", codeText: null }, "Not available now"],
-    ["not-build-page", { view: { url: "https://u.gg/lol/aatrox", status: "ready" } }, { label: "Not a build page", text: "Open a LoLalytics build page (lolalytics.com/lol/<champion>/build/) in this viewer to use its runes.", codeText: null }, "Not a build page"],
-    ["loading", { view: { url: AATROX, status: "loading" } }, { label: "Loading…", text: "Waiting for the LoLalytics page to load.", codeText: null }, "Loading…"],
-    ["unknown-champion", { view: { url: "https://lolalytics.com/lol/newchamp/build/", status: "ready" } }, { label: "Unknown champion", text: "This champion is not in LoL Viewer's data yet. Update LoL Viewer.", codeText: "unknown-champion" }, "Unknown champion · unknown-champion"],
+    ["not-build-page", { view: { url: "https://u.gg/lol/aatrox", failed: false } }, { label: "Not a build page", text: "Open a LoLalytics build page (lolalytics.com/lol/<champion>/build/) in this viewer to use its runes.", codeText: null }, "Not a build page"],
+    ["page-failed", { view: { url: AATROX, failed: true } }, { label: "Page didn't load", text: "The LoLalytics page didn't load. Reopen it (⟳) to try again.", codeText: null }, "Page didn't load"],
+    ["unknown-champion", { view: { url: "https://lolalytics.com/lol/newchamp/build/", failed: false } }, { label: "Unknown champion", text: "This champion is not in LoL Viewer's data yet. Update LoL Viewer.", codeText: "unknown-champion" }, "Unknown champion · unknown-champion"],
     ["scan-failed", { runes: status(unavailable("scan-failed")) }, { label: "Page did not answer", text: "Couldn't read this LoLalytics page (it did not answer).", codeText: "scan-failed" }, "Page did not answer · scan-failed"],
     ["tab-not-found", { runes: status(unavailable("tab-not-found")) }, { label: "Build tabs not found", text: "Couldn't find the Highest Win / Most Common tabs on this LoLalytics page (the layout may have changed).", codeText: "tab-not-found" }, "Build tabs not found · tab-not-found"],
     ["tab-ambiguous", { runes: status(unavailable("tab-ambiguous")) }, { label: "Build tab unclear", text: "Couldn't tell whether Highest Win or Most Common is open (the layout may have changed).", codeText: "tab-ambiguous" }, "Build tab unclear · tab-ambiguous"],
@@ -93,32 +93,45 @@ describe("runeReadiness: several reasons and what is left out", () => {
     expect(r.icon).toBe("warn");
   });
   it("in-game + not-build-page: both, in-game first", () => {
-    expect(codes(input({ phase: "InProgress", view: { url: "https://u.gg/x", status: "ready" } }))).toEqual(["in-game", "not-build-page"]);
+    expect(codes(input({ phase: "InProgress", view: { url: "https://u.gg/x", failed: false } }))).toEqual(["in-game", "not-build-page"]);
   });
   it("not-connected leaves out the phase, the champion and the pages", () => {
     const i = input({ connection: "disconnected", phase: "InProgress", myChampionId: 122, runes: status(readyPage(), "full") });
     expect(codes(i)).toEqual(["not-connected"]);
   });
   it("not-build-page leaves out the page and champion reasons", () => {
-    expect(codes(input({ view: { url: "https://lolalytics.com/lol/aatrox/counters/", status: "ready" }, myChampionId: 122, runes: status(unavailable("tab-not-found")) }))).toEqual(["not-build-page"]);
+    expect(codes(input({ view: { url: "https://lolalytics.com/lol/aatrox/counters/", failed: false }, myChampionId: 122, runes: status(unavailable("tab-not-found")) }))).toEqual(["not-build-page"]);
   });
   it("the champion is only compared in champ select", () => {
     expect(codes(input({ phase: "Lobby", myChampionId: 122 }))).toEqual(["spells-skipped"]);
   });
   it("unknown-champion is shown once, even when the scan also says so", () => {
     const url = "https://lolalytics.com/lol/newchamp/build/";
-    expect(codes(input({ view: { url, status: "ready" }, runes: status(unavailable("unknown-champion", undefined, url)) }))).toEqual(["unknown-champion"]);
+    expect(codes(input({ view: { url, failed: false }, runes: status(unavailable("unknown-champion", undefined, url)) }))).toEqual(["unknown-champion"]);
   });
-  it("a status for an older URL counts as loading", () => {
-    expect(codes(input({ view: { url: "https://lolalytics.com/lol/aatrox/build/?lane=jungle", status: "ready" } }))).toEqual(["loading"]);
+  const reading = (over: Partial<RuneReadinessInput>) => {
+    const r = runeReadiness(input(over));
+    return { mode: r.mode, reasons: r.reasons, icon: r.icon, disabled: r.disabled, detail: r.detail, label: r.label };
+  };
+  const READING = { mode: "reading", reasons: [], icon: null, disabled: true, detail: "Reading the page…", label: "Runes" };
+  it("a status for an older URL is reading (neutral), not a reason", () => {
+    expect(reading({ view: { url: "https://lolalytics.com/lol/aatrox/build/?lane=jungle", failed: false } })).toEqual(READING);
   });
-  it("without a push yet, or without a status for this view: loading", () => {
-    expect(codes(input({ runes: null }))).toEqual(["loading"]);
-    expect(codes(input({ runes: status(null) }))).toEqual(["loading"]);
+  it("without a push yet, or without a status for this view: reading", () => {
+    expect(reading({ runes: null })).toEqual(READING);
+    expect(reading({ runes: status(null) })).toEqual(READING);
   });
-  it("uses the fallback URL while there is no ViewStatus (and is loading then)", () => {
-    expect(codes(input({ view: null, fallbackUrl: AATROX }))).toEqual(["loading"]);
+  it("uses the fallback URL while there is no ViewStatus (reading then)", () => {
+    expect(reading({ view: null, fallbackUrl: AATROX, runes: null })).toEqual(READING);
     expect(codes(input({ view: null, fallbackUrl: "https://u.gg/" }))).toEqual(["not-build-page"]);
+  });
+  it("no flicker: the same URL with a result is always ready (there is no loading input any more)", () => {
+    for (let i = 0; i < 3; i++) expect(runeReadiness(input()).mode).toBe("ready");
+  });
+  it("page-failed does not look at the scan result", () => {
+    const r = runeReadiness(input({ view: { url: AATROX, failed: true }, runes: status(unavailable("summary-not-found")) }));
+    expect(r.reasons.map((x) => x.code)).toEqual(["page-failed"]);
+    expect(r.mode).toBe("blocked");
   });
   it("blocks come before notes, notes do not appear next to a block", () => {
     expect(codes(input({ phase: "Lobby", runes: status(readyPage(), "full") }))).toEqual(["pages-full"]);

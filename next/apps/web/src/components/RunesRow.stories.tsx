@@ -22,7 +22,7 @@ type Spec = {
   /** What main pushed for this view (null: nothing yet). */
   page: RunesPageStatus | null;
   pages?: RunesStatus["pages"];
-  view?: "ready" | "loading";
+  view?: "ready" | "error";
   match?: Partial<MatchState>;
   applying?: boolean;
   /** Open the reasons popover (the reasons stories). */
@@ -44,7 +44,7 @@ function RowStory({ scene, url = AATROX_URL, page, pages = "has-app-page", view 
     >
       <div style={{ display: "flex", gap: 16, padding: "170px 12px 12px", alignItems: "flex-start" }}>
         {frames.map((w, i) => (
-          <div key={w} className="pane-head story-frame" style={{ width: w, flex: "none" }}>
+          <div key={w} className="pane-head story-frame" data-runes="true" style={{ width: w, flex: "none", gridTemplateAreas: '"runes"', gridTemplateColumns: "minmax(0, 1fr)" }}>
             <RunesRow
               viewId={viewId}
               fallbackUrl={url}
@@ -72,7 +72,10 @@ export const NotConnected = story({ scene: runesScenes.disconnected, page: ready
 export const InGame = story({ scene: runesScenes.inGame, page: ready, open: true });
 export const PhaseNotAllowed = story({ scene: cs, page: ready, match: { phase: "CheckedIntoTournament" }, open: true });
 export const NotBuildPage = story({ scene: cs, url: "https://u.gg/lol/champions/aatrox/build", page: null, open: true });
-export const Loading = story({ scene: cs, page: null, view: "loading", open: true });
+/** No result for this URL yet: neutral, no warning. */
+export const Reading = story({ scene: cs, page: null });
+/** The main-frame load failed (ad iframes never cause this). */
+export const PageFailed = story({ scene: cs, page: null, view: "error", open: true });
 export const UnknownChampion = story({ scene: cs, url: "https://lolalytics.com/lol/newchamp/build/", page: RUNE_PAGE_STATUSES["unknown-champion"], open: true });
 export const ScanFailed = story({ scene: cs, page: RUNE_PAGE_STATUSES["scan-failed"], open: true });
 export const TabNotFound = story({ scene: cs, page: RUNE_PAGE_STATUSES["tab-not-found"], open: true });

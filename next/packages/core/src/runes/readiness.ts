@@ -19,7 +19,7 @@ export type RuneReasonCode =
   | "in-game"
   | "phase-not-allowed"
   | "not-build-page"
-  | "loading"
+  | "page-failed"
   | RunePageReason
   | "wrong-champion"
   | "pages-full"
@@ -48,7 +48,7 @@ export const RUNE_REASON_TEXT: Record<RuneReasonCode, { label: string; text: str
     text: "Open a LoLalytics build page (lolalytics.com/lol/<champion>/build/) in this viewer to use its runes.",
     code: false,
   },
-  loading: { label: "Loading…", text: "Waiting for the LoLalytics page to load.", code: false },
+  "page-failed": { label: "Page didn't load", text: "The LoLalytics page didn't load. Reopen it (⟳) to try again.", code: false },
   "unknown-champion": {
     label: "Unknown champion",
     text: "This champion is not in LoL Viewer's data yet. Update LoL Viewer.",
@@ -115,8 +115,8 @@ export type RuneReadinessInput = {
   phase: string;
   /** MatchState.self?.championId (hover included) */
   myChampionId: number | null;
-  /** ViewStatus of the view (or null): url and status. */
-  view: { url: string; status: "loading" | "ready" | "error" } | null;
+  /** The view's URL and whether its last main-frame load failed (ViewStatus.status === "error"). "loading" is not an input (M-045). */
+  view: { url: string; failed: boolean } | null;
   /** viewerUrl() when there is no ViewStatus yet. */
   fallbackUrl: string | null;
   runes: RunesStatus | null;
@@ -124,7 +124,11 @@ export type RuneReadinessInput = {
   applying: boolean;
 };
 
+export type RuneRowMode = "ready" | "reading" | "blocked";
+
 export type RuneReadiness = {
+  /** ready: the button applies; reading: no result for this URL yet (neutral, no warning); blocked: a reason stops it. */
+  mode: RuneRowMode;
   /** Every current reason, blocks first in the order of RUNE_REASON_TEXT, then notes. */
   reasons: RuneReasonItem[];
   /** Any block, or applying. */
@@ -174,11 +178,14 @@ export function runeReadiness(i: RuneReadinessInput): RuneReadiness {
 
   let ready: RuneReadiness["ready"] = null;
   let diag: string | null = null;
+  let reading = false;
   if (target && url) {
     const st = i.runes?.views[i.viewId];
-    // For a champion that is not in the data the reason is already known from the URL: no "Loading…" while waiting for main.
-    if (!i.view || i.view.status === "loading" || !st || st.url !== url) {
-      if (target.championId !== null) add("loading", "block");
+    if (i.view?.failed) {
+      if (target.championId !== null) add("page-failed", "block");
+    } else if (!st || st.url !== url) {
+      // No result for this URL yet: neutral "reading". A result for the same URL stays (no flicker while it is read again).
+      reading = target.championId !== null;
     } else if (st.state === "unavailable") {
       add(st.reason, "block", st.part ? { part: st.part } : {});
       diag = st.diag;
@@ -202,6 +209,8 @@ export function runeReadiness(i: RuneReadinessInput): RuneReadiness {
     const first = blocks[0]!;
     detail = first.codeText ? `${first.label} · ${first.codeText}` : first.label;
     if (blocks.length > 1) detail += ` +${blocks.length - 1}`;
+  } else if (reading) {
+    detail = "Reading the page…";
   } else if (ready) {
     detail = `${perkName(ready.keystoneId)} + ${styleName(ready.subStyleId)} · ${spellName(ready.spellIds[0])} + ${spellName(ready.spellIds[1])}`;
   }
@@ -211,8 +220,9 @@ export function runeReadiness(i: RuneReadinessInput): RuneReadiness {
   else if (notes.length > 0) summary = `Note: ${notes.map((n) => n.label).join("; ")}`;
 
   return {
+    mode: blocks.length > 0 ? "blocked" : reading ? "reading" : "ready",
     reasons,
-    disabled: blocks.length > 0 || i.applying,
+    disabled: blocks.length > 0 || reading || i.applying,
     icon: blocks.length > 0 ? "warn" : notes.length > 0 ? "info" : null,
     label,
     detail,

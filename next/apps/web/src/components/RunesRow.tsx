@@ -22,7 +22,7 @@ export type RunesRowProps = {
 };
 
 /**
- * The fourth row of a viewer pane (setting runeImport, M-044): the Runes button, why it is blocked (⚠) or worth a note (ⓘ),
+ * The Runes row of a viewer pane header (setting runeImport, M-044): the Runes button, why it is blocked (⚠) or worth a note (ⓘ),
  * and a popover with every current reason. Everything it shows comes from core.runeReadiness.
  */
 export function RunesRow({ viewId, fallbackUrl, notify, copy, initialApplying = false, initialOpen = false }: RunesRowProps) {
@@ -37,7 +37,7 @@ export function RunesRow({ viewId, fallbackUrl, notify, copy, initialApplying = 
     connection: match.connection,
     phase: match.phase,
     myChampionId: match.self?.championId ?? null,
-    view: view ? { url: view.url, status: view.status } : null,
+    view: view ? { url: view.url, failed: view.status === "error" } : null,
     fallbackUrl,
     runes,
     viewId,
@@ -76,7 +76,10 @@ export function RunesRow({ viewId, fallbackUrl, notify, copy, initialApplying = 
     const el = group.current;
     if (!el) return;
     const a = el.getBoundingClientRect();
-    setPlace(reasonsPopoverPlacement({ left: a.left, top: a.top }, { width: window.innerWidth, height: window.innerHeight }));
+    const floorY = el.closest(".pane-head")?.getBoundingClientRect().bottom ?? a.top;
+    setPlace(
+      reasonsPopoverPlacement({ left: a.left, top: a.top }, { width: window.innerWidth, height: window.innerHeight }, floorY, pop.current?.scrollHeight ?? 0),
+    );
   }, []);
   useLayoutEffect(() => {
     if (!open) return;
@@ -88,6 +91,11 @@ export function RunesRow({ viewId, fallbackUrl, notify, copy, initialApplying = 
       window.removeEventListener("scroll", measure, true);
     };
   }, [open, measure, r.reasons.length]);
+  // Second pass: the popover's own height is only known once it is shown.
+  useLayoutEffect(() => {
+    if (open && place) measure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, place === null]);
 
   // Esc closes everything; a click outside the row and the popover unpins.
   useEffect(() => {
@@ -128,7 +136,7 @@ export function RunesRow({ viewId, fallbackUrl, notify, copy, initialApplying = 
 
   return (
     <div
-      className="pane-row runes-row"
+      className="runes-row"
       data-ready={!firstBlock && r.ready ? "true" : undefined}
       data-blocked={firstBlock?.code}
       data-applying={applying ? "true" : undefined}

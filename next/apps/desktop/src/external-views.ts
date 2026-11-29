@@ -254,41 +254,46 @@ export class ExternalViewManager {
       if (wc.isDestroyed()) return;
       this.#onStatus({ viewId, status, url: wc.getURL(), title: wc.getTitle(), ...this.#nav(wc) });
     };
-    // "loading" is raised by any start (sub-frames, ads, SPA routes) but did-finish-load only
-    // fires for the main frame, so heavy pages stayed "loading" forever. did-stop-loading is
-    // the one event that always closes the cycle. A failed main-frame load stays "error"
-    // until the next main-frame navigation starts.
+    // ViewStatus follows the main frame only (M-045): ad iframes fire did-start-loading / did-stop-loading all the time, so
+    // those events are not used for it. loading: from the start of a main-frame document navigation to its did-navigate or
+    // failure; error: a failed main-frame load until the next main-frame navigation starts; otherwise ready.
     let failed = false;
+    let navigating = false;
+    const current = (): ViewStatus["status"] => (failed ? "error" : navigating ? "loading" : "ready");
     wc.on("did-start-navigation", (d) => {
-      if (d.isMainFrame && !d.isSameDocument) failed = false;
-    });
-    wc.on("did-start-loading", () => report("loading"));
-    wc.on("did-stop-loading", () => {
-      report(failed ? "error" : "ready");
-      const e = this.#views.get(viewId);
-      if (e) this.#syncInput(viewId, e);
-      if (!failed) this.#events?.(viewId, "loaded");
+      if (d.isMainFrame && !d.isSameDocument) {
+        failed = false;
+        navigating = true;
+        report("loading");
+      }
     });
     wc.on("did-fail-load", (_e, code, _d, _u, isMainFrame) => {
       if (isMainFrame && code !== -3 /* ABORTED */) {
         failed = true;
+        navigating = false;
         report("error");
       }
     });
-    // Keep the last known status kind; only url / title / back-forward change.
-    const current = (): ViewStatus["status"] => (failed ? "error" : wc.isLoading() ? "loading" : "ready");
     wc.on("did-navigate", () => {
+      navigating = false;
       report(current());
       const e = this.#views.get(viewId);
       if (e) this.#syncInput(viewId, e);
     });
     wc.on("did-navigate-in-page", (_e, _url, isMainFrame) => {
+      if (!isMainFrame) return;
       report(current());
       const e = this.#views.get(viewId);
       if (e) this.#syncInput(viewId, e);
-      if (isMainFrame) this.#events?.(viewId, "navigated");
+      this.#events?.(viewId, "navigated");
     });
     wc.on("page-title-updated", () => report(current()));
+    // Rune import: the monitor still hears "loaded" here until the triggers are reworked (M-045 §17.3); it is not a ViewStatus input.
+    wc.on("did-stop-loading", () => {
+      const e = this.#views.get(viewId);
+      if (e) this.#syncInput(viewId, e);
+      if (!failed) this.#events?.(viewId, "loaded");
+    });
 
     wc.on("context-menu", (_e, params) => {
       const items: Electron.MenuItemConstructorOptions[] = [
