@@ -521,6 +521,8 @@ FakeLcu += {
 
 ## 8. LoLalytics の読み取り
 
+> **M-045 で §17.2・§17.5・§17.6 に置き換え（DOM は読まない。外部ビューでスクリプトは実行しない）。以下は M-044 の記録であり、コードには残っていない。**
+
 ### 8.1 対象の URL（`parseLolalyticsBuildUrl`）
 - `https:`、ホストが `lolalytics.com` か `www.lolalytics.com`。
 - パスが `/^\/lol\/([a-z0-9]+)\/build\/?$/` か `/^\/lol\/([a-z0-9]+)\/vs\/[a-z0-9]+\/build\/?$/`。クエリ（`?lane=top&tier=…`）とハッシュは見ない。
@@ -770,6 +772,8 @@ export async function applyLolalyticsBuild(deps: RuneApplyDeps, req: RuneApplyRe
 ## 10. UI と事前の検出
 
 ### 10.1 事前の検出（`createRunesMonitor`、core のスケジューラ。main が動かす）
+
+> **M-045 で §17.7 に置き換え（きっかけは URL の変化だけ。タイマー・`input-event`・読み込みの出来事は無い）。以下は M-044 の記録。**
 **定期的なポーリングはしない**（持ち主の判断）。出来事があったときだけ、決まった遅れの後に 1 回読む。
 
 ```ts
@@ -839,6 +843,8 @@ export function createRunesMonitor(deps: RunesMonitorDeps): {
 - 既定 OFF（持ち主の判断）。アプリで初めての LCU への書き込みなので、使う人が自分で ON にする。Feature Flag の仕組みは M-043 でやめたため、`inGameOverlay`（M-034）と同じ設定にした。旧 `featureFlags.runeImport` は公開前だったので引き継がない（古い設定の読み込みは寛容なまま）。
 
 ### 10.3 理由の一覧（`runeReadiness`、core の純粋関数）
+
+> **M-045 で §17.9 に置き換え（14 種。`loading` と DOM の理由は無く、`page-failed`・`fetch-failed`・`state-not-found`・`url-mismatch`・ビルドごとの理由が入った）。以下は M-044 の記録。**
 ```ts
 export type RuneReasonCode =
   | "not-connected" | "in-game" | "phase-not-allowed" | "not-build-page" | "loading"
@@ -911,6 +917,8 @@ export function runeReadiness(i: {
 - `phase`・`connection`・`myChampionId` は renderer の MatchState から取る（LCU に追加の問い合わせはしない）。ルーンページの空きだけが main からの `runes.pages`。
 
 ### 10.4 行と吹き出し（`RunesRow`）
+
+> **M-045 で §17.9・§17.13 に置き換え（2 つのボタン、Reload、ヘッダーの grid の `runes` の枠）。以下は M-044 の記録。**
 - 置き場所: ヘッダーの **4 段目**（`.pane-row.runes-row`、最後の段）。設定 ON のとき**全ペインに**出す（`.pane-row` は折り返さず、全ペインのヘッダーが同じ高さという既存の規則を保つ）。Live Game ページには出さない。
 - 3 段目に入れない理由: ペインの最小幅は 300px（`MIN_PANE_WIDTH`）。3 段目はすでにクイックピック（最大 5 個）と `◀ ▶ ⟳ QR ↗`（約 170px）で埋まり、`overflow: hidden` で切れる。専用の行は外部ビューの高さを約 30px 減らすが、設定 ON のときだけ。
 ```
@@ -977,6 +985,8 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 ## 13. テスト
 
 ### 13.1 単体テスト（`pnpm test`）
+
+> **M-045 で §17.16 に置き換え。以下の DOM（jsdom）のテストは無くなった。**
 - protocol `src/rune-import.test.ts`:
   - `writeAllowedInPhase`: 3 つの route × 全フェーズの表（`None, Lobby, Matchmaking, ReadyCheck, ChampSelect, GameStart, InProgress, Reconnect, WaitingForStats, PreEndOfGame, EndOfGame, CheckedIntoTournament, TerminatedInError, "", "champselect", null, 1`）。許可はルーン 5 つ、スペル `ChampSelect` だけ。
   - `PerkPageBodySchema`: 9 個でない、名前が `LoL Viewer` 以外（`LoL Viewer: Aatrox` も拒否）、系統が同じ、余計なキー、`current: false` を拒否。`SummonerSpellsBodySchema`: 同じ ID、余計なキーを拒否。`LcuWriteSchema` の 3 種。`RuneApplyRequestSchema` が余計なキー（`confirmChampionId` など）を拒否。`RunesStatusSchema` / `RunesPageStatusSchema` の正常と異常。
@@ -1024,6 +1034,8 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 7. `createRunesMonitor` を本物の connector の `probe` で動かし（scan は偽物）、`pages` が `has-app-page` → 6 の状態で `full` → `Page B` を `fake.set` で消し、`windowFocused()` を呼ぶと `free-slot`（呼ばなければ `full` のまま。定期的には読まない）。
 
 ### 13.3 Storybook（`pnpm storybook:build && pnpm e2e:storybook`）
+
+> **M-045 で §17.16 に置き換え。**
 「fixture → story → 実装」の順。
 - fixture（`apps/web/src/fixtures.ts`）:
   - 場面（本物の reducer で作る）: `scenes.runesChampSelect`（`scenes.champSelectComplete` に Aatrox の Build ビューア、lane top を `act` で足す）、Lobby の場面、InProgress の場面（既存）。自分のチャンピオンが Aatrox と違う場面は、`champSelectComplete` の自分のピック（Aatrox でなければそのまま使い、Aatrox なら別のチャンピオンのビューアにする）で作る。
@@ -1040,6 +1052,8 @@ main（`runes.ts` と monitor）だけが書く。PUUID・名前・ルーンペ�
 - スクショ（`e2e/screenshots/storybook/`）は**自分で開いて確認する**（特に 300px の枠で文字が読めるか、吹き出しが行より上にあるか）。
 
 ### 13.4 Electron の E2E（`e2e/electron-runes.spec.ts`、新規）
+
+> **M-045 で §17.16 に置き換え（ローカルの https サーバー）。**
 - 偽 LCU: `startFakeLcu({ lines: rune-import.jsonl, autoplay: false, acceptWrites: true })`。`LOL_LIVE_CLIENT_URL` は**渡さない**（CI の 2999 は閉じている）。`LOL_VIEWER_E2E=1`、`LOL_VIEWER_USER_DATA_DIR` は既存と同じ。
 - **外部ビューへの fixture の出し方**: アプリのコードは変えず、テストが main で外部ビューの session に https の処理を登録する（本番の動きは何も変わらない。抜け道を作らない）:
   ```ts
@@ -1097,6 +1111,8 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 ---
 
 ## 14. 未確認のこと（本物の League Client / 本物のサイトでしか確かめられない）
+
+> M-045 で、LoLalytics の DOM に関する項目（Most Common のときの DOM、Qwik のコメント、CSP、`input-event`）は不要になった。代わりに **§17.19** の項目が未確認。LCU の項目は変わらず未確認。
 - `POST /lol-perks/v1/pages` の `current: true` で、クライアントの表示（チャンピオンセレクトのルーン欄）がすぐ変わるか。
 - `PUT /lol-perks/v1/pages/{id}` が使えるか（使えれば書き込みを 1 回に減らせる）。
 - `ownedPageCount` にプリセットのページが含まれるか。空きの数え方（`isDeletable` のページ数）が合っているか。満杯で POST したときの応答。
@@ -1648,11 +1664,18 @@ export function reasonsPopoverPlacement(
 | `packages/hub/src/runes-integration.test.ts` | scan の偽物を `builds` の偽物に、monitor の deps を §17.7 に |
 | `e2e/electron-runes.spec.ts`、`e2e/lolalytics-server.ts`（新規、テストだけ）、`e2e/fixtures/tls/`（新規）、`e2e/electron.spec.ts`、`e2e/storybook.spec.ts` | §17.16 |
 
-### 17.15 実装メモ（M-045 の途中、2026-11-29）
-（このメモの §17.8・§17.9 は改訂前の番号。今の §17.12（ViewStatus）・§17.13（ヘッダー）にあたる。メモの後の「きっかけの作り直し・DOM が落ち着くのを待つ読み取り・Rescan」は、この改訂（§17.3〜§17.11）で、ページのデータを覗く方法に置き換わった。）
-- 実測（Electron 45.2.2、Linux、`executeJavaScriptInIsolatedWorld`）: 待たされるのは**最初の読み込み（main frame の load。sub-frame の読み込みを含む）が終わるまで**だけ。広告 iframe を 3 秒かけて読み込む fixture では、`dom-ready` で呼んだ最初の呼び出しが `did-finish-load`（約 3.0 秒）まで返らなかった。読み込みが終わった後は、広告 iframe が 1 秒ごとに読み込み直していて `isLoading() === true` の間でも、呼び出しは約 1ms で返った（遅い広告 0 / 0.8 / 3 秒のどれでも）。つまり待ちは `isLoadingMainFrame` ではなく「ページの最初の読み込み」にだけ結びつき、広告の更新はクリック後の読み取りを遅らせない。
-- 実装済み: §17.8（ViewStatus は main frame だけ、`loading` の理由を廃止して `page-failed` と中立の `Reading the page…`）、§17.9（ヘッダーの作り直し、`enemyPicks`、吹き出しの置き場所）。きっかけの作り直し・DOM が落ち着くのを待つ読み取り・Rescan は、読み取りの方法の見直し（保留）のため入れていない。
-- 差異: 敵のアイコンは 300px・QR あり・5 体で 3 体が見える（設計は 4 体）。`did-stop-loading` は ViewStatus には使わないが、monitor の `loaded` のきっかけとして一時的に残している。
+### 17.15 実装メモ（M-045、2026-11-29）
+**実測**（Electron 45.2.2、Linux、`executeJavaScriptInIsolatedWorld`。この方法は使わなくなったので参考）: 待たされるのは最初の読み込み（main frame の load。sub-frame を含む）が終わるまでだけで、その後は広告 iframe が読み込み直していても約 1ms で返った。
+
+**実装した差異**（設計との違いと、その理由）:
+- ヘッダー（§17.13）: 300px・QR あり・5 体で、敵のアイコンは 3 体が見える（設計は 4 体）。300px の Runes の段は、2 つのボタンの文字だけ（アイコンを隠す）にして、`Reload`（アイコンだけ）と ⚠ まで 284px に収めた。`Copy diagnostics` の行のボタンは 480px 未満では隠し、吹き出しの中に同じボタン（`Copy diagnostics`）を足した。
+- `RuneApplyResult`（エラー）に `build` を足した（`page-not-ready` のとき、押した方のビルド。文言の `{Build}` のため）。`RunesApi.reload` と `RuneReloadRequestSchema` は設計どおり。
+- `monitor.current(viewId)` は、URL が LoLalytics のビルドページでなければ `{ error: "not-build-page" }`（`null` は「ビューが無い」）。`apply` はそれを `not-build-page` にする。
+- 予備の取得の理由 `attached-late`: 設定を ON にした時点で見えていなかったビュー（Settings のタブを開いている間は、ふつうこうなる）の最初の読み取りも `attached-late` にする（`shown` のとき、その設定の間に一度も評価していないビューなら）。`navigated` などで評価済みのビューは `no-intercept`。
+- `session.fetch` の応答の `url` は Electron では空のことがあったので、リダイレクトの確認は `response.redirected` のときだけ URL を比べる。
+- E2E: 証明書と鍵（`e2e/fixtures/tls/`、テスト専用）をコミットした。ホストの解決は `--host-resolver-rules`（`lolalytics.com` はローカルのサーバー、ほかは `~NOTFOUND`、127.0.0.1 と localhost は除く）、プロキシは `setProxy({ mode: "direct" })`、証明書は `setCertificateVerifyProc` の指紋の一致だけ。どれもテストのコードだけで、本番のコードにテスト用の切り替えは無い。
+- 保存した本物のページ（`aatrox.html`）の解析は `LOLALYTICS_SAVED_PAGE=<パス>` を付けたときだけ走る（CI では skip）。手元で実行して、win / pick の値が §17.2 のとおりになることを確かめた。fixture（`.state.html`、`.q-data.json`）は `pnpm lolalytics-fixture <保存したページ>` で作る（q-data の fixture は合成）。
+- `jsdom` と `@types/jsdom` は `packages/core` の devDependencies から外した。
 
 ### 17.16 テスト
 **fixture**（`packages/core/src/runes/fixtures/`。合成か、公開ページから作ったもので、個人のデータは無い）:

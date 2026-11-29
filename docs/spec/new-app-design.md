@@ -184,7 +184,7 @@ type Workspace = {
 - 外部ビュー（`ExternalViewManager`）: ビューアごとに 1 つ（`viewer-<id>`）、Live Game に 1 つ（`live-game`）。`attach` で表示と読み込み（同じ URL は `force` のときだけ開き直す）、`navigate` で戻る/進む/再読み込み/既定ブラウザで開く。ページ内の移動（`did-navigate` / `did-navigate-in-page`）も `ViewStatus` で UI に知らせる（QR はその URL を使う。M-013）。右クリックで「Back / Forward / Reload / Copy link address / Open in browser」のメニュー。許可ホスト以外への遷移とポップアップは既定のブラウザに回す。
 - LCU の資格情報: Windows では `LeagueClientUx.exe` のコマンドラインから `--app-port` と `--remoting-auth-token` を読む（PowerShell の `Get-CimInstance Win32_Process`）。取れなければ lockfile（既定のパスと、プロセスの `--install-directory`）。プロセス列挙の失敗はその回の失敗として扱い、次の試行に進む。
 - 接続が切れたら指数バックオフ（2 秒から倍々、上限 60 秒）で再試行する。`lcu.reconnect()` は今の接続を閉じ、バックオフを戻してすぐ試す。`lcu.resync()` は購読中の全パスを GET し直して流す。
-- 読む LCU のパス: `/lol-gameflow/v1/gameflow-phase`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`、`/lol-summoner/v1/current-summoner`（GET と購読）。書き込みは Rune import の 3 つだけ（`POST` / `DELETE /lol-perks/v1/pages`、`PATCH /lol-champ-select/v1/session/my-selection`。毎回、直前にフェーズを GET し直して確かめる。M-044、[rune-import-design.md](./rune-import-design.md)）。外部ビューの LoLalytics ページには、固定の読み取りスクリプトだけを isolated world で実行し、出来事があったときだけ読み直す（ポーリングなし）。
+- 読む LCU のパス: `/lol-gameflow/v1/gameflow-phase`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`、`/lol-summoner/v1/current-summoner`（GET と購読）。書き込みは Rune import の 3 つだけ（`POST` / `DELETE /lol-perks/v1/pages`、`PATCH /lol-champ-select/v1/session/my-selection`。毎回、直前にフェーズを GET し直して確かめる。M-044、[rune-import-design.md](./rune-import-design.md)）。外部ビューではスクリプトを実行しない。Rune import が ON の間だけ、ビューが受け取ったビルドページの HTML と q-data.json を CDP の Fetch ドメインで読み取り（応答は変えない）、URL が変わったときだけ読み直す（読み込みの出来事は使わない。ポーリングなし。M-045）。
 - ウィンドウ: タイトル「LoL Viewer」、1600×900、アイコンは旧版の `assets/icons` を流用する。
 
 ## 6. 更新とリリース（M-018〜M-020）

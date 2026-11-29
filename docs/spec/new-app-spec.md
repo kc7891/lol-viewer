@@ -152,11 +152,12 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 - `Copy URL` はクリップボードへコピーし `Copied to clipboard` を通知する。失敗したら警告を通知する。URL が長すぎて QR にならないときはその旨を出す。
 - 常時重ねては出さない（M-009）。ペインを閉じたり開き直したりしても、QR パネルの開閉は保存しない。
 
-#### Runes の行（M-044、設定 `runeImport`（Settings の Rune import、既定 OFF））
-設定 ON のとき、ペインのヘッダーの 4 段目（`.pane-row.runes-row`）に出る（全ペイン。OFF のときは行が無い）。`[◆ Runes · Highest Win]  Conqueror + Resolve · Flash + Ignite` のように、ボタン、状態のアイコン、1 行の詳細からなる。
-- ボタンは、そのペインが開いている LoLalytics のビルドページ（Highest Win Build / Most Common Build のうち今開いている方）のルーン 9 個とサモナースペル 2 個を League Client に設定する。押したときだけ行う。止められているときは `aria-disabled`（フォーカスとホバーは受ける）。押している間は `Runes…`。
-- ⚠（止める理由）/ ⓘ（注意だけ）にホバー / フォーカスすると、今の理由を全部、決まった順で並べた吹き出しが**行の上向き**に出る（外部ビューに重ならない）。アイコンのクリックで開いたまま固定、Esc と外のクリックで閉じる。詳細の文は先頭の止める理由と `+N`。文言は `core.RUNE_REASON_TEXT`（17 種。設計書 §10.3）。
-- 理由のコード（`tab-not-found`、`summary-not-found`、`validation-failed/primary` など）が出るのは LoLalytics の見た目が変わって読めなくなったとき。`Copy diagnostics` が、件数だけの 1 行（URL はパスだけ、ID も名前も無し）をコピーする。
+#### Runes の行（M-044、M-045、設定 `runeImport`（Settings の Rune import、既定 OFF））
+設定 ON のとき、ペインのヘッダーの grid の `runes` の枠（`.runes-row`。広い幅では 2 段目の右、中くらいでは 3 段目、狭いと 4 段目）に出る（全ペイン。OFF のときは行が無い）。`[◆ Highest Win] [◆ Most Common]  Conqueror + Resolve · Flash + Ignite` のように、2 つのボタン、（読めないときは）`Reload`、状態のアイコン、1 行の詳細からなる。
+- ボタンは 2 つ: `Highest Win` と `Most Common`。押した方のビルドの、ルーン 9 個とサモナースペル 2 個を League Client に設定する。ページが持っている**両方のビルド**を読むので、ページで今どちらのタブが開いていても関係ない。押したときだけ行う。止められているときは `aria-disabled`（フォーカスとホバーは受ける）。押している間は押した方が `Applying…`（両方止まる）。片方のビルドだけ壊れていれば、その方だけ止まり、自分の理由を出す（`Most Common: invalid rune page` など）。共通の止める理由（試合中、チャンピオン違い、ページが満杯、データが読めないなど）は両方を止める。
+- ページのデータが読めないとき（`page-failed`、`fetch-failed`、`state-not-found`、`url-mismatch`、両方のビルドが壊れている）は `Reload`（ページを読み込み直す。試合中でも押せる）が出る。データをまだ読んでいない間は中立の `Reading the page…`（警告なし、ボタンは押せない）。同じ URL の間は最後の結果を出し続け、広告や時間でちらつかない。
+- ⚠（止める理由）/ ⓘ（注意だけ）にホバー / フォーカスすると、今の理由を全部、決まった順で並べた吹き出しが**行の上向き**に出る（外部ビューに重ならない。入らなければヘッダーの上に重ねる）。理由が無いときは、ホバーで両方のビルドの要約を 2 行で出す。アイコンのクリックで開いたまま固定、Esc と外のクリックで閉じる。詳細の文は先頭の止める理由と `+N`（ボタンにホバーすると、そのビルドの要約）。文言は `core.RUNE_REASON_TEXT`（14 種。設計書 §17.9）。
+- 理由のコード（`state-not-found/no-script`、`validation-failed/pick/secondary` など）が出るのは LoLalytics のデータの形が変わって読めなくなったとき。`Copy diagnostics` が、件数だけの 1 行（URL はパスだけ、ID も名前も無し）をコピーする。
 - 押した結果は通知（`core.runeResultMessage`。設計書 §11）。
 
 ### 2.3 Live Game ページ
@@ -176,7 +177,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 | League Client | 接続状態と、`Reconnect`。押すと現在の接続を閉じ、再試行の待ち時間を戻して今すぐ試す。押してから 1.5 秒は `Connecting…` を出してボタンを無効にする。デスクトップ版以外では押せない |
 | Display | UI size（Small / Medium / Large）。**押した瞬間に反映**（再起動不要。M-012）。`Show the QR button on viewers`（既定オン）。オフにすると Viewer pane と Live Game の QR ボタンが消える |
 | In-game overlay | スイッチ `Show the overlay while holding Tab`（`inGameOverlay`、既定オフ、M-034、M-043）。Windows 以外（ブラウザを含む）では「Windows only」と注記する。**押した瞬間に保存して反映**（再起動不要）し、`In-game overlay: on.` / `off.` を通知する。スイッチの直下に「Overlay position」（16:9 の小さな画面に 3×2 のラジオ。Top left〜Bottom right の 6 つ、既定 Bottom left、M-036）。オーバーレイがオフの間は無効で、選んだ瞬間に保存して反映する。Live game data は標準機能なので前提の注記は無い |
-| Rune import | スイッチ `Show a Runes button on LoLalytics build pages`（`runeImport`、既定オフ、M-044）。ペインの Runes の行（§2.2）と LoLalytics のビルドページの読み取り、League Client への書き込み（§3.9）を入れる。説明に「ボタンを押したときだけ書き込み、試合中は書き込まない」と書く。**押した瞬間に保存して反映**（再起動不要）。オフ: Runes の行は無く、main は何も読まず書かず、`runes:apply` は断る |
+| Rune import | スイッチ `Show a Runes button on LoLalytics build pages`（`runeImport`、既定オフ、M-044）。ペインの Runes の行（§2.2）と LoLalytics のビルドページのデータの読み取り（ビューが受け取った応答を覗く。§3.9）、League Client への書き込みを入れる。説明に「ボタンを押したときだけ書き込み、試合中は書き込まない」と書く。**押した瞬間に保存して反映**（再起動不要）。オフ: Runes の行は無く、debugger は付かず、main は何も読まず書かず、`runes:apply` と `runes:reload` は断る |
 | Version | 現在のバージョンとプラットフォーム（例 `0.0.1 (win32)`）。ブラウザ（モック）では `dev` と「Updates are available in the desktop app.」。デスクトップ版では、`Latest version`（確認中は `Checking…`、未確認は `—`）、状態の文、ボタンを出す。状態の文: `Not checked yet.` / `Checking…` / `You have the latest version.` / `A new version is available.` / `Downloading… n%`（進行バー付き）/ `Ready to install. The app restarts.` / 失敗時は短い理由（下記）/ `Update checks are off in this build.`。ボタン: 未確認・最新・失敗のとき `Check for updates`（確認中は無効）、新しい版があるとき `Download`（ダウンロード中は無効）、ダウンロード済みのとき `Restart and update`、無効なビルドでは出さない。詳細は §7 |
 | Debug | チャンピオンを検索して選び、`Add ally` / `Add enemy`。対面表の**その側の最初の空き行**に入れる（レーン適性も重複も見ない）。成功すると結果を表示して入力を消す。その側が埋まっていれば「full」と表示 |
 | Record session | `Start recording` / `Stop` / `Open recordings folder`。LCU のイベントをファイルへ保存する（他のプレイヤーの名前と ID は伏せる）。記録中は経過時間とイベント数を表示。デスクトップ版だけ（PoC で追加した機能） |
@@ -324,11 +325,14 @@ MatchState が届くたびに、次の順に処理する。
 - **書き込み**（`packages/lcu` の `WRITE_ROUTES`、これだけ。汎用の `request()` は無い。本文は zod で検査）: `POST /lol-perks/v1/pages`（名前は `LoL Viewer` 固定）、`DELETE /lol-perks/v1/pages/{id}`（名前が `LoL Viewer` で始まる消せるページだけ。lcu が書き込みの直前にページを GET し直して確かめる）、`PATCH /lol-champ-select/v1/session/my-selection`（スペル）。
 - **試合中は書き込まない**: 各書き込みの直前に `gameflow-phase` を GET し直し、ルーンは None / Lobby / Matchmaking / ReadyCheck / ChampSelect、スペルは ChampSelect でだけ送る（それ以外・不明は拒否。既定は拒否）。ゲームの Live Client Data API のポート（127.0.0.1:2999）が開いているときも送らない（TCP 接続の確認だけ）。1 回の適用は最大 3 回の書き込み（DELETE → POST → PATCH）で、各書き込みの前に確認が走る。
 - **ルーンページ**: `LoL Viewer` の 1 つだけを常に使い回す（DELETE → POST。複数あれば id の最も小さいもの、残りは触らない）。無ければ空きに作り、空きが無ければ何も上書きせず `pages-full`（1 つ空けてもらう）。スペルは今 Flash を置いている側（D / F）を保つ。チャンピオンセレクトで自分のチャンピオンとページが違えば常に止める（`champion-mismatch`）。セレクトの外ではルーンだけ設定する。
-- **読み取り**: main が外部ビューに core の `LOLALYTICS_SCAN_SCRIPT` を isolated world で実行する（読むだけ。外部ビューには preload も Node も渡さない）。結果は zod と構造の検査（core の `readLolalyticsBuild`）を通ったときだけ使う。
-- **事前の検出**: 設定 ON の間、見えている LoLalytics のビルドページを**出来事があったときだけ**読み直す（読み込みの完了、ページ内の移動、そのビューの中のクリック / キー（`input-event` の `mouseUp` / `keyUp`）の 250ms 後と、変わらなければ 1 秒後にもう 1 回、ビューが見えたとき、ウィンドウが戻ったとき、設定を ON にしたとき）。定期的なポーリングはしない。ルーンページの空き（`full` など）は、ON・接続とフェーズの変化・適用の後・（`full` のときだけ）ウィンドウのフォーカスで読む。設定 OFF: 出来事の listener もタイマーも無く、`runes:apply` は `disabled`。
-- **IPC**（本体ウィンドウからだけ）: `runes:set-enabled`、`runes:get-status`、`runes:status`（push）、`runes:apply`。ログは理由が変わったときの 1 行と結果だけ（コードと件数。名前・PUUID・URL のクエリは無し）。
+- **読み取り**（M-045、設計書 §17）: **外部ビューではスクリプトを一切実行しない。** LoLalytics のビルドページの HTML（`<script type="qwik/json">`）とサイトの中の移動で読む `q-data.json` は、Highest Win と Most Common の**両方**のビルドを持つ。設定 ON の間だけ、LoLalytics のビューに `webContents.debugger` を付け、CDP の Fetch ドメインだけを、ビルドページの main frame の文書と `q-data.json` の狭いパターン・応答の段階で使い（`apps/desktop/src/lolalytics-intercept.ts`。送ってよい命令は 5 つだけ）、ビューが受け取った本文を読んで**応答は変えずに流す**（`Fetch.continueRequest`。要求は増えない）。本文は core の純粋な `readLolalyticsState` が解析する（JSON.parse と必要な場所だけの追跡。サイズ・個数の上限つき。ビルドごとに独立に検査。ヘッダーの champion / lane を URL と照合）。覗けなかったとき（設定を ON にしたとき開いていたページ、debugger が付かない・外れた、10 分より古い、適用のとき何も無い）だけ、main がそのビューの session で今の URL を 1 回 `session.fetch` する（ログに理由のコード）。
+- **きっかけ**: そのビューの正規化した URL が変わったとき（main frame の文書の移動 = `did-navigate`、main frame のページ内の移動 = `did-navigate-in-page`）、ビューが見えたとき、ウィンドウが戻ったとき、設定を ON にしたとき、`Reload`。クリック・`input-event`・読み込みの出来事（`did-start-loading` など。広告で出る）は使わない。定期的なポーリングも、タイマーも無い。結果は URL ごとに最大 16 件・10 分キャッシュ。見えていないビューのためには取りに行かない。
+- **ViewStatus** は main frame だけで決める（広告では変わらない）。renderer が読むのは `error`（`page-failed`）だけ。
+- **適用**: 押した方のビルドを、そのビューが表示しているページから覗いたデータ（画面に出ているもの = 書くもの）から取り、もう一度検査して、フェーズ・チャンピオン・ルーンページを読み直してから書く。ルーンの二次ルーンはスロットの順に並べ直す。
+- **ルーンページの空きの検出**: ON・接続とフェーズの変化・適用の後・（`full` のときだけ）ウィンドウのフォーカスで読む。設定 OFF: debugger は付かず、listener もタイマーも読み取りも無く、`runes:apply` / `runes:reload` は断る。
+- **IPC**（本体ウィンドウからだけ）: `runes:set-enabled`、`runes:get-status`、`runes:status`（push）、`runes:apply`（`{ viewId, build }`）、`runes:reload`（`{ viewId }`）。ログは理由が変わったときの 1 行と結果、予備の取得の理由（コードだけ）。名前・PUUID・URL のクエリは無し。
 - **データ**: ルーンの系統・スロット・名前とスペルの名前は Data Dragon から生成（`pnpm champion-data` → `core/data/runes.json`、`spells.json`）。
-- テスト: core の単体（保存した LoLalytics の HTML を jsdom で読む、理由、計画、適用、monitor、readiness、メッセージ）、lcu（門）、fake-lcu、`packages/hub/src/runes-integration.test.ts`、Storybook（`Components/RunesRow` など）、Electron E2E `e2e/electron-runes.spec.ts`。設計: [rune-import-design.md](./rune-import-design.md)。
+- テスト: core の単体（state の fixture の解析と上限、URL の正規化、覗く要求の判定、monitor、readiness、計画、適用、メッセージ）、lcu（門）、fake-lcu、`packages/hub/src/runes-integration.test.ts`、Storybook（`Components/RunesRow`、`Components/ViewerPane` など）、Electron E2E `e2e/electron-runes.spec.ts`（本物の https のローカルサーバー `e2e/lolalytics-server.ts` が lolalytics.com の代わり。ネットワーク不要）。設計: [rune-import-design.md](./rune-import-design.md)。
 
 ### 3.8 Teams の取得（M-038、標準機能 M-043）
 
@@ -1072,7 +1076,7 @@ CI（Linux の Xvfb と偽の LCU）では確かめられないもの。Windows 
 - **ダウンロード**: ページからのダウンロードには専用の処理が無い。Electron の既定の動作になるはず（旧版は未対応）。
 - **Live Client Data API（試合中のゴールド差と補正。M-025〜M-029）**: 本物のゲームの 2999（自己署名の https、Vanguard 環境での接続）、`position` の中身（ランク / ドラフトでは割り当てられたロールのはず。ロールを交換した人は誤る。ブラインド、ARAM、カスタムで `""` になるか）、日本語クライアントの `championName`、ロード画面中の応答（404 か部分的な一覧か）、Smite の内部名、アプリを試合中に起動したときの自分のチームの判定、ミラーで決まらないとき。
 - **インストーラと Vanguard**: 起動中にインストーラを実行したときの挙動、League や Vanguard が動いている状態での入れ替え。
-- **Rune import（M-044）**: 設計書 §14（`POST` の `current: true` で表示がすぐ変わるか、`PUT` が使えるか、`ownedPageCount` の数え方と満杯のときの応答、`my-selection` の PATCH の応答と使えないスペル、フェーズの確認と書き込みの間の数 ms、2999 のポートがロード画面や試合後に開いているか、LoLalytics の Most Common のときの DOM・Qwik のコメントが残るか・vs ページと 300px での見え方・CSP・本物のページでの読み取りの時間・タブ切り替えの再描画の時間、Windows での `input-event`）。CI は切り詰めた fixture と偽の LCU で流れを確かめている。
+- **Rune import（M-044）**: 設計書 §14（`POST` の `current: true` で表示がすぐ変わるか、`PUT` が使えるか、`ownedPageCount` の数え方と満杯のときの応答、`my-selection` の PATCH の応答と使えないスペル、フェーズの確認と書き込みの間の数 ms、2999 のポートがロード画面や試合後に開いているか、LoLalytics の `q-data.json` を Qwik がページ内の移動の前に読むか・`header` があるか、service worker が文書や q-data を返すか、Back / Forward（bfcache）で覗き見に来るか、vs ページと ARAM のデータの形、Windows の本物の Electron で DevTools を開いても debugger が付いたままか（設計書 §17.19））。CI は切り詰めた fixture と偽の LCU で流れを確かめている。
 - **Teams（M-038）**: 本物のカスタムロビーでの `/lol-lobby/v2/lobby`（観戦枠の要素の形は未確認、実機の LCU check では観戦に人を入れられなかった）、観戦枠の人の取得、本物の LCU に断られる速さ（429 / 503 が出る回数と、速さの調整が合うか）、推定ランクの取得にかかる時間（見積もりは 1 人 20〜25 秒）、`recently-played-summoners` の `gameCreationDate` の形（数値か文字列か。両方読む）、Windows でのキャッシュの書き込み（`rename`）、実際の Discord に貼ったときの桁ずれ（フォントによる）。CI は合成のシナリオと偽の LCU で、ここまでの流れ（フラグ、自動取得、キャッシュ、提案、コピー）を確かめている。
 - **更新の実機確認**: 本物の GitHub Release（`app-latest`）からの確認、ダウンロード、再起動後の動作。CI は手元のフィードで確認する（§7.3）。
 - **AppUserModelID、High-DPI**: 明示的な設定はしていない。タスクバーや通知、高 DPI での表示は未確認。

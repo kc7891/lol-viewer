@@ -18,7 +18,7 @@
 - 🔴 注意深くレビューすべき箇所（セキュリティと権限に関わる。変更の影響を丁寧に確認し、PR に理由と影響を書く）: `apps/desktop/`（main / preload / 権限 / パッケージング）, `packages/lcu/`, `.github/workflows/next-ci.yml`
   - `packages/lcu` の書き込みは `WRITE_ROUTES` の 3 つ（ルーンページの作成・アプリのページの削除・サモナースペルの変更。M-044）だけ。汎用の `request()` は作らない。書き込みを足す・広げるときは decisions.md に決定を書き、持ち主の承認を得る
   - LCU への書き込みは、ユーザーがボタンを押したときだけ。**試合中は書き込まない**: `packages/lcu` が書き込みの直前に毎回 gameflow-phase を GET し直し、許可リスト（ルーン: None / Lobby / Matchmaking / ReadyCheck / ChampSelect、スペル: ChampSelect）のフェーズでだけ送る。それ以外と不明なフェーズ、ゲームの Live Client Data API のポートが開いているときは送らない。この確認を外す・緩める変更は 🔴 扱い
-  - 外部ビューに preload や Node 権限を渡さない。iframe は使わない。外部ビューで実行してよいのは core の `LOLALYTICS_SCAN_SCRIPT`（読み取りだけ、isolated world）だけ
+  - 外部ビューに preload や Node 権限を渡さない。iframe は使わない。**外部ビューではスクリプトを一切実行しない。** Rune import（設定 ON）の間だけ、LoLalytics のビューに `webContents.debugger` を付け、CDP の **Fetch ドメインだけ**を、ビルドページの文書と `q-data.json` のパターン・応答の段階で使い、ビューが受け取った本文を読み取る（応答は変えずに `Fetch.continueRequest` で流す。送ってよい命令は `Target.getTargetInfo` / `Fetch.enable` / `Fetch.disable` / `Fetch.getResponseBody` / `Fetch.continueRequest` だけ）。覗けなかったときだけ、main が今の URL のビルドページを 1 回 `session.fetch` してよい。この範囲を広げる変更は 🔴 扱い。
 
 ## データ
 
