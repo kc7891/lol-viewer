@@ -329,6 +329,17 @@ describe("user actions", () => {
     expect(firstEmptyRow(ws, "enemy")).toBeNull();
     expect(run(ws, { type: "debugAdd", side: "enemy", championId: ZED })).toBe(ws);
   });
+
+  it("debugAdd enemy is remembered in debugEnemies (no duplicates, allies not); a new match and refreshMatchup forget it", () => {
+    let ws = run(initialWorkspace(), { type: "debugAdd", side: "ally", championId: THRESH });
+    expect(ws.debugEnemies).toEqual([]);
+    ws = run(ws, { type: "debugAdd", side: "enemy", championId: ZED }, { type: "debugAdd", side: "enemy", championId: JINX }, { type: "debugAdd", side: "enemy", championId: ZED });
+    expect(ws.debugEnemies).toEqual([ZED, JINX]);
+    expect(run(ws, { type: "refreshMatchup" }).debugEnemies).toEqual([]);
+    const first = match(ws, ms({ matchSeq: 1, phase: "ChampSelect" }));
+    expect(first.debugEnemies).toEqual([ZED, JINX]);
+    expect(match(first, ms({ matchSeq: 2, phase: "ChampSelect" })).debugEnemies).toEqual([]);
+  });
 });
 
 describe("derived values", () => {
@@ -342,6 +353,13 @@ describe("derived values", () => {
     expect(enemyPicks({ phase: "ChampSelect", enemies: [] })).toEqual([]);
     expect(enemyPicks({ phase: "InProgress", enemies })).toHaveLength(5);
     for (const phase of ["None", "Lobby", "Matchmaking", "ReadyCheck", ""]) expect(enemyPicks({ phase, enemies })).toEqual([]);
+  });
+
+  it("enemyPicks: debug enemies follow the real ones, are shown in any phase, and count toward the 5", () => {
+    expect(enemyPicks({ phase: "None", enemies: [] }, [ZED, JINX])).toEqual([ZED, JINX]);
+    expect(enemyPicks({ phase: "Lobby", enemies: [THRESH] }, [ZED])).toEqual([ZED]); // the last game's enemies still stay hidden
+    expect(enemyPicks({ phase: "ChampSelect", enemies: [THRESH, ZED] }, [ZED, JINX])).toEqual([THRESH, ZED, JINX]);
+    expect(enemyPicks({ phase: "ChampSelect", enemies: [THRESH, ZED, LEE, JINX] }, [GAREN, ASHE])).toEqual([THRESH, ZED, LEE, JINX, GAREN]);
   });
 
   it("opponentSuggestions: table enemies, else other viewers' champions and opponents (not my own champion)", () => {
