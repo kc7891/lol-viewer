@@ -1,14 +1,18 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { LcuWrite, LcuWriteResult, ProbeResponse, RuneApplyResult } from "@lol-viewer/protocol";
 import { applyLolalyticsBuild, type RuneApplyDeps } from "./apply.ts";
-import type { LolalyticsScan, ScanResult } from "./scan.ts";
-import { scanHtml, withoutSummary } from "./test-helpers.ts";
+import { readLolalyticsState } from "./lolalytics-state.ts";
+import type { CurrentResult } from "./monitor.ts";
+import { PICK_PERKS, stateHtml, WIN_PERKS } from "./test-helpers.ts";
 
-const html = readFileSync(new URL("./fixtures/lolalytics-aatrox-build-win.html", import.meta.url), "utf8");
 const URL_BUILD = "https://lolalytics.com/lol/aatrox/build/?lane=top";
-const okScan = { url: URL_BUILD, raw: scanHtml(html, URL_BUILD) };
-const PERKS = [8010, 9111, 9104, 8299, 8444, 8451, 5008, 5008, 5013];
+const fromHtml = (html: string): CurrentResult => {
+  const r = readLolalyticsState(html, "document", URL_BUILD);
+  if (!r.ok) return { error: r.reason === "url-mismatch" ? "url-mismatch" : "state-not-found", detail: r.detail };
+  return { url: URL_BUILD, championId: r.championId, source: "page", win: r.win, pick: r.pick };
+};
+const okBuilds = fromHtml(stateHtml());
+const PERKS = WIN_PERKS;
 
 const pageRow = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id, name, isEditable: true, isDeletable: true, current: false, primaryStyleId: 8100, subStyleId: 8300, selectedPerkIds: [1, 2, 3, 4, 5, 6, 7, 8, 9], ...over,
@@ -22,7 +26,7 @@ const session = (championId: number, spells: [number, number] = [12, 4]) => ({
 type Setup = {
   phase?: unknown;
   phaseStatus?: number;
-  scan?: ScanResult;
+  builds?: CurrentResult;
   session?: unknown;
   pages?: unknown;
   pagesStatus?: number;
@@ -33,7 +37,7 @@ function deps(s: Setup = {}) {
   const calls: string[] = [];
   const writes: LcuWrite[] = [];
   const d: RuneApplyDeps = {
-    scan: async () => (calls.push("scan"), s.scan ?? okScan),
+    builds: async () => (calls.push("builds"), s.builds === undefined ? okBuilds : s.builds),
     get: async (path): Promise<ProbeResponse> => {
       calls.push(`GET ${path}`);
       const r = (status: number, body: unknown): ProbeResponse => ({ status, ms: 1, body });
@@ -53,9 +57,9 @@ function deps(s: Setup = {}) {
   };
   return { d, calls, writes };
 }
-const run = (s: Setup = {}) => {
+const run = (s: Setup = {}, build: "win" | "pick" = "win") => {
   const x = deps(s);
-  return applyLolalyticsBuild(x.d, { viewId: "viewer-1" }).then((r) => ({ r, ...x }));
+  return applyLolalyticsBuild(x.d, { viewId: "viewer-1", build }).then((r) => ({ r, ...x }));
 };
 const err = (r: RuneApplyResult) => (r.status === "error" ? r : (() => { throw new Error("expected an error"); })());
 
@@ -76,7 +80,7 @@ describe("applyLolalyticsBuild", () => {
     ]);
     expect(calls).toEqual([
       "GET /lol-gameflow/v1/gameflow-phase",
-      "scan",
+      "builds",
       "GET /lol-champ-select/v1/session",
       "GET /lol-perks/v1/pages",
       "GET /lol-perks/v1/inventory",
@@ -96,7 +100,7 @@ describe("applyLolalyticsBuild", () => {
     expect(writes.map((w) => w.route)).toEqual(["createPerkPage", "setSummonerSpells"]);
     expect(r).toMatchObject({ status: "applied", runes: { status: "written", replaced: false } });
   });
-  it("does nothing in a game: no scan, no write", async () => {
+  it("does nothing in a game: the page is not even read, no write", async () => {
     const { r, calls } = await run({ phase: "InProgress" });
     expect(r).toEqual({ status: "error", error: "game-in-progress" });
     expect(calls).toEqual(["GET /lol-gameflow/v1/gameflow-phase"]);
@@ -175,34 +179,33 @@ describe("applyLolalyticsBuild", () => {
     expect(err((await run({ pagesStatus: 500 })).r).error).toBe("lcu-unavailable");
     expect(err((await run({ pages: { nope: 1 } })).r).error).toBe("lcu-unavailable");
   });
-  it("scan outcomes", async () => {
-    expect(await run({ scan: { error: "no-view" } }).then((x) => x.r)).toEqual({ status: "error", error: "no-view" });
-    expect(await run({ scan: { error: "timeout" } }).then((x) => x.r)).toEqual({ status: "error", error: "page-not-ready", pageReason: "scan-failed" });
-    expect(await run({ scan: { url: "https://u.gg/", raw: null } }).then((x) => x.r)).toEqual({ status: "error", error: "not-build-page" });
-    expect(await run({ scan: { url: "https://lolalytics.com/lol/newchamp/build/", raw: okScan.raw } }).then((x) => x.r)).toEqual({
-      status: "error",
-      error: "page-not-ready",
-      pageReason: "unknown-champion",
-    });
+  it("Most Common writes the pick build's runes and spells", async () => {
+    const { r, writes } = await run({ pages: [pageRow(50, "Page A")], inventory: { ownedPageCount: 3 } }, "pick");
+    expect(r).toMatchObject({ status: "applied", build: "pick" });
+    expect(writes[0]).toEqual({ route: "createPerkPage", body: { name: "LoL Viewer", primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: PICK_PERKS, current: true } });
   });
-  it("every page reason is returned with its part and nothing is written", async () => {
-    const broken = (fn: (s: LolalyticsScan) => void): ScanResult => {
-      const raw = JSON.parse(JSON.stringify(okScan.raw)) as LolalyticsScan;
-      fn(raw);
-      return { url: URL_BUILD, raw };
-    };
-    const cases: [ScanResult, string, string | undefined][] = [
-      [{ url: URL_BUILD, raw: scanHtml(withoutSummary(html), URL_BUILD) }, "summary-not-found", undefined],
-      [broken((s) => (s.blocks[0]!.visible = false)), "summary-hidden", undefined],
-      [broken((s) => (s.blocks[0]!.shards![0]![0]!.id = 4999)), "validation-failed", "shards"],
-      [broken((s) => (s.blocks[0]!.secondary = null)), "runes-incomplete", "secondary"],
-      [broken((s) => (s.markers = [])), "summary-not-found", undefined], // no comment: the box after the tabs is needed
-      [broken((s) => ((s.markers = []), (s.activeTabs = []))), "tab-not-found", undefined],
-    ];
-    for (const [scan, reason, part] of cases) {
-      const { r, writes } = await run({ scan });
-      expect(r).toEqual({ status: "error", error: "page-not-ready", pageReason: reason, ...(part ? { part } : {}) });
-      expect(writes).toEqual([]);
-    }
+  it("outcomes of the page", async () => {
+    expect(await run({ builds: null }).then((x) => x.r)).toEqual({ status: "error", error: "no-view" });
+    expect(await run({ builds: { error: "not-build-page" } }).then((x) => x.r)).toEqual({ status: "error", error: "not-build-page" });
+    expect(await run({ builds: { error: "fetch-failed", detail: "http-503" } }).then((x) => x.r)).toEqual({
+      status: "error", error: "page-not-ready", pageReason: "fetch-failed", detail: "http-503",
+    });
+    expect(await run({ builds: { error: "unknown-champion" } }).then((x) => x.r)).toEqual({ status: "error", error: "page-not-ready", pageReason: "unknown-champion" });
+  });
+  it("a broken build is page-not-ready with its part and nothing is written; the other build still works", async () => {
+    const html = stateHtml({ mutate: (o) => { o[Number.parseInt("s", 36)] = 8014; o[Number.parseInt("t", 36)] = 8009; } });
+    const builds = fromHtml(html);
+    const pick = await run({ builds }, "pick");
+    expect(pick.r).toEqual({ status: "error", error: "page-not-ready", pageReason: "validation-failed", part: "secondary", build: "pick" });
+    expect(pick.writes).toEqual([]);
+    expect((await run({ builds }, "win")).r.status).toBe("applied");
+  });
+  it("a build that does not pass the check again is refused (the data is checked right before writing)", async () => {
+    const cur = fromHtml(stateHtml());
+    if (!cur || "error" in cur || !cur.win.ok) throw new Error("fixture");
+    const forged = { ...cur, win: { ok: true as const, build: { ...cur.win.build, perkIds: cur.win.build.perkIds.map((p, i) => (i === 4 ? 4999 : p)) } } };
+    const { r, writes } = await run({ builds: forged });
+    expect(r).toMatchObject({ status: "error", error: "page-not-ready", pageReason: "validation-failed", build: "win" });
+    expect(writes).toEqual([]);
   });
 });

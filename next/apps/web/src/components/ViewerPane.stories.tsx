@@ -76,9 +76,9 @@ export const NoChampion: Story = { render: () => <PaneDemo scene={empty} /> };
 export const NoQrButton: Story = { render: () => <PaneDemo scene={build} qrEnabled={false} /> };
 
 /** Rune import on (M-044): the Runes row is part of the header grid. Aatrox's Highest Win page is ready. */
-export const RunesRowReady: Story = { render: () => <PaneDemo scene={runesScenes.champSelect} runes={{ page: RUNE_PAGE_STATUSES.ready }} /> };
+export const RunesRowReady: Story = { render: () => <PaneDemo scene={runesScenes.champSelect} runes={{ page: RUNE_PAGE_STATUSES.read }} /> };
 /** In game the button stops and the reason says why. */
-export const RunesRowInGame: Story = { render: () => <PaneDemo scene={runesScenes.inGame} runes={{ page: RUNE_PAGE_STATUSES.ready, open: true }} /> };
+export const RunesRowInGame: Story = { render: () => <PaneDemo scene={runesScenes.inGame} runes={{ page: RUNE_PAGE_STATUSES.read, open: true }} /> };
 /** Darius' page lost its rune summary (layout changed), I am Aatrox and the rune pages are full: every reason is listed, above the page. */
 export const RunesRowNotDetected: Story = { render: () => <PaneDemo scene={runesNotDetected} runes={{ page: DARIUS_BROKEN_STATUS, pages: "full", open: true }} /> };
 
@@ -87,7 +87,7 @@ const withOpponent = act(
   scenes.champSelectComplete,
   { type: "setOpponent", id: 1, opponentId: scenes.champSelectComplete.match.enemies[2]! },
 );
-const runesReady = { page: RUNE_PAGE_STATUSES.ready };
+const runesReady = { page: RUNE_PAGE_STATUSES.read };
 export const HeaderWide: Story = { render: () => <PaneDemo scene={withOpponent} width={960} runes={runesReady} /> };
 export const HeaderMedium: Story = { render: () => <PaneDemo scene={withOpponent} width={600} runes={runesReady} /> };
 export const HeaderNarrow: Story = { render: () => <PaneDemo scene={withOpponent} width={300} runes={runesReady} /> };
@@ -100,4 +100,15 @@ export const HeaderNoChampSelect: Story = { render: () => <PaneDemo scene={runes
 /** ARAM: the enemy picks are shown but cannot be pressed. */
 export const HeaderAram: Story = {
   render: () => <PaneDemo scene={act(scenes.champSelectComplete, { type: "setMode", id: 1, mode: "aram" })} width={600} />,
+};
+/** The widest set of things in the narrowest Runes area: both buttons, Reload (icon only) and ⚠. Nothing is cut or overlapped. */
+export const HeaderNarrowReload: Story = {
+  render: () => <PaneDemo scene={withOpponent} width={300} runes={{ page: RUNE_PAGE_STATUSES["state-not-found"] }} />,
+};
+/** One build invalid at the narrowest width. */
+export const HeaderNarrowPartial: Story = {
+  render: () => <PaneDemo scene={withOpponent} width={300} runes={{ page: RUNE_PAGE_STATUSES["read-partial"] }} />,
+};
+export const HeaderWideReload: Story = {
+  render: () => <PaneDemo scene={withOpponent} width={960} runes={{ page: RUNE_PAGE_STATUSES["state-not-found"] }} />,
 };

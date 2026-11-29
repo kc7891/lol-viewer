@@ -1052,12 +1052,12 @@ code {
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
   min-width: 0;
 }
 .runes-btn {
   display: inline-flex;
-  flex: 0 1 auto;
+  flex: none; /* the labels are never cut: the detail text gives way instead */
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
@@ -1088,8 +1088,43 @@ code {
   color: var(--text-3);
   cursor: default;
 }
-.runes-row[data-applying="true"] .runes-btn {
+.runes-row[data-applying] .runes-btn,
+.runes-row[data-reloading] .runes-reload {
   cursor: progress;
+}
+.runes-reload {
+  flex: none;
+  gap: 0.25rem;
+  height: 1.7rem;
+  border: 1px solid var(--line-strong);
+}
+.runes-reload[aria-disabled="true"] {
+  color: var(--text-3);
+  cursor: default;
+}
+/* In a narrow pane the Reload button keeps only its icon (its aria-label stays). */
+@container pane (max-width: 479.98px) {
+  .runes-reload-label {
+    display: none;
+  }
+  .runes-btn {
+    padding: 0 0.5rem;
+  }
+  .runes-btn svg {
+    display: none; /* the label alone: Highest Win + Most Common + Reload + the warning must fit in 284px */
+  }
+  /* No room for it in a row: the popover has the same button. */
+  .runes-row .runes-copy {
+    display: none;
+  }
+}
+.runes-popover-copy {
+  align-self: flex-start;
+  height: 1.5rem;
+  margin-top: 0.1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  font-size: 0.72rem;
 }
 .runes-status {
   display: inline-flex;

@@ -37,8 +37,9 @@ export type ViewerPaneProps = {
   initialPanel?: PanelKind | null;
   /** Setting runeImport (M-044) and a desktop bridge with `runes`: show the Runes row. */
   runeImport?: boolean;
-  /** Stories: the Runes row starts in the "Runes…" state / with its reasons popover open. */
-  initialRunesApplying?: boolean;
+  /** Stories: the Runes row starts in an "Applying…" / "Reloading…" state / with its popover open. */
+  initialRunesApplying?: "win" | "pick" | null;
+  initialRunesReloading?: boolean;
   initialRunesOpen?: boolean;
 };
 
@@ -64,7 +65,8 @@ export function ViewerPane({
   notify,
   initialPanel = null,
   runeImport = false,
-  initialRunesApplying = false,
+  initialRunesApplying = null,
+  initialRunesReloading = false,
   initialRunesOpen = false,
 }: ViewerPaneProps) {
   const bridge = useBridge();
@@ -241,6 +243,7 @@ export function ViewerPane({
             notify={notify}
             copy={(text) => copyText(text, notify)}
             initialApplying={initialRunesApplying}
+            initialReloading={initialRunesReloading}
             initialOpen={initialRunesOpen}
           />
         )}

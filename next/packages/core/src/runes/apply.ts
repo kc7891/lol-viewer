@@ -1,5 +1,6 @@
 /**
- * Pressing Runes (M-044): read everything again (this is the source of truth, not the readiness row), then write.
+ * Pressing Highest Win / Most Common (M-044, M-045): the build is taken from the page data the view shows (the monitor's `current`) and
+ * checked again, then written. The phase, the champion and the rune pages are read again right here.
  * Every write goes through deps.write, which packages/lcu gates (fresh phase GET, Live Client port, app-page check);
  * the phase check here is for a friendly message and for not scanning during a game.
  */
@@ -11,16 +12,18 @@ import type {
   RuneApplyError,
   RuneApplyRequest,
   RuneApplyResult,
+  RunePageReason,
   RunesOutcome,
   SpellsOutcome,
 } from "@lol-viewer/protocol";
 import { RUNE_WRITE_PHASES } from "@lol-viewer/protocol";
 import { arrangeSpells, mySelection, planRunePage } from "./plan.ts";
-import { readLolalyticsBuild, type ScanResult } from "./scan.ts";
-import { parseLolalyticsBuildUrl } from "./url.ts";
+import { validateBuild, type BuildRead } from "./lolalytics-state.ts";
+import type { CurrentResult } from "./monitor.ts";
 
 export type RuneApplyDeps = {
-  scan(): Promise<ScanResult>;
+  /** The builds of the page the view shows now (the monitor's `current`: what the page delivered, or one fetch when there is nothing). */
+  builds(): Promise<CurrentResult>;
   /** connector.probe (GET only) */
   get(path: string): Promise<ProbeResponse>;
   /** connector.write (gated in packages/lcu) */
@@ -55,7 +58,7 @@ function mapFailure(f: WriteFailure): MappedFailure {
   }
 }
 
-export async function applyLolalyticsBuild(deps: RuneApplyDeps, _req: RuneApplyRequest): Promise<RuneApplyResult> {
+export async function applyLolalyticsBuild(deps: RuneApplyDeps, req: RuneApplyRequest): Promise<RuneApplyResult> {
   const err = (error: RuneApplyError, extra: Partial<Extract<RuneApplyResult, { status: "error" }>> = {}): RuneApplyResult => ({
     status: "error",
     error,
@@ -69,16 +72,23 @@ export async function applyLolalyticsBuild(deps: RuneApplyDeps, _req: RuneApplyR
   if (phaseRes.status !== 200 || typeof phase !== "string") return err("lcu-unavailable");
   if (!(RUNE_WRITE_PHASES as readonly string[]).includes(phase)) return err("game-in-progress");
 
-  // 2. the page
-  const scan = await deps.scan();
-  if ("error" in scan) return scan.error === "no-view" ? err("no-view") : err("page-not-ready", { pageReason: "scan-failed" });
-  const target = parseLolalyticsBuildUrl(scan.url);
-  if (!target || scan.raw === null) return err("not-build-page");
-  if (target.championId === null) return err("page-not-ready", { pageReason: "unknown-champion" });
-  const read = readLolalyticsBuild(scan.raw);
-  if (!read.ok) return err("page-not-ready", { pageReason: read.reason, ...(read.part ? { part: read.part } : {}) });
-  const { build } = read;
-  const championId = target.championId;
+  // 2. the page's builds, and the pressed one checked once more
+  const cur = await deps.builds();
+  if (cur === null) return err("no-view");
+  if ("error" in cur && cur.error === "not-build-page") return err("not-build-page");
+  if ("error" in cur) return err("page-not-ready", { pageReason: cur.error as RunePageReason, ...(cur.detail ? { detail: cur.detail as never } : {}) });
+  const chosen: BuildRead = cur[req.build];
+  if (!chosen.ok) return err("page-not-ready", { pageReason: chosen.reason, build: req.build, ...(chosen.part ? { part: chosen.part } : {}) });
+  const b = chosen.build;
+  const again = validateBuild(req.build, {
+    pri: b.perkIds.slice(0, 4),
+    sec: b.perkIds.slice(4, 6),
+    mod: b.perkIds.slice(6, 9),
+    spells: [...b.spellIds],
+  });
+  if (!again.ok) return err("page-not-ready", { pageReason: again.reason, build: req.build, part: again.part });
+  const build = again.build;
+  const championId = cur.championId;
 
   // 3. champ select: my champion must be the page's champion
   let currentSpells: [number, number] | null = null;

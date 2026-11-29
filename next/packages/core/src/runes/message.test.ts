@@ -42,7 +42,10 @@ describe("runeResultMessage", () => {
     expect(m(error("not-connected"))).toEqual(w("Connect to the League Client first."));
     expect(m(error("no-view"))).toEqual(w("The page is not open any more."));
     expect(m(error("not-build-page"))).toEqual(w("Open a LoLalytics build page first."));
-    expect(m(error("page-not-ready", { pageReason: "summary-not-found" }))).toEqual(w("Rune summary not found on this LoLalytics page (the layout may have changed). Nothing was changed."));
+    expect(m(error("page-not-ready", { pageReason: "state-not-found", detail: "no-script" }))).toEqual(w("Couldn't find the build data in this LoLalytics page (the site may have changed). Update LoL Viewer. Nothing was changed."));
+    expect(m(error("page-not-ready", { pageReason: "validation-failed", part: "secondary", build: "pick" }))).toEqual(w("The Most Common runes on this page don't make a valid rune page (the site or the rune data may have changed). Nothing was changed."));
+    expect(m(error("page-not-ready", { pageReason: "fetch-failed", detail: "http-503" }))).toEqual(w("Couldn't load this LoLalytics page's data (HTTP 503). Press Reload to try again. Nothing was changed."));
+    expect(m(error("page-not-ready", { pageReason: "url-mismatch", detail: "lane" }))).toEqual(w("The page's data is for a different lane than its address. Press Reload. Nothing was changed."));
     expect(m(error("champion-mismatch", { pageChampionId: 266, myChampionId: 122 }))).toEqual(w("This page is for Aatrox, but your champion is Darius. Nothing was changed."));
     expect(m(error("game-in-progress"))).toEqual(w("Not available during a game. Nothing was changed."));
     expect(m(error("game-in-progress", { afterDelete: true }))).toEqual(w("A game started while applying: the LoL Viewer rune page was removed and not created again. It will be created on the next apply."));

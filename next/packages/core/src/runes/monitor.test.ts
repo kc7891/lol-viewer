@@ -1,379 +1,421 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ProbeResponse, RunesStatus } from "@lol-viewer/protocol";
-import { createRunesMonitor, RUNES_FOLLOW_UP_MS, RUNES_PAGES_FOCUS_MIN_MS, RUNES_SCAN_DEBOUNCE_MS } from "./monitor.ts";
-import type { ScanResult } from "./scan.ts";
-import { scanHtml, toPickVariant } from "./test-helpers.ts";
+import {
+  createRunesMonitor,
+  RUNES_CACHE_SIZE,
+  RUNES_CACHE_TTL_MS,
+  RUNES_FETCH_MIN_INTERVAL_MS,
+  RUNES_PAGES_FOCUS_MIN_MS,
+  type FetchPageResult,
+  type RunesViewEvent,
+} from "./monitor.ts";
+import { PICK_PERKS, qData, stateHtml, WIN_PERKS } from "./test-helpers.ts";
 
-const html = readFileSync(new URL("./fixtures/lolalytics-aatrox-build-win.html", import.meta.url), "utf8");
-const U = "https://lolalytics.com/lol/aatrox/build/";
-const winScan: ScanResult = { url: U, raw: scanHtml(html, U) };
-const pickScan: ScanResult = { url: U, raw: scanHtml(toPickVariant(html), U) };
+const U = "https://lolalytics.com/lol/aatrox/build/?lane=top";
+const U_JUNGLE = "https://lolalytics.com/lol/aatrox/build/?lane=jungle";
 const flush = async () => {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 
-function setup(opts: { targets?: string[]; scan?: (id: string) => Promise<ScanResult> | ScanResult; pages?: () => ProbeResponse | Promise<ProbeResponse> } = {}) {
+/** The monitor has no timers: the only clock is `now`. Intercepted bodies and fetches resolve when the test says so. */
+function setup(opts: { targets?: string[]; manual?: boolean; pages?: () => ProbeResponse | Promise<ProbeResponse> } = {}) {
   let now = 1_000_000;
-  let nextId = 1;
-  const timers = new Map<number, { at: number; fn: () => void }>();
   const pushed: RunesStatus[] = [];
   const logs: string[] = [];
-  const state = { targets: opts.targets ?? ["viewer-1"], hidden: new Set<string>(), scanResult: winScan as ScanResult, pagesBody: [] as unknown, inventory: { ownedPageCount: 3 } as unknown };
-  const gets: string[] = [];
-  let scans = 0;
+  const state = {
+    targets: opts.targets ?? ["viewer-1"],
+    hidden: new Set<string>(),
+    urls: new Map<string, string>([["viewer-1", U], ["viewer-2", U]]),
+    intercepting: new Set<string>(),
+    pagesBody: [] as unknown,
+    inventory: { ownedPageCount: 3 } as unknown,
+    fetchResult: undefined as FetchPageResult | undefined,
+  };
+  const fetched: string[] = [];
+  const pendingFetch: ((r: FetchPageResult) => void)[] = [];
+  const reloaded: string[] = [];
   const m = createRunesMonitor({
     isTarget: (id) => state.targets.includes(id) && !state.hidden.has(id),
     targets: () => state.targets.filter((id) => !state.hidden.has(id)),
-    scan: async (id) => {
-      scans++;
-      return opts.scan ? opts.scan(id) : state.scanResult;
+    url: (id) => state.urls.get(id) ?? null,
+    intercepting: (id) => state.intercepting.has(id),
+    fetchPage: (url) => {
+      fetched.push(url);
+      if (opts.manual) return new Promise<FetchPageResult>((r) => pendingFetch.push(r));
+      return Promise.resolve(state.fetchResult ?? { status: 200, text: stateHtml({ lane: url.includes("lane=jungle") ? "jungle" : "top" }) });
     },
+    reloadView: (id) => void reloaded.push(id),
     get: async (path) => {
-      gets.push(path);
       if (opts.pages) return opts.pages();
       return { status: 200, ms: 1, body: path.endsWith("inventory") ? state.inventory : state.pagesBody };
     },
     buildPath: (id) => (id === "perkPages" ? "/lol-perks/v1/pages" : "/lol-perks/v1/inventory"),
     push: (s) => pushed.push(s),
     log: (level, msg) => logs.push(`${level} ${msg}`),
-    setTimeout: (fn, ms) => {
-      const id = nextId++;
-      timers.set(id, { at: now + ms, fn });
-      return id;
-    },
-    clearTimeout: (h) => void timers.delete(h as number),
     now: () => now,
   });
-  const advance = async (ms: number) => {
-    const end = now + ms;
-    for (;;) {
-      const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
-      timers.delete(due[0]);
-      now = due[1].at;
-      due[1].fn();
+  return {
+    m, state, pushed, logs, fetched, pendingFetch, reloaded,
+    tick: (ms: number) => void (now += ms),
+    advance: async (ms: number) => {
+      now += ms;
       await flush();
-    }
-    now = end;
-    await flush();
+    },
   };
-  return { m, state, timers, pushed, logs, gets, advance, scans: () => scans };
 }
+const view = (h: ReturnType<typeof setup>, id = "viewer-1") => h.m.status.views[id];
+const winKeystone = (h: ReturnType<typeof setup>, id = "viewer-1") => {
+  const v = view(h, id);
+  return v?.state === "read" && v.win.ok ? v.win.keystoneId : null;
+};
+/** An intercepted body that resolves now. */
+const body = (text: string | null) => Promise.resolve(text);
 
 describe("createRunesMonitor", () => {
-  it("reads nothing without an event: after enabling it scans a target once, then stays silent with no timers", async () => {
+  it("1. an intercepted document shown by navigated: published, no fetch", async () => {
     const h = setup();
     h.m.setEnabled(true);
-    expect(h.timers.size).toBe(1);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.m.stats.scans).toBe(1);
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "ready", build: "win" });
-    await h.advance(60_000);
-    expect(h.m.stats.scans).toBe(1);
-    expect(h.timers.size).toBe(0);
-  });
-  it("no targets: nothing is scanned", async () => {
-    const h = setup({ targets: [] });
-    h.m.setEnabled(true);
-    await h.advance(10_000);
-    expect(h.scans()).toBe(0);
-    expect(h.timers.size).toBe(0);
-  });
-  it("windowShown scans every target once", async () => {
-    const h = setup({ targets: ["viewer-1", "viewer-2"] });
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    expect(h.scans()).toBe(2);
-    h.m.windowShown();
-    await h.advance(5000);
-    expect(h.scans()).toBe(4);
-    expect(h.timers.size).toBe(0);
-  });
-  it.each(["loaded", "navigated", "shown"] as const)("%s: one scan after 250 ms", async (kind) => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    const before = h.scans();
-    h.m.viewEvent("viewer-1", kind);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS - 1);
-    expect(h.scans()).toBe(before);
-    await h.advance(1);
-    expect(h.scans()).toBe(before + 1);
-  });
-  it("five events within 250 ms make one scan (and one timer at most)", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    const before = h.scans();
-    for (let i = 0; i < 5; i++) {
-      h.m.viewEvent("viewer-1", "loaded");
-      expect(h.timers.size).toBe(1);
-      await h.advance(50);
-    }
-    await h.advance(1000);
-    expect(h.scans()).toBe(before + 1);
-  });
-  it("input: scans 250 ms after the last input; a changed result ends it", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    const before = h.scans();
-    h.state.scanResult = pickScan;
-    h.m.viewEvent("viewer-1", "input");
-    await h.advance(200);
-    h.m.viewEvent("viewer-1", "input");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(before + 1);
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ build: "pick" });
-    await h.advance(10_000);
-    expect(h.scans()).toBe(before + 1);
-    expect(h.timers.size).toBe(0);
-  });
-  it("input: an unchanged result is read once more after 1 s, and then never again", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    const before = h.scans();
-    h.m.viewEvent("viewer-1", "input");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(before + 1);
-    expect(h.timers.size).toBe(1);
-    await h.advance(RUNES_FOLLOW_UP_MS);
-    expect(h.scans()).toBe(before + 2);
-    await h.advance(10_000);
-    expect(h.scans()).toBe(before + 2);
-    expect(h.timers.size).toBe(0);
-  });
-  it("input: the follow-up picks up a late redraw", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    h.m.viewEvent("viewer-1", "input");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    h.state.scanResult = pickScan;
-    await h.advance(RUNES_FOLLOW_UP_MS);
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ build: "pick" });
-    expect(h.timers.size).toBe(0);
-  });
-  it("never two scans of one view at the same time; a due scan runs once after the running one", async () => {
-    let release!: () => void;
-    let running = 0;
-    let maxRunning = 0;
-    const h = setup({
-      scan: async () => {
-        running++;
-        maxRunning = Math.max(maxRunning, running);
-        await new Promise<void>((r) => (release = r));
-        running--;
-        return winScan;
-      },
-    });
-    h.m.setEnabled(true);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS); // scan 1 starts and hangs
-    h.m.viewEvent("viewer-1", "loaded");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS); // due while scan 1 runs
-    h.m.viewEvent("viewer-1", "loaded");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS); // due again: still only one mark
-    expect(h.m.stats.scans).toBe(1);
-    release();
     await flush();
+    h.fetched.length = 0;
+    const f0 = h.m.stats.fetches;
+    h.state.intercepting.add("viewer-1");
+    h.m.intercepted("viewer-1", "document", U, body(stateHtml()));
+    h.m.viewEvent("viewer-1", "navigated");
     await flush();
-    expect(h.m.stats.scans).toBe(2);
-    release();
-    await h.advance(5000);
-    expect(h.m.stats.scans).toBe(2);
-    expect(maxRunning).toBe(1);
+    expect(view(h)).toMatchObject({ state: "read", source: "page", championId: 266 });
+    expect(h.m.stats.fetches).toBe(f0);
+    expect(h.m.stats.intercepted).toBe(1);
   });
-  it("hidden cancels the schedule and keeps the state; destroyed also removes the view and tells the renderer", async () => {
+  it("2. an URL with no data: exactly one fallback fetch (no-intercept when intercepting, no-debugger when not)", async () => {
     const h = setup();
     h.m.setEnabled(true);
-    await h.advance(1000);
-    h.m.viewEvent("viewer-1", "input");
-    expect(h.timers.size).toBe(1);
-    h.m.viewEvent("viewer-1", "hidden");
-    expect(h.timers.size).toBe(0);
-    await h.advance(5000);
-    expect(h.m.stats.scans).toBe(1);
-    expect(h.m.status.views["viewer-1"]).toBeDefined();
-    h.m.viewEvent("viewer-1", "loaded");
-    h.m.viewEvent("viewer-1", "destroyed");
-    expect(h.timers.size).toBe(0);
-    expect(h.m.status.views).toEqual({});
-    expect(h.pushed.at(-1)?.views).toEqual({});
-    await h.advance(5000);
-    expect(h.m.stats.scans).toBe(1);
+    await flush();
+    expect(h.fetched).toEqual([U]); // attached-late
+    expect(h.logs).toContain("info fallback reason=attached-late");
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.state.intercepting.add("viewer-1");
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(h.fetched).toEqual([U, U_JUNGLE]);
+    expect(h.logs).toContain("info fallback reason=no-intercept");
+    h.state.intercepting.delete("viewer-1");
+    h.state.urls.set("viewer-1", "https://lolalytics.com/lol/aatrox/build/?lane=top&tier=gold");
+    h.m.viewEvent("viewer-1", "in-page");
+    await flush();
+    expect(h.logs).toContain("info fallback reason=no-debugger");
+    expect(h.m.stats.fetches).toBe(3);
   });
-  it("does not scan a view that is no longer a target when the timer is due", async () => {
+  it("3. a body still being read: navigated waits for it (no fetch)", async () => {
     const h = setup();
     h.m.setEnabled(true);
-    await h.advance(1000);
-    h.m.viewEvent("viewer-1", "loaded");
+    await flush();
+    const f0 = h.m.stats.fetches;
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    let release!: (t: string | null) => void;
+    h.m.intercepted("viewer-1", "document", U_JUNGLE, new Promise<string | null>((r) => (release = r)));
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(view(h)?.url).toBe(U); // still the old page's data
+    release(stateHtml({ lane: "jungle" }));
+    await flush();
+    expect(view(h)?.url).toBe(U_JUNGLE);
+    expect(h.m.stats.fetches).toBe(f0);
+  });
+  it("3b. an intercepted body that could not be read (null): the fallback is used", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.state.intercepting.add("viewer-1");
+    h.m.intercepted("viewer-1", "document", U_JUNGLE, body(null));
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(h.fetched).toContain(U_JUNGLE);
+    expect(h.logs).toContain("info fallback reason=no-intercept");
+  });
+  it("4. a q-data prefetch of another URL does not change the view; the later in-page move uses it (no fetch)", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const f0 = h.m.stats.fetches;
+    const before = JSON.stringify(view(h));
+    h.m.intercepted("viewer-1", "q-data", U_JUNGLE, body(qData()));
+    await flush();
+    expect(JSON.stringify(view(h))).toBe(before);
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.m.viewEvent("viewer-1", "in-page");
+    await flush();
+    expect(view(h)).toMatchObject({ url: U_JUNGLE, state: "read" });
+    expect(winKeystone(h)).toBe(8010);
+    const v = view(h);
+    expect(v?.state === "read" && v.win.ok && v.win.keystoneId).toBe(8010);
+    expect(h.m.stats.fetches).toBe(f0);
+  });
+  it("5. an in-page move to the same normalized URL does nothing", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const f0 = h.m.stats.fetches;
+    const pushes = h.pushed.length;
+    h.state.urls.set("viewer-1", `${U}&utm_source=x#top`);
+    h.m.viewEvent("viewer-1", "in-page");
+    await flush();
+    expect(h.m.stats.fetches).toBe(f0);
+    expect(h.pushed.length).toBe(pushes);
+  });
+  it("6. a view that is not shown is not fetched; shown does it once, and only when needed", async () => {
+    const h = setup();
     h.state.hidden.add("viewer-1");
-    await h.advance(1000);
-    expect(h.m.stats.scans).toBe(1);
-  });
-  it("setting off: empty state pushed, timers gone, later events ignored; a scan in flight is dropped", async () => {
-    let release!: (r: ScanResult) => void;
-    const h = setup({ scan: () => new Promise<ScanResult>((r) => (release = r)) });
     h.m.setEnabled(true);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    h.m.viewEvent("viewer-1", "input");
+    await flush();
+    expect(h.fetched).toEqual([]);
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.m.viewEvent("viewer-1", "navigated");
+    h.m.viewEvent("viewer-1", "in-page");
+    await flush();
+    expect(h.fetched).toEqual([]);
+    h.state.hidden.delete("viewer-1");
+    h.m.viewEvent("viewer-1", "shown");
+    await flush();
+    expect(h.fetched).toEqual([U_JUNGLE]);
+    h.m.viewEvent("viewer-1", "shown");
+    h.m.windowShown();
+    await flush();
+    expect(h.fetched).toEqual([U_JUNGLE]); // it has a result: used as is
+  });
+  it("6c. a view that was hidden when the setting turned on is read when shown: reason attached-late; one that navigated while hidden: not", async () => {
+    const h = setup({ targets: ["viewer-1", "viewer-2"] });
+    h.state.hidden.add("viewer-1");
+    h.state.hidden.add("viewer-2");
+    h.m.setEnabled(true);
+    h.state.urls.set("viewer-2", U_JUNGLE);
+    h.state.intercepting.add("viewer-2");
+    h.m.viewEvent("viewer-2", "navigated"); // navigated while hidden: remembered
+    h.state.hidden.delete("viewer-1");
+    h.state.hidden.delete("viewer-2");
+    h.m.viewEvent("viewer-1", "shown");
+    h.m.viewEvent("viewer-2", "shown");
+    await flush();
+    expect(h.logs).toContain("info fallback reason=attached-late");
+    expect(h.logs).toContain("info fallback reason=no-intercept");
+    expect(h.fetched).toEqual([U, U_JUNGLE]);
+  });
+  it("7. setting off: events and bodies are ignored, nothing is fetched; on: one fetch per shown view (attached-late)", async () => {
+    const h = setup({ targets: ["viewer-1", "viewer-2"] });
+    h.m.viewEvent("viewer-1", "navigated");
+    h.m.intercepted("viewer-1", "document", U, body(stateHtml()));
+    await h.m.reload("viewer-1");
+    expect(await h.m.current("viewer-1")).toBeNull();
+    await flush();
+    expect(h.fetched).toEqual([]);
+    expect(h.m.stats.intercepted).toBe(0);
+    h.m.setEnabled(true);
+    await flush();
+    expect(h.fetched).toEqual([U]); // the same URL: one in-flight fetch shared by both views
+    expect(view(h, "viewer-1")).toBeDefined();
+    expect(view(h, "viewer-2")).toBeDefined();
     h.m.setEnabled(false);
-    expect(h.timers.size).toBe(0);
     expect(h.pushed.at(-1)).toEqual({ enabled: false, pages: "unknown", views: {} });
-    release(winScan);
+    h.m.viewEvent("viewer-1", "navigated");
+    h.m.windowShown();
+    await flush();
+    expect(h.fetched).toEqual([U]);
+  });
+  it("8. interceptionLost: the next URL change without data uses the fallback (no-debugger)", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    h.state.intercepting.add("viewer-1");
+    h.m.interceptionLost("viewer-1");
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.m.viewEvent("viewer-1", "in-page");
+    await flush();
+    expect(h.logs).toContain("info fallback reason=no-debugger");
+  });
+  it("9. reload: intercepting -> the page is reloaded, no fetch, the state is cleared (reading)", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const f0 = h.m.stats.fetches;
+    h.state.intercepting.add("viewer-1");
+    await h.m.reload("viewer-1");
+    expect(h.reloaded).toEqual(["viewer-1"]);
+    expect(h.m.stats.fetches).toBe(f0);
+    expect(view(h)).toBeUndefined();
+    h.m.intercepted("viewer-1", "document", U, body(stateHtml()));
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(view(h)).toMatchObject({ state: "read", source: "page" });
+  });
+  it("9b. reload: not intercepting -> one fetch, whatever the 10 s limit", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    await h.m.reload("viewer-1");
+    await h.m.reload("viewer-1");
+    expect(h.m.stats.fetches).toBe(3);
+    expect(h.logs.filter((l) => l.includes("reason=reload"))).toHaveLength(2);
+    expect(h.reloaded).toEqual([]);
+  });
+  it("10. documentStatus: the failure is shown, nothing is fetched", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const f0 = h.m.stats.fetches;
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.m.documentStatus("viewer-1", U_JUNGLE, 503);
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(view(h)).toMatchObject({ state: "unavailable", reason: "fetch-failed", detail: "http-503", url: U_JUNGLE });
+    expect(h.m.stats.fetches).toBe(f0);
+  });
+  it("11. the fetch limit (10 s per URL), the LRU of 16 and the 10 minute age", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    // a failed fetch answers the same URL again within 10 s from the cache
+    h.state.fetchResult = { status: 503, text: "" };
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(view(h)).toMatchObject({ reason: "fetch-failed", detail: "http-503" });
+    // 10 minutes later the data is stale: the page is fetched again (reason stale)
+    h.state.fetchResult = undefined;
+    h.tick(RUNES_CACHE_TTL_MS + 1);
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(h.logs).toContain("info fallback reason=stale");
+    expect(view(h)).toMatchObject({ state: "read" });
+    // LRU: more than 16 URLs push the oldest out
+    for (let i = 0; i < RUNES_CACHE_SIZE + 2; i++) h.m.intercepted("viewer-1", "q-data", `https://lolalytics.com/lol/aatrox/build/?lane=top&patch=${i}`, body(qData()));
+    await flush();
+    const f = h.m.stats.fetches;
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(h.m.stats.fetches).toBe(f); // evicted, but fetched less than 10 s ago: not again
+    expect(view(h)).toMatchObject({ reason: "fetch-failed", detail: "network" });
+    h.tick(RUNES_FETCH_MIN_INTERVAL_MS + 1);
+    h.state.urls.set("viewer-1", `${U_JUNGLE}&x=1`); // another URL
+    h.m.viewEvent("viewer-1", "navigated");
+    await flush();
+    expect(h.m.stats.fetches).toBe(f + 1);
+    expect(RUNES_FETCH_MIN_INTERVAL_MS).toBe(10_000);
+  });
+  it("12. current: what the page delivered is used however old; without data it fetches once (apply)", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    h.m.intercepted("viewer-1", "document", U, body(stateHtml()));
+    await flush();
+    h.tick(60 * 60_000);
+    const f0 = h.m.stats.fetches;
+    const cur = await h.m.current("viewer-1");
+    expect(cur).toMatchObject({ source: "page", championId: 266 });
+    expect(h.m.stats.fetches).toBe(f0);
+    h.state.urls.set("viewer-1", U_JUNGLE);
+    const cur2 = await h.m.current("viewer-1");
+    expect(cur2).toMatchObject({ source: "fetch", url: U_JUNGLE });
+    expect(h.m.stats.fetches).toBe(f0 + 1);
+    expect(h.logs).toContain("info fallback reason=apply");
+    h.state.urls.set("viewer-1", "https://u.gg/");
+    expect(await h.m.current("viewer-1")).toEqual({ error: "not-build-page" });
+    h.state.urls.set("viewer-1", "https://lolalytics.com/lol/newchamp/build/");
+    expect(await h.m.current("viewer-1")).toEqual({ error: "unknown-champion" });
+    h.state.urls.delete("viewer-1");
+    expect(await h.m.current("viewer-1")).toBeNull();
+  });
+  it("12b. an unknown champion is a reason from the URL: nothing is fetched", async () => {
+    const h = setup();
+    h.state.urls.set("viewer-1", "https://lolalytics.com/lol/newchamp/build/");
+    h.m.setEnabled(true);
+    await flush();
+    expect(h.fetched).toEqual([]);
+    expect(view(h)).toMatchObject({ state: "unavailable", reason: "unknown-champion" });
+  });
+  it("13. one fetch per URL at a time", async () => {
+    const h = setup({ manual: true, targets: ["viewer-1", "viewer-2"] });
+    h.m.setEnabled(true);
+    await flush();
+    expect(h.fetched).toEqual([U]);
+    h.pendingFetch[0]!({ status: 200, text: stateHtml() });
+    await flush();
+    expect(view(h, "viewer-1")).toMatchObject({ state: "read", source: "fetch" });
+    expect(view(h, "viewer-2")).toMatchObject({ state: "read", source: "fetch" });
+  });
+  it("a read that finishes after the setting was switched off is dropped", async () => {
+    const h = setup({ manual: true });
+    h.m.setEnabled(true);
+    await flush();
+    h.m.setEnabled(false);
+    h.pendingFetch[0]!({ status: 200, text: stateHtml() });
     await flush();
     expect(h.m.status).toEqual({ enabled: false, pages: "unknown", views: {} });
-    h.m.viewEvent("viewer-1", "loaded");
-    h.m.windowShown();
-    h.m.lcuChanged();
-    h.m.windowFocused();
-    h.m.afterApply("viewer-1");
-    await h.advance(10_000);
-    expect(h.timers.size).toBe(0);
-    expect(h.m.stats.scans).toBe(1);
+  });
+  it("loading events do not exist for the monitor", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const f0 = h.m.stats.fetches;
+    const pushes = h.pushed.length;
+    for (const kind of ["loaded", "input", "did-start-loading"]) h.m.viewEvent("viewer-1", kind as RunesViewEvent);
+    await flush();
+    expect(h.m.stats.fetches).toBe(f0);
+    expect(h.pushed.length).toBe(pushes);
+  });
+  it("no timers, no polling: time passing reads nothing", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const f0 = h.m.stats.fetches;
+    for (let i = 0; i < 5; i++) {
+      h.tick(10 * 60_000);
+      await flush();
+    }
+    expect(h.m.stats.fetches).toBe(f0);
     expect(h.m.stats.pageReads).toBe(1);
   });
-  it("setting off then on again: a scan left over from before does not clear the new scan's in-flight flag", async () => {
-    const pending: ((r: ScanResult) => void)[] = [];
-    const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
-    h.m.setEnabled(true);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(1); // A, in flight
-    h.m.setEnabled(false);
-    h.m.setEnabled(true);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(2); // B, in flight
-    pending[0]!(winScan); // A settles late: it is dropped and must not free B's slot
-    await flush();
-    h.m.viewEvent("viewer-1", "loaded");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(2); // still one at a time: the due scan waits for B
-    pending[1]!(winScan);
-    await flush();
-    expect(h.scans()).toBe(3); // and runs once B is done
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "ready" });
-  });
-  it("setting off then on again: a pages read left over from before does not clear the new read's in-flight flag", async () => {
-    const pending: ((r: ProbeResponse) => void)[] = [];
-    const h = setup({ pages: () => new Promise<ProbeResponse>((r) => pending.push(r)) });
+  it("destroyed removes the view and tells the renderer; hidden keeps the state", async () => {
+    const h = setup();
     h.m.setEnabled(true);
     await flush();
-    expect(h.m.stats.pageReads).toBe(1); // A
-    h.m.setEnabled(false);
-    h.m.setEnabled(true);
-    await flush();
-    expect(h.m.stats.pageReads).toBe(2); // B
-    pending[0]!({ status: 500, ms: 1, body: null }); // A settles (no second read): dropped
-    await flush();
-    h.m.lcuChanged();
-    await flush();
-    expect(h.m.stats.pageReads).toBe(2); // waits for B instead of running beside it
-  });
-  it("a view destroyed and re-created under the same id while a scan runs keeps the new view's rescan", async () => {
-    const pending: ((r: ScanResult) => void)[] = [];
-    const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
-    h.m.setEnabled(true);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(1); // old view
+    h.m.viewEvent("viewer-1", "hidden");
+    expect(view(h)).toBeDefined();
     h.m.viewEvent("viewer-1", "destroyed");
-    h.m.viewEvent("viewer-1", "loaded"); // the new view with the same id
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(2); // not lost behind the old view's scan
-    pending[0]!(winScan); // the old view's answer is dropped
-    await flush();
-    expect(h.m.status.views["viewer-1"]).toBeUndefined();
-    pending[1]!(pickScan);
-    await flush();
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "ready", build: "pick" });
-  });
-  it("a due rescan queued behind a running scan of the same generation still runs", async () => {
-    const pending: ((r: ScanResult) => void)[] = [];
-    const h = setup({ scan: () => new Promise<ScanResult>((r) => pending.push(r)) });
-    h.m.setEnabled(true);
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    h.m.viewEvent("viewer-1", "loaded");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(1);
-    pending[0]!(winScan);
-    await flush();
-    expect(h.scans()).toBe(2);
-  });
-  it("navigated: one scan after 250 ms and, always, one follow-up after 1 s that picks up a late redraw", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    const before = h.scans();
-    h.state.scanResult = winScan; // Qwik has not redrawn yet: the old champion's runes
-    h.m.viewEvent("viewer-1", "navigated");
-    await h.advance(RUNES_SCAN_DEBOUNCE_MS);
-    expect(h.scans()).toBe(before + 1);
-    expect(h.timers.size).toBe(1);
-    h.state.scanResult = pickScan; // the redraw
-    await h.advance(RUNES_FOLLOW_UP_MS);
-    expect(h.scans()).toBe(before + 2);
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ build: "pick" });
-    await h.advance(60_000);
-    expect(h.scans()).toBe(before + 2); // once, never a loop
-    expect(h.timers.size).toBe(0);
-  });
-  it.each(["loaded", "navigated", "input", "shown"] as const)("%s on a hidden view or a minimized window sets no timer", async (kind) => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    h.state.hidden.add("viewer-1"); // not a target: hidden, cached, or the window is minimized
-    h.m.viewEvent("viewer-1", kind);
-    expect(h.timers.size).toBe(0);
-    h.state.hidden.delete("viewer-1");
-    h.m.viewEvent("viewer-1", "loaded");
-    expect(h.timers.size).toBe(1);
-    h.state.hidden.add("viewer-1");
-    h.m.viewEvent("viewer-1", kind); // a pending timer from before goes too
-    expect(h.timers.size).toBe(0);
-    await h.advance(5000);
-    expect(h.scans()).toBe(1);
-  });
-  it("dispose cancels everything", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    h.m.viewEvent("viewer-1", "input");
-    h.m.dispose();
-    expect(h.timers.size).toBe(0);
-  });
-  it("sends and logs only on a change", async () => {
-    const h = setup();
-    h.m.setEnabled(true);
-    await h.advance(1000);
-    const pushes = h.pushed.length;
-    const logs = h.logs.length;
-    h.m.viewEvent("viewer-1", "loaded");
-    await h.advance(1000);
-    expect(h.pushed.length).toBe(pushes);
-    expect(h.logs.length).toBe(logs);
-    expect(h.logs).toContain("info viewer-1 ready build=win champion=266");
-    h.state.scanResult = { url: U, raw: { ...(winScan as { raw: object }).raw, blocks: [] } };
-    h.m.viewEvent("viewer-1", "loaded");
-    await h.advance(1000);
-    expect(h.pushed.length).toBe(pushes + 1);
-    expect(h.m.status.views["viewer-1"]).toMatchObject({ state: "unavailable", reason: "summary-not-found" });
-    const line = h.logs.at(-1)!;
-    expect(line.startsWith("warn viewer-1 /lol/aatrox/build/ summary-not-found markers=win")).toBe(true);
+    expect(h.m.status.views).toEqual({});
+    expect(h.pushed.at(-1)?.views).toEqual({});
   });
   it("a page that is no longer a build page removes the view", async () => {
     const h = setup();
     h.m.setEnabled(true);
-    await h.advance(1000);
-    h.state.scanResult = { url: "https://lolalytics.com/lol/aatrox/counters/", raw: null };
+    await flush();
+    h.state.urls.set("viewer-1", "https://lolalytics.com/lol/aatrox/counters/");
     h.m.viewEvent("viewer-1", "navigated");
-    await h.advance(1000);
+    await flush();
     expect(h.m.status.views).toEqual({});
   });
-  it("a scan that throws is a failed scan, not a crash", async () => {
-    const h = setup({ scan: () => Promise.reject(new Error("boom")) });
+  it("sends and logs only on a change, codes and counts only", async () => {
+    const h = setup();
     h.m.setEnabled(true);
-    await h.advance(1000);
-    expect(h.m.status.views).toEqual({}); // no URL known: nothing to say about it
+    await flush();
+    const pushes = h.pushed.length;
+    h.m.intercepted("viewer-1", "document", U, body(stateHtml()));
+    await flush();
+    expect(h.pushed.length).toBe(pushes + 1); // fetch -> page: the source changed
+    h.m.intercepted("viewer-1", "document", U, body(stateHtml()));
+    await flush();
+    expect(h.pushed.length).toBe(pushes + 1);
+    for (const l of h.logs) expect(l).not.toMatch(/\?lane|8010|Aatrox/);
+    expect(h.logs.some((l) => l.includes("source=page objs=48 candidates=1 checked=header win=ok pick=ok"))).toBe(true);
+  });
+  it("the builds are the fixture's values", async () => {
+    const h = setup();
+    h.m.setEnabled(true);
+    await flush();
+    const cur = await h.m.current("viewer-1");
+    if (!cur || "error" in cur) throw new Error("expected builds");
+    expect(cur.win.ok && cur.win.build.perkIds).toEqual(WIN_PERKS);
+    expect(cur.pick.ok && cur.pick.build.perkIds).toEqual(PICK_PERKS);
   });
 
   describe("the pages state", () => {
@@ -393,7 +435,6 @@ describe("createRunesMonitor", () => {
       h.m.afterApply("viewer-1");
       await h.advance(1000);
       expect(h.m.stats.pageReads).toBe(3);
-      expect(h.m.stats.scans).toBe(2);
     });
     it("windowFocused re-reads only while full, at most every 5 s", async () => {
       const h = setup();
