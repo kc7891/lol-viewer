@@ -3,11 +3,11 @@
  * derived from a sequence of MatchState snapshots plus user actions (M-011).
  * Pure: no I/O, no clock, no randomness. See docs/spec/new-app-design.md §3.
  */
-import { LANES, type Lane, type LivePlayer, type MatchState, type SelfPick } from "@lol-viewer/protocol";
+import { IN_GAME_PHASES, LANES, type Lane, type LivePlayer, type MatchState, type SelfPick } from "@lol-viewer/protocol";
 import { getChampion } from "./champions.ts";
 
 export const MAX_VIEWERS = 20;
-export const MAX_QUICK_PICKS = 5;
+export const MAX_ENEMY_PICKS = 5;
 
 export type ViewerMode = "build" | "counter" | "aram";
 export type Side = "ally" | "enemy";
@@ -363,11 +363,13 @@ function tableEnemies(ws: Workspace): number[] {
   return distinct(ws.rows.map((r) => r.enemy));
 }
 
-/** Up to 5 table enemies (row order) offered as one-click opponents; the current opponent is left out. */
-export function quickPicks(ws: Workspace, viewer: Pick<Viewer, "opponentId">): number[] {
-  return tableEnemies(ws)
-    .filter((id) => id !== viewer.opponentId)
-    .slice(0, MAX_QUICK_PICKS);
+/**
+ * The enemies who have locked in, in pick order (theirTeam order), at most 5: what the pane header offers as one-click opponents.
+ * Only in champ select and in game (a lobby must not show the last game's enemies). Blind pick shows none until the game starts.
+ */
+export function enemyPicks(match: Pick<MatchState, "phase" | "enemies">): number[] {
+  const live = match.phase === "ChampSelect" || (IN_GAME_PHASES as readonly string[]).includes(match.phase);
+  return live ? distinct(match.enemies).slice(0, MAX_ENEMY_PICKS) : [];
 }
 
 /**

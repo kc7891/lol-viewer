@@ -1,8 +1,8 @@
-import { useState, type Dispatch } from "react";
+import { useState, type CSSProperties, type Dispatch } from "react";
 import {
   getChampion,
   opponentSuggestions,
-  quickPicks,
+  enemyPicks,
   viewerUrl,
   type Viewer,
   type ViewerMode,
@@ -10,7 +10,7 @@ import {
   type WorkspaceAction,
 } from "@lol-viewer/core";
 import type { Lane, ViewCommand } from "@lol-viewer/protocol";
-import { useBridge, useViewStatus } from "../bridge/context.tsx";
+import { useBridge, useMatchState, useViewStatus } from "../bridge/context.tsx";
 import { IconBack, IconChevron, IconClose, IconExternal, IconForward, IconQr, IconRefresh } from "../ui/icons.tsx";
 import { LANE_LABEL, MODES, MODE_LABEL } from "../ui/labels.ts";
 import { ChampionIcon } from "./ChampionIcon.tsx";
@@ -70,6 +70,7 @@ export function ViewerPane({
   const bridge = useBridge();
   const viewId = viewIdOf(viewer);
   const status = useViewStatus(viewId);
+  const match = useMatchState();
   const [panel, setPanel] = useState<PanelKind | null>(initialPanel);
 
   const champ = getChampion(viewer.championId);
@@ -90,7 +91,8 @@ export function ViewerPane({
     else if (currentUrl) window.open(currentUrl, "_blank", "noopener,noreferrer");
   };
 
-  const picks = quickPicks(ws, viewer);
+  const enemies = enemyPicks(match);
+  const enemiesMin = enemies.length === 0 ? 0 : enemies.length * 24 + (enemies.length - 1) * 2;
   const set = (a: WorkspaceAction) => dispatch(a);
   const pickChampion = (id: number | null) => {
     if (id != null) set({ type: "setChampion", id: viewer.id, championId: id });
@@ -113,8 +115,8 @@ export function ViewerPane({
       data-highlight={highlighted ? "true" : undefined}
       data-mode={viewer.mode}
     >
-      <header className="pane-head">
-        <div className="pane-row">
+      <header className="pane-head" data-runes={runeImport ? "true" : undefined} style={{ "--enemies-min": `${enemiesMin}px` } as CSSProperties}>
+        <div className="ph-ident">
           <button
             type="button"
             className="select-btn"
@@ -141,50 +143,21 @@ export function ViewerPane({
             <span className={opp ? "label" : "label placeholder"}>{opp ? opp.name : "Opponent"}</span>
             <IconChevron size={12} />
           </button>
-          <span className="spacer" />
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Close viewer"
-            title="Close viewer"
-            onClick={() => set({ type: "closeViewer", id: viewer.id })}
-          >
-            <IconClose />
-          </button>
         </div>
-        <div className="pane-row">
-          <div className="seg" role="group" aria-label="Page type">
-            {MODES.map((m: ViewerMode) => (
-              <button key={m} type="button" aria-pressed={viewer.mode === m} onClick={() => set({ type: "setMode", id: viewer.id, mode: m })}>
-                {MODE_LABEL[m]}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="select-btn lane"
-            aria-label="Lane"
-            aria-expanded={effective === "lane"}
-            data-active={effective === "lane"}
-            disabled={aram}
-            onClick={() => toggle("lane")}
-          >
-            <span className={viewer.lane ? "label" : "label placeholder"}>{viewer.lane ? LANE_LABEL[viewer.lane] : "Any lane"}</span>
-            <IconChevron size={12} />
-          </button>
-        </div>
-        <div className="pane-row foot-row">
-          <div className="quick-picks" role="group" aria-label="Quick opponents" data-empty={picks.length === 0 ? "true" : undefined}>
-            {picks.length > 0 && <span className="quick-vs" aria-hidden="true">vs</span>}
-            {picks.map((id) => {
+        {enemies.length > 0 ? (
+          <div className="enemy-picks" role="group" aria-label="Enemy picks">
+            {enemies.map((id) => {
               const c = getChampion(id);
+              const name = c?.name ?? "?";
+              const current = id === viewer.opponentId;
               return (
                 <button
                   key={id}
                   type="button"
-                  className="quick-pick"
-                  title={`Set ${c?.name ?? "?"} as opponent`}
-                  aria-label={`Set ${c?.name ?? "?"} as opponent`}
+                  className="enemy-pick"
+                  aria-label={`Set ${name} as opponent`}
+                  aria-pressed={current}
+                  title={current ? `${name} (current opponent)` : `Set ${name} as opponent`}
                   disabled={aram}
                   onClick={() => pickOpponent(id)}
                 >
@@ -193,7 +166,10 @@ export function ViewerPane({
               );
             })}
           </div>
-          <div className="nav-group">
+        ) : (
+          <div className="enemy-picks" data-empty="true" />
+        )}
+        <div className="nav-group" role="group" aria-label="Page navigation">
           <button type="button" className="icon-btn" aria-label="Back" title="Back" disabled={!status?.canGoBack} onClick={() => navigate("back")}>
             <IconBack />
           </button>
@@ -227,7 +203,36 @@ export function ViewerPane({
           <button type="button" className="icon-btn" aria-label="Open in browser" title="Open in your default browser" disabled={!currentUrl} onClick={openExternal}>
             <IconExternal />
           </button>
+        </div>
+        <button
+          type="button"
+          className="icon-btn ph-close"
+          aria-label="Close viewer"
+          title="Close viewer"
+          onClick={() => set({ type: "closeViewer", id: viewer.id })}
+        >
+          <IconClose />
+        </button>
+        <div className="ph-page">
+          <div className="seg" role="group" aria-label="Page type">
+            {MODES.map((m: ViewerMode) => (
+              <button key={m} type="button" aria-pressed={viewer.mode === m} onClick={() => set({ type: "setMode", id: viewer.id, mode: m })}>
+                {MODE_LABEL[m]}
+              </button>
+            ))}
           </div>
+          <button
+            type="button"
+            className="select-btn lane"
+            aria-label="Lane"
+            aria-expanded={effective === "lane"}
+            data-active={effective === "lane"}
+            disabled={aram}
+            onClick={() => toggle("lane")}
+          >
+            <span className={viewer.lane ? "label" : "label placeholder"}>{viewer.lane ? LANE_LABEL[viewer.lane] : "Any lane"}</span>
+            <IconChevron size={12} />
+          </button>
         </div>
         {runeImport && (
           <RunesRow

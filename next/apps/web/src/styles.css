@@ -894,51 +894,86 @@ code {
     box-shadow: inset 0 0 0 2px transparent;
   }
 }
+/* Pane header (M-045 §17.9): a grid whose rows have one fixed height, so the headers of side-by-side panes stay equal and
+   their external pages start at the same y. 2 rows from 760px of pane width, 3 from 480px, 4 below. The DOM order is the same
+   at every width; only the grid areas change (the Runes row is never rebuilt). */
+.viewer-pane {
+  container: pane / inline-size;
+}
 .pane-head {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.4rem 0.5rem;
+  display: grid;
+  column-gap: 0.4rem;
+  row-gap: 0.3rem;
+  padding: 0.35rem 0.5rem;
+  grid-auto-rows: 1.9rem;
+  align-items: center;
   background: var(--bg-2);
   border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(0, max-content) minmax(var(--enemies-min, 0px), 1fr) max-content max-content;
+  grid-template-areas: "ident enemies nav close" "page runes runes runes";
 }
-.pane-row {
+.pane-head:not([data-runes]) {
+  grid-template-areas: "ident enemies nav close" "page . . .";
+}
+@container pane (max-width: 759.98px) {
+  .pane-head {
+    grid-template-areas: "ident enemies enemies close" "page page nav nav" "runes runes runes runes";
+  }
+  .pane-head:not([data-runes]) {
+    grid-template-areas: "ident enemies enemies close" "page page nav nav";
+  }
+}
+@container pane (max-width: 479.98px) {
+  .pane-head {
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    grid-template-areas: "ident ident close" "enemies nav nav" "page page page" "runes runes runes";
+  }
+  .pane-head:not([data-runes]) {
+    grid-template-areas: "ident ident close" "enemies nav nav" "page page page";
+  }
+}
+.ph-ident {
+  grid-area: ident;
+}
+.enemy-picks {
+  grid-area: enemies;
+}
+.nav-group {
+  grid-area: nav;
+  justify-self: end;
+}
+.ph-close {
+  grid-area: close;
+  justify-self: end;
+}
+.ph-page {
+  grid-area: page;
+}
+.runes-row {
+  grid-area: runes;
+}
+.ph-ident,
+.ph-page,
+.runes-row,
+.nav-group {
   display: flex;
   align-items: center;
   gap: 0.3rem;
   min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 3px;
 }
-/* Rows never wrap: every pane's header has the same height, so the external pages of
-   side-by-side panes start at the same y even at the 300px minimum width. Labels shrink
-   with an ellipsis instead. */
-.pane-row {
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-.pane-row > .select-btn.lane {
-  flex: 0 1 auto;
-}
-.pane-row > .select-btn:not(.lane) {
+.ph-ident > .select-btn {
   flex: 0 1 auto;
   max-width: 11rem;
+  min-width: 3.6rem;
 }
-.nav-group {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
+.ph-page > .select-btn.lane {
+  flex: 0 1 auto;
+  min-width: 0;
 }
-.foot-row {
-  flex-wrap: nowrap;
-}
-.quick-vs {
-  flex: none;
-  align-self: center;
-  margin-right: 2px;
-  font-size: 0.64rem;
-  color: var(--text-3);
-}
-.pane-row .vs {
+.ph-ident .vs {
   color: var(--text-3);
   font-size: 0.7rem;
   text-transform: uppercase;
@@ -980,25 +1015,33 @@ code {
   flex: none;
   color: var(--text-3);
 }
-.quick-picks {
+.enemy-picks {
   display: flex;
-  flex: 1 1 0;
-  gap: 1px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px 2px;
+  height: 24px;
   min-width: 0;
   overflow: hidden;
 }
-.quick-pick {
+.enemy-pick {
   flex: none;
+  width: 24px;
+  height: 24px;
   padding: 1px;
   background: var(--enemy-soft);
   border: 1px solid transparent;
   border-radius: var(--radius-s);
   line-height: 0;
 }
-.quick-pick:hover:not(:disabled) {
+.enemy-pick:hover:not(:disabled) {
   border-color: var(--enemy);
 }
-.quick-pick:disabled {
+.enemy-pick[aria-pressed="true"] {
+  border-color: var(--enemy);
+  box-shadow: 0 0 0 1px var(--enemy);
+}
+.enemy-pick:disabled {
   opacity: 0.35;
 }
 /* Runes row (Rune import, M-044): the fourth row of the pane header */

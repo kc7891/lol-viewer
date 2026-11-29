@@ -1387,17 +1387,101 @@ test("Runes row: with the setting off a pane has no Runes row", async ({ page })
   await expect(page.locator(".runes-row")).toHaveCount(0);
 });
 
-test("Runes row in a pane: the popover sits above the row, never over the page area", async ({ page }) => {
-  await open(page, "components-viewerpane--runes-row-not-detected");
-  const row = page.locator(".runes-row");
-  await expect(row).toHaveAttribute("data-blocked", "summary-not-found");
-  const tip = page.getByRole("tooltip");
-  await expect(tip).toBeVisible();
-  const t = await tip.boundingBox();
-  const r = await row.boundingBox();
-  const body = await page.locator(".pane-body").boundingBox();
-  expect(t!.y + t!.height).toBeLessThanOrEqual(r!.y);
-  expect(t!.y + t!.height).toBeLessThanOrEqual(body!.y);
+test("Runes row in a pane: the popover never goes over the page area (below the header)", async ({ page }) => {
+  for (const id of ["components-viewerpane--runes-row-not-detected", "components-viewerpane--header-narrow-runes-reasons"]) {
+    await open(page, id);
+    const row = page.locator(".runes-row");
+    await expect(row).toHaveAttribute("data-blocked", "summary-not-found");
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toBeVisible();
+    const t = (await tip.boundingBox())!;
+    const head = (await page.locator(".pane-head").boundingBox())!;
+    const body = (await page.locator(".pane-body").boundingBox())!;
+    expect(t.y + t.height).toBeLessThanOrEqual(head.y + head.height);
+    expect(t.y + t.height).toBeLessThanOrEqual(body.y);
+  }
+});
+
+test("Runes row: Reading is neutral (no warning, not pressable); a failed page says so", async ({ page }) => {
+  await open(page, "components-runesrow--reading");
+  const row = page.locator(".runes-row").first();
+  await expect(row.getByRole("button", { name: "Apply runes" })).toHaveAttribute("aria-disabled", "true");
+  await expect(row.locator(".runes-detail")).toHaveText("Reading the page…");
+  await expect(row.locator(".runes-status")).toHaveCount(0);
+  await open(page, "components-runesrow--page-failed");
+  await expect(page.locator(".runes-row").first().locator(".runes-detail")).toHaveText("Page didn't load");
+  await expect(page.locator(".runes-row").first()).toHaveAttribute("data-blocked", "page-failed");
+});
+
+const HEADER_PARTS = [".ph-ident", ".enemy-picks", ".nav-group", ".ph-close", ".ph-page", ".runes-row"];
+for (const [id, rows] of [
+  ["components-viewerpane--header-wide", 2],
+  ["components-viewerpane--header-medium", 3],
+  ["components-viewerpane--header-narrow", 4],
+] as const) {
+  test(`Pane header (${id}): ${rows} rows, nothing overlaps, everything is inside the header`, async ({ page }) => {
+    await open(page, id);
+    const head = (await page.locator(".pane-head").boundingBox())!;
+    const boxes: { sel: string; x: number; y: number; width: number; height: number }[] = [];
+    for (const sel of HEADER_PARTS) boxes.push({ sel, ...(await page.locator(`.pane-head ${sel}`).first().boundingBox())! });
+    for (const b of boxes) {
+      expect(b.x, b.sel).toBeGreaterThanOrEqual(head.x - 0.5);
+      expect(b.x + b.width, b.sel).toBeLessThanOrEqual(head.x + head.width + 0.5);
+      expect(b.y + b.height, b.sel).toBeLessThanOrEqual(head.y + head.height + 0.5);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        expect(w > 0.5 && h > 0.5, `${a.sel} overlaps ${b.sel}`).toBe(false);
+      }
+    }
+    // rows: the boxes' vertical centers fall in `rows` separate bands (items are centered in fixed-height rows)
+    const centers = boxes.map((b) => b.y + b.height / 2).sort((a, b) => a - b);
+    const bands = centers.filter((c, i) => i === 0 || c - centers[i - 1]! > 12).length;
+    expect(bands).toBe(rows);
+    // the external page starts right below the header
+    const body = (await page.locator(".pane-body").boundingBox())!;
+    expect(Math.round(body.y)).toBe(Math.round(head.y + head.height));
+  });
+}
+
+test("Enemy picks: five in pick order, the opponent is pressed; pressing another one sets it", async ({ page }) => {
+  await open(page, "components-viewerpane--header-wide");
+  const group = page.getByRole("group", { name: "Enemy picks" });
+  const buttons = group.getByRole("button");
+  await expect(buttons).toHaveCount(5);
+  const pressed = group.locator('[aria-pressed="true"]');
+  await expect(pressed).toHaveCount(1);
+  const other = group.locator('[aria-pressed="false"]').first();
+  const label = await other.getAttribute("aria-label");
+  await other.click();
+  await expect(group.getByRole("button", { name: label! })).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed).toHaveCount(1);
+});
+
+test("Enemy picks: at 300px the visible icons are whole (the rest are hidden, not cut)", async ({ page }) => {
+  await open(page, "components-viewerpane--header-narrow");
+  const group = (await page.locator(".enemy-picks").boundingBox())!;
+  const buttons = page.locator(".enemy-pick");
+  const n = await buttons.count();
+  let visible = 0;
+  for (let i = 0; i < n; i++) {
+    const b = (await buttons.nth(i).boundingBox())!;
+    if (b.y + b.height <= group.y + group.height + 0.5 && b.x + b.width <= group.x + group.width + 0.5) visible++;
+  }
+  expect(visible).toBeGreaterThanOrEqual(3);
+  const clipped = page.locator(".enemy-picks").evaluate((el) => el.scrollHeight);
+  await expect(clipped).resolves.toBeGreaterThanOrEqual(24);
+});
+
+test("Enemy picks: none outside champ select; in ARAM they cannot be pressed", async ({ page }) => {
+  await open(page, "components-viewerpane--header-no-champ-select");
+  await expect(page.getByRole("group", { name: "Enemy picks" })).toHaveCount(0);
+  await open(page, "components-viewerpane--header-aram");
+  await expect(page.locator(".enemy-pick").first()).toBeDisabled();
 });
 
 test("Toasts: every Rune import message is shown", async ({ page }) => {
