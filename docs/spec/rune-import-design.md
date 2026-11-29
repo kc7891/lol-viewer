@@ -1620,3 +1620,8 @@ export function reasonsPopoverPlacement(
 - Highest Win ↔ Most Common の切り替えで Qwik が描き直すまでの時間が 3 秒以内か、印のコメントが切り替えで変わるか（§14 の既存の項目）。
 - `dom-ready` の時点で要約の枠が DOM にあるか（SSR のはず。無ければ 3 秒まで待つ）。
 - 敵のピックの表示: ドラフトで敵の決定がいつ `theirTeam` に出るか、ブラインドピックでは出ないこと。
+
+### 17.15 実装メモ（M-045 の途中、2026-11-29）
+- 実測（Electron 45.2.2、Linux、`executeJavaScriptInIsolatedWorld`）: 待たされるのは**最初の読み込み（main frame の load。sub-frame の読み込みを含む）が終わるまで**だけ。広告 iframe を 3 秒かけて読み込む fixture では、`dom-ready` で呼んだ最初の呼び出しが `did-finish-load`（約 3.0 秒）まで返らなかった。読み込みが終わった後は、広告 iframe が 1 秒ごとに読み込み直していて `isLoading() === true` の間でも、呼び出しは約 1ms で返った（遅い広告 0 / 0.8 / 3 秒のどれでも）。つまり待ちは `isLoadingMainFrame` ではなく「ページの最初の読み込み」にだけ結びつき、広告の更新はクリック後の読み取りを遅らせない。
+- 実装済み: §17.8（ViewStatus は main frame だけ、`loading` の理由を廃止して `page-failed` と中立の `Reading the page…`）、§17.9（ヘッダーの作り直し、`enemyPicks`、吹き出しの置き場所）。きっかけの作り直し・DOM が落ち着くのを待つ読み取り・Rescan は、読み取りの方法の見直し（保留）のため入れていない。
+- 差異: 敵のアイコンは 300px・QR あり・5 体で 3 体が見える（設計は 4 体）。`did-stop-loading` は ViewStatus には使わないが、monitor の `loaded` のきっかけとして一時的に残している。
