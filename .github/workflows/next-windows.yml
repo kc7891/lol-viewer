@@ -85,6 +85,10 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "reinstall exited with $($p.ExitCode)" }
           if (-not (Test-Path $env:LOL_VIEWER_EXE)) { throw "app missing after reinstall" }
           Get-Process lol-viewer-next -ErrorAction SilentlyContinue | Stop-Process -Force
+          # Stop-Process only signals the kill; wait until every app process (renderers, GPU, crashpad) is gone,
+          # otherwise the next step's uninstaller can find the exe still in use and leave it behind.
+          for ($i = 0; $i -lt 30 -and (Get-Process lol-viewer-next -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
+          if (Get-Process lol-viewer-next -ErrorAction SilentlyContinue) { throw "app processes still running after Stop-Process" }
 
       - name: Uninstall (silent) removes the app
         shell: pwsh
@@ -93,8 +97,12 @@ jobs:
           $un = (Get-ChildItem (Join-Path $dir 'Uninstall*.exe') | Select-Object -First 1).FullName
           $p = Start-Process $un -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstaller exited with $($p.ExitCode)" }
-          for ($i = 0; $i -lt 20 -and (Test-Path $env:LOL_VIEWER_EXE); $i++) { Start-Sleep -Seconds 1 }
-          if (Test-Path $env:LOL_VIEWER_EXE) { throw "app still present after uninstall" }
+          # The NSIS uninstaller re-launches itself from %TEMP% and returns at once, so -Wait does not cover the removal.
+          for ($i = 0; $i -lt 60 -and (Test-Path $env:LOL_VIEWER_EXE); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $env:LOL_VIEWER_EXE) {
+            Get-Process | Where-Object { $_.Path -like "$dir*" -or $_.ProcessName -like 'Au_*' } | Format-Table Id, ProcessName, Path -AutoSize | Out-String | Write-Host
+            throw "app still present after uninstall"
+          }
 
       # In-app update (electron-updater) end to end: two builds of the same source (0.0.1 and 0.0.2), the new one
       # served from a local HTTP feed, the old one installed and driven through Settings > Download > Restart and update.
