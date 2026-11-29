@@ -1107,11 +1107,19 @@ code {
   .runes-reload-label {
     display: none;
   }
+  /* Highest Win + Most Common + Reload (icon) + the warning must fit in 284px whatever the font metrics: smaller text and
+     padding, no icons in the buttons, and the buttons give way (ellipsis) before the warning icon is pushed out. */
   .runes-btn {
-    padding: 0 0.5rem;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 0.4rem;
+    font-size: 0.75rem;
   }
   .runes-btn svg {
-    display: none; /* the label alone: Highest Win + Most Common + Reload + the warning must fit in 284px */
+    display: none;
+  }
+  .runes-reload {
+    padding: 0 0.3rem;
   }
   /* No room for it in a row: the popover has the same button. */
   .runes-row .runes-copy {

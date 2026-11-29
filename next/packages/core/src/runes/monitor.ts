@@ -153,7 +153,7 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
     if (running) return running;
     const last = lastFetch.get(key);
     if (!force && last !== undefined && deps.now() - last < RUNES_FETCH_MIN_INTERVAL_MS) {
-      if (!cache.has(key)) store(key, "fetch", { ok: false, reason: "fetch-failed", detail: "network" });
+      // Throttled: use what there is. Nothing is made up (a failure stored here would stay for the whole 10 minutes).
       publishKey(key);
       return Promise.resolve();
     }
@@ -326,17 +326,15 @@ export function createRunesMonitor(deps: RunesMonitorDeps): RunesMonitor {
       const url = deps.url(id);
       const key = viewKey.get(id) ?? (url ? normalizeLolalyticsUrl(url) : null);
       if (!key) return;
-      if (deps.intercepting(id)) {
-        cache.delete(key);
-        lastFetch.delete(key);
-        setView(id, null);
-        deps.reloadView(id);
-        return;
-      }
       cache.delete(key);
-      setView(id, null);
+      lastFetch.delete(key);
       viewKey.set(id, key);
-      await fallback(key, "reload", true);
+      setView(id, null);
+      // Always reload the view itself: that is what clears a failed main-frame load (page-failed). When the interceptor is
+      // attached it reads the new document; when it is not, the data is fetched once (not subject to the 10 s limit).
+      const intercepting = deps.intercepting(id);
+      deps.reloadView(id);
+      if (!intercepting) await fallback(key, "reload", true);
     },
     async current(id) {
       if (!enabled) return null;

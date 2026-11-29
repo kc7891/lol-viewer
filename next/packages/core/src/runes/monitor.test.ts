@@ -247,7 +247,7 @@ describe("createRunesMonitor", () => {
     await flush();
     expect(view(h)).toMatchObject({ state: "read", source: "page" });
   });
-  it("9b. reload: not intercepting -> one fetch, whatever the 10 s limit", async () => {
+  it("9b. reload: not intercepting -> the view is reloaded too (that clears a failed load) and the data fetched once, whatever the 10 s limit", async () => {
     const h = setup();
     h.m.setEnabled(true);
     await flush();
@@ -255,7 +255,7 @@ describe("createRunesMonitor", () => {
     await h.m.reload("viewer-1");
     expect(h.m.stats.fetches).toBe(3);
     expect(h.logs.filter((l) => l.includes("reason=reload"))).toHaveLength(2);
-    expect(h.reloaded).toEqual([]);
+    expect(h.reloaded).toEqual(["viewer-1", "viewer-1"]);
   });
   it("10. documentStatus: the failure is shown, nothing is fetched", async () => {
     const h = setup();
@@ -294,12 +294,12 @@ describe("createRunesMonitor", () => {
     h.m.viewEvent("viewer-1", "navigated");
     await flush();
     expect(h.m.stats.fetches).toBe(f); // evicted, but fetched less than 10 s ago: not again
-    expect(view(h)).toMatchObject({ reason: "fetch-failed", detail: "network" });
+    expect(view(h)).toMatchObject({ state: "read" }); // throttled: the view keeps what it had, no made-up failure is stored
     h.tick(RUNES_FETCH_MIN_INTERVAL_MS + 1);
-    h.state.urls.set("viewer-1", `${U_JUNGLE}&x=1`); // another URL
-    h.m.viewEvent("viewer-1", "navigated");
+    h.m.viewEvent("viewer-1", "navigated"); // the same URL again: it was never given a made-up failure, so it is fetched now
     await flush();
     expect(h.m.stats.fetches).toBe(f + 1);
+    expect(view(h)).toMatchObject({ state: "read", url: U_JUNGLE });
     expect(RUNES_FETCH_MIN_INTERVAL_MS).toBe(10_000);
   });
   it("12. current: what the page delivered is used however old; without data it fetches once (apply)", async () => {

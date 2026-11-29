@@ -257,8 +257,9 @@ export function runeReadiness(i: RuneReadinessInput): RuneReadiness {
     detail = bothBad && first.codeText ? `${first.label} · ${first.codeText}` : first.label;
     if (bothBad) detail += ` +${buildBlocks.length - 1}`;
   } else {
+    // The summary of the pointed-at build (Highest Win by default), named so it is clear which build it describes.
     const b = buttons.find((x) => x.build === (i.hover ?? "win"))!;
-    detail = b.line;
+    detail = `${b.label}: ${b.line}`;
   }
 
   let summary = "";

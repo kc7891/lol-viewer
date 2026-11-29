@@ -42,6 +42,8 @@ type Entry = {
   attached: boolean;
   visible: boolean;
   bounds: Rect;
+  /** Bumped by every load the app starts: a load deferred until the debugger is attached only runs if it is still the latest. */
+  loadSeq: number;
 };
 
 export class ExternalViewManager {
@@ -100,7 +102,8 @@ export class ExternalViewManager {
    */
   setRuneImport(hooks: RuneImportHooks | null): void {
     if (hooks === null) {
-      if (this.#interceptor) for (const [viewId, e] of this.#views) this.#interceptor.release(viewId, e.view.webContents);
+      // dispose also cancels attaches that are still waiting for the debugger (they would otherwise finish after the switch-off)
+      this.#interceptor?.dispose([...this.#views].map(([viewId, e]) => [viewId, e.view.webContents] as [string, Electron.WebContents]));
       this.#interceptor = null;
       this.#hooks = null;
       return;
@@ -109,7 +112,8 @@ export class ExternalViewManager {
     this.#interceptor = new LolalyticsInterceptor(hooks.body, hooks.status, hooks.lost);
     for (const [viewId, e] of this.#views) {
       const wc = e.view.webContents;
-      if (!wc.isDestroyed() && isLolalyticsHost(wc.getURL())) void this.#interceptor.ensure(viewId, wc);
+      // A view that is on LoLalytics, or on its way there (its pending URL): its next documents must be seen.
+      if (!wc.isDestroyed() && (isLolalyticsHost(wc.getURL()) || isLolalyticsHost(e.url))) void this.#interceptor.ensure(viewId, wc);
     }
   }
 
@@ -197,7 +201,7 @@ export class ExternalViewManager {
   #attach(viewId: string, url: string, bounds: Rect, force: boolean): void {
     let e = this.#views.get(viewId);
     if (!e) {
-      e = { view: this.#create(viewId), url: "", attached: false, visible: true, bounds };
+      e = { view: this.#create(viewId), url: "", attached: false, visible: true, bounds, loadSeq: 0 };
       this.#views.set(viewId, e);
     }
     this.#cache = this.#cache.filter((id) => id !== viewId);
@@ -214,8 +218,11 @@ export class ExternalViewManager {
       e.url = url;
       this.#onStatus({ ...this.#nav(e.view.webContents), viewId, status: "loading", url, title: "" });
       const wc = e.view.webContents;
+      const seq = ++e.loadSeq;
+      const entry = e;
       const load = () =>
         !wc.isDestroyed() &&
+        entry.loadSeq === seq && // a newer attach to another URL may have loaded while this one waited for the debugger
         void wc.loadURL(url).catch(() => {
           /* reported via did-fail-load */
         });
@@ -316,18 +323,21 @@ export class ExternalViewManager {
       }
     });
     wc.on("did-fail-load", (_e, code, _d, _u, isMainFrame) => {
-      if (isMainFrame && code !== -3 /* ABORTED */) {
-        failed = true;
-        navigating = false;
-        report("error");
-      }
+      if (!isMainFrame) return;
+      navigating = false;
+      if (code !== -3 /* ABORTED */) failed = true;
+      // An aborted navigation (a blocked will-navigate, a download, a 204) ends without a commit: do not stay "loading".
+      report(current());
     });
     // Rune import (M-045): the only triggers are a change of the view's URL: a new document (did-navigate: its data was paused
     // and read before it was committed) and an in-page move of the main frame. Loading events are not listened to at all.
     wc.on("did-navigate", () => {
       navigating = false;
       report(current());
-      if (this.#interceptor && !isLolalyticsHost(wc.getURL())) this.#interceptor.release(viewId, wc);
+      if (this.#interceptor) {
+        if (!isLolalyticsHost(wc.getURL())) this.#interceptor.release(viewId, wc);
+        else if (!this.#interceptor.active(viewId)) void this.#interceptor.ensure(viewId, wc); // for the in-site requests that follow
+      }
       this.#hooks?.event(viewId, "navigated");
     });
     wc.on("did-navigate-in-page", (_e, _url, isMainFrame) => {

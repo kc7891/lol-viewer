@@ -24,9 +24,9 @@ const codes = (i: RuneReadinessInput) => runeReadiness(i).reasons.map((r) => (r.
 const enabled = (r: ReturnType<typeof runeReadiness>) => r.buttons.map((b) => !b.disabled);
 
 describe("runeReadiness: ready", () => {
-  it("both builds ok: two enabled buttons, no reason, Highest Win's summary beside them", () => {
+  it("both builds ok: two enabled buttons, no reason, Highest Win's summary beside them (named)", () => {
     const r = runeReadiness(input());
-    expect(r).toMatchObject({ mode: "ready", reasons: [], icon: null, showReload: false, summary: "", detail: "Conqueror + Resolve · Flash + Ignite" });
+    expect(r).toMatchObject({ mode: "ready", reasons: [], icon: null, showReload: false, summary: "", detail: "Highest Win: Conqueror + Resolve · Flash + Ignite" });
     expect(r.buttons.map((b) => [b.build, b.label, b.text, b.ariaLabel, b.disabled])).toEqual([
       ["win", "Highest Win", "Highest Win", "Apply runes: Highest Win", false],
       ["pick", "Most Common", "Most Common", "Apply runes: Most Common", false],
@@ -34,8 +34,8 @@ describe("runeReadiness: ready", () => {
     expect(r.buttons[1]!.line).toBe("Conqueror + Resolve · Flash + Teleport");
   });
   it("hovering Most Common: the detail describes it", () => {
-    expect(runeReadiness(input({ hover: "pick" })).detail).toBe("Conqueror + Resolve · Flash + Teleport");
-    expect(runeReadiness(input({ hover: "win" })).detail).toBe("Conqueror + Resolve · Flash + Ignite");
+    expect(runeReadiness(input({ hover: "pick" })).detail).toBe("Most Common: Conqueror + Resolve · Flash + Teleport");
+    expect(runeReadiness(input({ hover: "win" })).detail).toBe("Highest Win: Conqueror + Resolve · Flash + Ignite");
   });
   it("outside champ select: ready, and a note says the spells are skipped", () => {
     const r = runeReadiness(input({ phase: "Lobby", myChampionId: 122 }));

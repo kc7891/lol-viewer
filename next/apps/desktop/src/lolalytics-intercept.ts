@@ -33,6 +33,8 @@ export type OnLost = (viewId: string, reason: string) => void;
 type ViewState = {
   wc: Electron.WebContents;
   mainFrameId: string;
+  /** Reads of response bodies in progress: the debugger is not detached (and Fetch not disabled) before they settle. */
+  reads: Set<Promise<void>>;
   onMessage: (e: Electron.Event, method: string, params: unknown) => void;
   onDetach: (e: Electron.Event, reason: string) => void;
 };
@@ -50,6 +52,11 @@ export class LolalyticsInterceptor {
   readonly stats = { paused: 0, read: 0, continued: 0 };
   #views = new Map<string, ViewState>();
   #pending = new Map<string, Promise<boolean>>();
+  /** A release in progress (waiting for reads to settle): a new attach waits for it. */
+  #releasing = new Map<string, Promise<void>>();
+  /** Bumped by release / dispose: an attach that started earlier gives up (and cleans up) after its next await. */
+  #gen = new Map<string, number>();
+  #disposed = false;
   #warned = new Set<string>();
   #onBody: OnBody;
   #onStatus: OnStatus;
@@ -72,32 +79,52 @@ export class LolalyticsInterceptor {
 
   /** Attach and enable the Fetch patterns (once per view; gives up after 1 s). false: not available (logged once per view). */
   ensure(viewId: string, wc: Electron.WebContents): Promise<boolean> {
+    if (this.#disposed) return Promise.resolve(false);
     if (this.#views.has(viewId)) return Promise.resolve(true);
     const running = this.#pending.get(viewId);
     if (running) return running;
-    const p = this.#attach(viewId, wc).finally(() => this.#pending.delete(viewId));
+    const p = (async () => {
+      await this.#releasing.get(viewId);
+      return this.#attach(viewId, wc);
+    })().finally(() => this.#pending.delete(viewId));
     this.#pending.set(viewId, p);
     return p;
   }
 
   async #attach(viewId: string, wc: Electron.WebContents): Promise<boolean> {
     if (wc.isDestroyed()) return false;
+    const gen = this.#gen.get(viewId) ?? 0;
+    const cancelled = () => this.#disposed || (this.#gen.get(viewId) ?? 0) !== gen || wc.isDestroyed();
     let attachedHere = false;
+    const undo = () => {
+      if (!attachedHere || wc.isDestroyed()) return;
+      void this.#send(wc, "Fetch.disable").catch(() => {});
+      try {
+        wc.debugger.detach();
+      } catch {
+        /* already gone */
+      }
+    };
     try {
       if (wc.debugger.isAttached()) throw new Error("already attached");
       wc.debugger.attach("1.3");
       attachedHere = true;
       const info = await withTimeout(this.#send(wc, "Target.getTargetInfo"), ATTACH_TIMEOUT_MS);
+      if (cancelled()) return undo(), false;
       const mainFrameId = String(info?.targetInfo?.targetId ?? "");
       if (!mainFrameId) throw new Error("no target");
       await withTimeout(this.#send(wc, "Fetch.enable", { patterns: INTERCEPT_PATTERNS }), ATTACH_TIMEOUT_MS);
+      if (cancelled()) return undo(), false; // the setting was turned off (or the view released) while attaching
       const state: ViewState = {
         wc,
         mainFrameId,
+        reads: new Set(),
         onMessage: (_e, method, params) => {
-          if (method === "Fetch.requestPaused") this.#paused(viewId, state, params as Record<string, any>);
+          if (this.#views.get(viewId) === state && method === "Fetch.requestPaused") this.#paused(viewId, state, params as Record<string, any>);
         },
         onDetach: (_e, reason) => {
+          wc.debugger.off("message", state.onMessage); // a later attach must not be handled twice
+          wc.debugger.off("detach", state.onDetach);
           if (this.#views.get(viewId) !== state) return;
           this.#views.delete(viewId);
           log.warn("runes", `intercept ${viewId} detached`);
@@ -109,14 +136,8 @@ export class LolalyticsInterceptor {
       this.#views.set(viewId, state);
       return true;
     } catch {
-      if (attachedHere) {
-        try {
-          wc.debugger.detach();
-        } catch {
-          /* already gone */
-        }
-      }
-      if (!this.#warned.has(viewId)) {
+      undo();
+      if (!cancelled() && !this.#warned.has(viewId)) {
         this.#warned.add(viewId);
         log.info("runes", `intercept ${viewId} unavailable`);
       }
@@ -124,21 +145,32 @@ export class LolalyticsInterceptor {
     }
   }
 
-  /** Stop: Fetch.disable and detach (only what we attached). */
+  /** Stop: no new reads; once the reads in progress have settled, Fetch.disable and detach (only what we attached). Also cancels an attach in progress. */
   release(viewId: string, wc: Electron.WebContents): void {
-    const state = this.#views.get(viewId);
+    this.#gen.set(viewId, (this.#gen.get(viewId) ?? 0) + 1);
     this.#warned.delete(viewId);
+    const state = this.#views.get(viewId);
     if (!state) return;
     this.#views.delete(viewId);
     state.wc.debugger.off("message", state.onMessage);
     state.wc.debugger.off("detach", state.onDetach);
-    if (wc.isDestroyed()) return;
-    void this.#send(wc, "Fetch.disable").catch(() => {});
-    try {
-      wc.debugger.detach();
-    } catch {
-      /* already gone */
-    }
+    const done = (async () => {
+      await Promise.allSettled([...state.reads]); // never take the debugger away while a body is being read (the page would be held or broken)
+      if (wc.isDestroyed()) return;
+      await this.#send(wc, "Fetch.disable").catch(() => {});
+      try {
+        wc.debugger.detach();
+      } catch {
+        /* already gone */
+      }
+    })().finally(() => this.#releasing.delete(viewId));
+    this.#releasing.set(viewId, done);
+  }
+
+  /** The setting turned off: every attach in progress gives up, and everything attached is released. */
+  dispose(views: Iterable<[string, Electron.WebContents]>): void {
+    this.#disposed = true;
+    for (const [id, wc] of views) this.release(id, wc);
   }
 
   #paused(viewId: string, state: ViewState, p: Record<string, any>): void {
@@ -160,9 +192,12 @@ export class LolalyticsInterceptor {
       if (a.action === "status") this.#onStatus(viewId, a.pageUrl, a.http);
       return;
     }
-    const body: Promise<string | null> = (async () => {
+    // The read is never abandoned: continueRequest is sent only after getResponseBody has settled (sending it while the
+    // body is still being read is undefined in CDP and could truncate the page). The monitor, which must not wait for a
+    // slow body, gets null after 5 s; the late text is dropped.
+    const read: Promise<string | null> = (async () => {
       try {
-        const r = await withTimeout(this.#send(state.wc, "Fetch.getResponseBody", { requestId }), BODY_TIMEOUT_MS); // never hold the page longer
+        const r = await this.#send(state.wc, "Fetch.getResponseBody", { requestId });
         const raw = String(r.body ?? "");
         if (raw.length > Math.ceil((a.maxChars * 4) / 3) + 4) return null; // the base64 size, before decoding
         const text = r.base64Encoded ? Buffer.from(raw, "base64").toString("utf8") : raw;
@@ -171,11 +206,14 @@ export class LolalyticsInterceptor {
         return text;
       } catch {
         return null;
-      } finally {
-        this.stats.continued++;
-        await cont();
       }
     })();
-    this.#onBody(viewId, a.kind, a.pageUrl, body);
+    const settled: Promise<void> = read.then(async () => {
+      this.stats.continued++;
+      await cont();
+    });
+    state.reads.add(settled);
+    void settled.finally(() => state.reads.delete(settled));
+    this.#onBody(viewId, a.kind, a.pageUrl, withTimeout(read, BODY_TIMEOUT_MS).catch(() => null));
   }
 }

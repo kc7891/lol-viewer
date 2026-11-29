@@ -77,6 +77,8 @@ export function RunesRow({
   const hasPopover = r.reasons.length > 0 || summaries.length > 0;
   const open = hasPopover && (hover || focus || pinned);
   const [place, setPlace] = useState<PopoverPlacement | null>(null);
+  const statusIcon = useRef<HTMLSpanElement>(null);
+  const [intoPopover, setIntoPopover] = useState(false);
 
   const cancelClose = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -118,11 +120,19 @@ export function RunesRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, place === null]);
 
+  // Opened from the keyboard: focus goes to the popover's button; Esc brings it back to the icon.
+  useEffect(() => {
+    if (!intoPopover || !open) return;
+    setIntoPopover(false);
+    pop.current?.querySelector<HTMLElement>(".runes-popover-copy")?.focus();
+  }, [intoPopover, open]);
+
   // Esc closes everything; a click outside the row and the popover unpins.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (pop.current?.contains(document.activeElement)) statusIcon.current?.focus();
       setHover(false);
       setFocus(false);
       setPinned(false);
@@ -178,7 +188,8 @@ export function RunesRow({
           setFocus(true);
         }}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false);
+          const to = e.relatedTarget as Node | null;
+          if (!e.currentTarget.contains(to) && !pop.current?.contains(to)) setFocus(false);
         }}
       >
         {r.buttons.map((b) => (
@@ -220,6 +231,7 @@ export function RunesRow({
         {r.icon && (
           <span
             className="runes-status"
+            ref={statusIcon}
             data-kind={r.icon}
             tabIndex={0}
             role="img"
@@ -229,7 +241,11 @@ export function RunesRow({
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                setPinned((p) => !p);
+                // Keyboard: open it and move into it, so its button (Copy diagnostics) can be reached and pressed.
+                if (!pinned) {
+                  setPinned(true);
+                  setIntoPopover(true);
+                } else setPinned(false);
               }
             }}
           >
@@ -256,12 +272,22 @@ export function RunesRow({
           <div
             id={listId}
             ref={pop}
-            role="tooltip"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Rune import details"
             className="runes-reasons"
             hidden={!open}
             style={place ? { left: place.left, bottom: place.bottom, maxHeight: place.maxHeight, width: place.width } : undefined}
             onMouseEnter={enter}
             onMouseLeave={leave}
+            onFocus={() => {
+              cancelClose();
+              setFocus(true);
+            }}
+            onBlur={(e) => {
+              const to = e.relatedTarget as Node | null;
+              if (!pop.current?.contains(to) && !group.current?.contains(to)) setFocus(false);
+            }}
           >
             {r.reasons.length > 0
               ? r.reasons.map((x) => (
