@@ -24,7 +24,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 │ LoL Viewer  [Viewers] [Live Game] [Settings ●]     Champ Select  ● Connected │
 ├ Sidebar ─────────────┬ Main（ペイン列。左から右へ） ───────────────────────┤
 │ Matchup          ⟳   │ ┌ Viewer pane ┐┃┌ Viewer pane ┐┃┌ Viewer pane ┐     │
-│ Cooldowns            │ │ ヘッダー 3 段 │┃│             │┃│             │     │
+│ Cooldowns            │ │ ヘッダー 2〜4 段│┃│             │┃│             │     │
 │ Viewers  n/20  + 🗑  │ │ 外部ページ    │┃│             │┃│             │     │
 │ Enemy picks（任意）  │ └──────────────┘┃└─────────────┘┃└─────────────┘     │
 │ 通知（トースト）     │   ┃ = 幅を変えるハンドル                              │
@@ -115,13 +115,17 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 - ビューアが 0 枚のとき「No viewers yet」と `Add viewer` を出す。全部非表示のときは「All viewers are hidden」。
 
 #### Viewer pane（1 枚のビューア）
-ヘッダーは 3 段、その下が本体（外部ページ）。
+ヘッダー（M-045）は CSS の grid で、ペインの幅（コンテナクエリ）で段の数が変わる。要素の並びは全部の幅で同じ。各段の高さは固定で、並んだペインのヘッダーは同じ高さになり、外部ページの上端がそろう（外部ビューはヘッダーの真下）。その下が本体（外部ページ）。
 
-| 段 | 部品 |
-|---|---|
-| 1 | `[Champion ▾]`（アイコンと名前。未入力は `Select champion`）、`vs`、`[Opponent ▾]`（未入力は `Opponent`）、右端に `×`（Close viewer） |
-| 2 | モード `Build` / `Counter` / `ARAM`、`[Lane ▾]`（未選択は `Any lane`） |
-| 3 | クイックピック（敵のアイコンボタン）、右側に ◀ 戻る / ▶ 進む / ⟳ 開き直す / `QR`（設定でオンのとき）/ ↗ 既定のブラウザで開く |
+| ペインの幅 | 段 | 内容 |
+|---|---|---|
+| 760px 以上 | 2 | 1 段目: `[Champion ▾]`（アイコンと名前。未入力は `Select champion`）、`vs`、`[Opponent ▾]`（未入力は `Opponent`）、**Enemy picks**（敵のピックのアイコン）、◀ ▶ ⟳ `QR`（設定でオンのとき）↗、右端に `×`（Close viewer）。2 段目: モード `Build` / `Counter` / `ARAM`、`[Lane ▾]`（未選択は `Any lane`）、Runes の行（設定 ON のとき） |
+| 480〜759px | 3 | 1 段目: Champion / vs / Opponent / Enemy picks / `×`。2 段目: モード、Lane、◀ ▶ ⟳ QR ↗。3 段目: Runes の行 |
+| 480px 未満（最小 300px） | 4 | 1 段目: Champion / vs / Opponent / `×`。2 段目: Enemy picks、◀ ▶ ⟳ QR ↗（入らないアイコンは丸ごと隠れる）。3 段目: モード、Lane。4 段目: Runes の行 |
+
+Runes が OFF なら、どの幅でも 1 段少ない。
+
+**Enemy picks**（相手の選択の横。group `Enemy picks`）: チャンピオンセレクト中と試合中（`ChampSelect` と `IN_GAME_PHASES`）だけ、**決定（ロック）した敵**を `MatchState.enemies`（theirTeam の順 = ピックの順）の順に、重複なく最大 5 体、20px のアイコンボタン（`core.enemyPicks`）で出す。Lobby などでは出さない（前の試合の敵を出さない）。ブラインドピックでは試合が始まるまで出ない。今の Opponent と同じ敵は**押された状態**（`aria-pressed="true"`、強調）で出す。
 
 ページを読み込んでいる間は、ヘッダーの下に細い進行バーを出す。
 
@@ -131,7 +135,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 | `Opponent` を押す | 同じく選択パネル（先頭に `None`、検索語が空のとき `Suggested`）。ARAM モードでは押せない |
 | `Lane` を押す | レーン選択パネル（Any / Top / Jungle / Mid / Bot / Support）。選ぶと閉じる。ARAM モードでは押せない |
 | モードを押す | モードを変える。チャンピオンがあればすぐ開き直す。チャンピオン未入力でも選べて、値は保持される。Counter でも Opponent は選べるが URL には使われない。ARAM にしてもレーンと対面の値は消えず、Build に戻すと有効になる |
-| クイックピックのボタン（`Set X as opponent`） | X を Opponent にして、すぐ開き直す（Build なら Matchup ページになる）。出るのは**対面表の敵を行順に重複なく最大 5 体**。今の Opponent は出ない。ARAM では押せない |
+| Enemy picks のボタン（`Set X as opponent`） | X を Opponent にして、すぐ開き直す（Build なら Matchup ページになる）。出るのは上の**ロックした敵**。今の Opponent も出る（押された状態）。押しても変わらない。ARAM では押せない（無効） |
 | ◀ / ▶ | ページ内の履歴を戻る / 進む。履歴が無ければ押せない |
 | ⟳ | ビューアの設定どおりの URL を**もう一度開く**（ページ内で移動していても、同じ URL なら強制的に読み込み直す）。チャンピオン未入力では押せない |
 | `QR` | QR パネルを外部ページと入れ替えて開く（§2.2 の QR パネル）。もう一度押すと閉じる。現在のページの URL が無ければ押せない |
@@ -573,7 +577,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 行: アイコン・名前・種別・ホバーで操作 | ✅ | `ViewersSection` | M-006 |
 | チャンピオン変更でサイドバー更新 | ✅ | 状態から描く | — |
 | 対面候補（対面表の敵 → 他のビューア） | ✅ | `opponentSuggestions` | `workspace.test.ts`（"opponentSuggestions: …"） |
-| 対面表の更新で全ビューアのクイックピックを更新 | ✅ | 派生値 `quickPicks` | `workspace.test.ts`（"quickPicks: …"） |
+| 対面表の更新で全ビューアのクイックピックを更新 | ✨ | M-045 で、ロックした敵のアイコン（Enemy picks）に置き換え（派生値 `enemyPicks`） | `workspace.test.ts`（"enemyPicks: …"） |
 
 #### URL 合成
 
@@ -690,15 +694,15 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 旧版の機能 | 状態 | 新版での場所 | 根拠 |
 |---|---|---|---|
 | ヘッダーの × | ✅ | 1 段目の右端 | `storybook.spec.ts` |
-| ヘッダーの並び（× → Lane → Champion → vs → Opponent → クイックピック） | ✨ | 並びを変更（1 段目 Champion / vs / Opponent / ×、2 段目 モードと Lane、3 段目 クイックピックと操作） | M-008 |
+| ヘッダーの並び（× → Lane → Champion → vs → Opponent → クイックピック） | ✨ | 並びを変更（M-045 の grid。上の表） | M-008、M-045 |
 | Lane / Champion / Opponent の pill（選択後の表示、None で元に戻る） | ✅ | 3 つのボタン | `storybook.spec.ts`（"opponent picker by hand…"） |
 | pill の共通スタイル | ➖ | 見た目 | M-008 |
 | 名前が解決できないときの capitalize 表示 | ➖ | 解決できない ID は一覧に入れない。`champions.json` にある ID だけ扱う | `reducer.test.ts`（"lists only picked champions in order and drops ids missing from the data"） |
 | アイコンの非同期読み込み、共有キャッシュ | ➖ | `<img>` + HTTP キャッシュ。オフラインは頭文字 | M-017 |
-| クイックピック: 対面表の敵を最大 5 件、1 クリックで設定 | ✅ | `quickPicks` | `workspace.test.ts`（"quickPicks: enemies in row order, current opponent excluded, at most 5"） |
+| クイックピック: 対面表の敵を最大 5 件、1 クリックで設定 | ✨ | Enemy picks: ロックした敵（pick 順、最大 5、今の相手は押された状態） | `workspace.test.ts`（"enemyPicks: …"） |
 | 敵名の正規化、重複除去、行順 | ✅ | チャンピオン ID で保持し、行順に重複を除く | 同上 |
-| 今の対面はクイックピックから除く | ✅ | 同上 | 同上 |
-| tooltip `Set {name} as opponent`、使わないボタンは隠す | ✅ | `quick-pick` ボタン（出す数だけ描く） | `storybook.spec.ts`（"opponent: quick pick gives the Matchup URL…"） |
+| 今の対面はクイックピックから除く | ✨ | 今の相手も出して、押された状態で強調する（M-045） | `storybook.spec.ts`（"Enemy picks: five in pick order, the opponent is pressed…"） |
+| tooltip `Set {name} as opponent`、使わないボタンは隠す | ✅ | `enemy-pick` ボタン（出す数だけ描く） | `storybook.spec.ts`（"opponent: quick pick gives the Matchup URL…"） |
 | 更新のたびに再計算 | ✅ | 派生値 | — |
 | 押したら WebView に戻り、再遷移 | ✅ | `pickOpponent` | 同上 |
 | ラベルを `…` で省略（QuickPickButton） | ✨ | アイコンだけのボタン | M-008 |
@@ -1088,7 +1092,7 @@ CI（Linux の Xvfb と偽の LCU）では確かめられないもの。Windows 
 **対応済み（前の版で挙げ、直ったもの）**: 許可ホスト外の URL を無言で保存できた（M-023 で保存させない）、保存時に開いているビューアが開き直る（M-021 で仕様にした）、Live Game の Refresh が現在のページを再読み込みした（設定した URL を開き直す）、更新の赤い点が未接続だった、Settings > Version に更新の表示が無かった、Feature Flags の画面が無い（旧版も定義が空の間は出さないので同じ挙動）、`next/` の npm が Dependabot の対象外だった（セキュリティ更新だけ対象）、インストーラの変更に決定番号が無かった（M-022）、ホストの誤りでも通知が「empty」と言っていた（`needs fixing` に変更）、E2E が既定のユーザーデータを使っていた（`LOL_VIEWER_USER_DATA_DIR` で一時フォルダに分ける）。
 
 **設計と実装の食い違い**
-1. **ペインのヘッダー**: 設計は 2 段（1 段目 Champion / Opponent / クイックピック、2 段目 モード / Lane / 操作）。実装は 3 段（クイックピックと ◀ ▶ ⟳ QR ↗ を 3 段目に移した）。progress.md の「three-row pane header」と同じ。見た目なので M-008 の範囲。
+1. **ペインのヘッダー**: M-045 で作り直した（上の表。以前の 4 段・3 段と、対面表の敵のクイックピックは無くなった）。
 2. **全ビューを隠す条件**: 設計は「アプリ全体のダイアログを開くときは全ビューを隠す」。実装は、ドラッグ中（Sidebar の幅、ペインの幅）と、ページ切り替え、パネルの表示だけで隠す。アプリ全体のダイアログ自体が無い。
 3. **切断時の MatchState**: 設計は「`phase = None` にする」。実装はこれに加えて summonerId と puuid も消す。`self` は残るので、切断中も `YOU` と picked ビューアは消えない。
 4. **`DetectorState`**: 設計は 4 つのフィールド。実装は `gameflowTeams`（試合中の一覧を作り直すための、直近の gameflow のチーム）を加えた 5 つ。

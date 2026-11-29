@@ -1676,6 +1676,12 @@ export function reasonsPopoverPlacement(
 - E2E: 証明書と鍵（`e2e/fixtures/tls/`、テスト専用）をコミットした。ホストの解決は `--host-resolver-rules`（`lolalytics.com` はローカルのサーバー、ほかは `~NOTFOUND`、127.0.0.1 と localhost は除く）、プロキシは `setProxy({ mode: "direct" })`、証明書は `setCertificateVerifyProc` の指紋の一致だけ。どれもテストのコードだけで、本番のコードにテスト用の切り替えは無い。
 - 保存した本物のページ（`aatrox.html`）の解析は `LOLALYTICS_SAVED_PAGE=<パス>` を付けたときだけ走る（CI では skip）。手元で実行して、win / pick の値が §17.2 のとおりになることを確かめた。fixture（`.state.html`、`.q-data.json`）は `pnpm lolalytics-fixture <保存したページ>` で作る（q-data の fixture は合成）。
 - `jsdom` と `@types/jsdom` は `packages/core` の devDependencies から外した。
+- **レビュー指摘の修正**（PR #183）:
+  - 覗き見（`lolalytics-intercept.ts`）: 設定を OFF にしたとき、まだ待っている attach（`getTargetInfo` / `Fetch.enable` の途中）は、`dispose` / `release` の世代で取り消され、待ちの後に Fetch を無効にして detach する（付いたままにならない）。`release` は読み取り中の本文が終わるまで `Fetch.disable` / detach を待つ。`getResponseBody` が 5 秒で終わらなくても、**読み終わるまで `continueRequest` を送らない**（ページを壊さない・切り詰めない）。monitor には 5 秒で null を渡す（遅い本文は捨てる）。detach のとき `message` / `detach` の listener を外す（再 attach で二重に処理しない）。
+  - `external-views.ts`: LoLalytics の読み込みを attach 待ちで遅らせたときは、ビューごとの連番（`loadSeq`）が最新のときだけ `loadURL` する（後から別の URL に attach したページを上書きしない）。設定を ON にしたとき、移動の途中（`getURL` がまだ LoLalytics でない）のビューも、その URL が LoLalytics なら attach する。LoLalytics の文書が commit されて、まだ attach されていなければ attach する。main frame の読み込みが `ERR_ABORTED` で終わったときも `loading` のままにしない。
+  - monitor: `Reload` は**必ずビューを読み込み直す**（`page-failed` を消すため）。覗き見できないときは、それに加えて 1 回取る。間隔の制限で取れなかったとき、データが無ければ何も作らない（以前は 10 分有効の `fetch-failed` を入れていた）。
+  - UI: ボタンの横の要約は、どのビルドの説明か分かるよう `Highest Win: …` / `Most Common: …`（ボタンにホバー / フォーカスしたビルドのもの。既定は Highest Win）。吹き出しは `role="dialog"`（非モーダル）で、フォーカスが中にある間は開いたまま。キーボードで ⚠ に Enter すると開いて `Copy diagnostics` にフォーカスが移り、Esc で ⚠ に戻る。300px の Runes の段は、文字幅が +18% でも収まる余白（35px）を持たせた（ボタンの文字を小さく、縮められるように）。
+  - ドキュメント: `new-app-spec.md` §2.2 のヘッダーを grid の 2〜4 段と Enemy picks に直した。
 
 ### 17.16 テスト
 **fixture**（`packages/core/src/runes/fixtures/`。合成か、公開ページから作ったもので、個人のデータは無い）:

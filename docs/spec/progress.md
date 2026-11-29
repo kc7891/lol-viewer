@@ -25,7 +25,7 @@
 | Lane / Champion / Opponent の選択、モード（Build/Counter/ARAM） | ✅ | Viewer pane | セレクターはアイコンのグリッドに変更 |
 | チャンピオン検索（英語・日本語・キー） | ✅ | `core/search.ts` | 前方一致を優先し、部分一致も出す（改善） |
 | Opponent 候補（対面表の敵 → 他のビューア）と None | ✅ | `opponentSuggestions` | |
-| クイックピック（敵 最大 5） | ✅ | `quickPicks` | アイコンボタンに変更 |
+| クイックピック（敵 最大 5） | ✅ | `enemyPicks`（ロックした敵、pick 順。M-045） | アイコンボタン（Enemy picks）に変更 |
 | URL の組み立て（Build / Matchup / Counter / ARAM、`?lane=`） | ✅ | `core/urls.ts` | Wukong は `wukong`（M-004） |
 | CURRENT MATCHUP（5 行、配置規則、DnD、⧉、Refresh） | ✅ | Workspace | ↑↓ は移植しない（M-005） |
 | Cooldowns（PoC で追加した機能） | ✅ | Sidebar | 旧版にはない。既定の対象は `YOU` の行の敵（M-028） |
