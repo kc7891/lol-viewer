@@ -164,7 +164,7 @@ test("setting on: the debugger is attached, the page loaded before is fetched on
   await expect(pickBtn("Aatrox")).toHaveText("Most Common");
   await expect(winBtn("Aatrox")).toHaveAttribute("aria-disabled", "false");
   await expect(pickBtn("Aatrox")).toHaveAttribute("aria-disabled", "false");
-  await expect(r.locator(".runes-detail")).toHaveText("Conqueror + Resolve · Flash + Ignite");
+  await expect(r.locator(".runes-detail")).toHaveText("Highest Win: Conqueror + Resolve · Flash + Ignite");
   await expect(r.locator(".runes-status")).toHaveCount(0);
   expect(await attached()).toEqual([["/lol/aatrox/build/", true]]);
   expect(await counters()).toMatchObject({ fetches: 1, intercepted: 0 });
@@ -233,7 +233,7 @@ test("in-site navigation: q-data.json is read from the view's response, a prefet
   const before = await counters();
   // Qwik City reads q-data.json and then changes the URL without a load; the page's own code does it here (E2E only).
   await inPage("/lol/aatrox/build/", `fetch("/lol/aatrox/build/q-data.json?lane=jungle").then(() => history.pushState({}, "", "/lol/aatrox/build/?lane=jungle"))`);
-  await expect(row("Aatrox").locator(".runes-detail")).toHaveText("Conqueror + Resolve · Flash + Teleport", { timeout: 10_000 }); // q-data's Highest Win
+  await expect(row("Aatrox").locator(".runes-detail")).toHaveText("Highest Win: Conqueror + Resolve · Flash + Teleport", { timeout: 10_000 }); // q-data's Highest Win
   let now = await counters();
   expect(now.intercepted).toBe(before.intercepted + 1);
   expect(now.fetches).toBe(before.fetches);
@@ -262,7 +262,7 @@ test("a page without build data is explained; Reload reads it again; nothing is 
   await expect(d.locator(".runes-status")).toHaveAttribute("data-kind", "warn");
   await expect(d.locator(".runes-detail")).toContainText("Build data not found · state-not-found/no-script");
   await d.locator(".runes-status").focus();
-  const tip = page.getByRole("tooltip");
+  const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
   await expect(tip).toContainText("state-not-found/no-script");
   await expect(tip).toContainText("Couldn't find the build data in this LoLalytics page");
@@ -325,7 +325,7 @@ test("in game nothing is written, even when main is asked directly", async () =>
     await expect(pickBtn(champ)).toHaveAttribute("aria-disabled", "true");
   }
   await row("Darius").locator(".runes-status").focus();
-  await expect(page.getByRole("tooltip").locator(".runes-reason")).toHaveText([/^In game/]);
+  await expect(page.locator(".runes-reasons:not([hidden])").locator(".runes-reason")).toHaveText([/^In game/]);
   grabScreen("runes-in-game");
   expect(await apply("win", "viewer-1")).toEqual({ status: "error", error: "game-in-progress" });
   expect(await apply("pick", "viewer-1")).toEqual({ status: "error", error: "game-in-progress" });

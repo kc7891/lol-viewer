@@ -1335,7 +1335,7 @@ test("Runes row: two buttons, both ready; pressing Most Common shows Applying…
   await expect(pickBtn(page)).toHaveText("Most Common");
   await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
   await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "false");
-  await expect(row.locator(".runes-detail")).toHaveText("Conqueror + Resolve · Flash + Ignite");
+  await expect(row.locator(".runes-detail")).toHaveText("Highest Win: Conqueror + Resolve · Flash + Ignite");
   await expect(row.locator(".runes-status")).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Reload the LoLalytics page" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Copy rune detection diagnostics" })).toHaveCount(0);
@@ -1350,8 +1350,8 @@ test("Runes row: hovering Most Common shows its summary beside the buttons; the 
   await open(page, "components-runesrow--ready-no-popover");
   const row = rowOf(page);
   await pickBtn(page).hover();
-  await expect(row.locator(".runes-detail")).toHaveText("Conqueror + Resolve · Flash + Teleport");
-  const tip = page.getByRole("tooltip");
+  await expect(row.locator(".runes-detail")).toHaveText("Most Common: Conqueror + Resolve · Flash + Teleport");
+  const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
   await expect(tip.locator(".runes-reason")).toHaveText([/Highest Win — Conqueror \+ Resolve · Flash \+ Ignite/, /Most Common — Conqueror \+ Resolve · Flash \+ Teleport/]);
 });
@@ -1364,7 +1364,7 @@ test("Runes row: one build invalid (partial): only that button stops and says wh
   await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "true");
   await expect(row.locator(".runes-detail")).toHaveText("Most Common: invalid rune page");
   await expect(row.locator(".runes-status")).toHaveAttribute("data-kind", "warn");
-  await expect(page.getByRole("tooltip")).toContainText("validation-failed/pick/secondary");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toContainText("validation-failed/pick/secondary");
   await expect(row.getByRole("button", { name: "Reload the LoLalytics page" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Copy rune detection diagnostics" })).toBeVisible();
 });
@@ -1407,9 +1407,9 @@ test("Runes row: in game both buttons are disabled and the warning explains it o
   await expect(winBtn(page)).toHaveAttribute("aria-disabled", "true");
   await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape"); // the story opens the popover; close it, then open it by focus
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
   await row.locator(".runes-status").focus();
-  const tip = page.getByRole("tooltip");
+  const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
   await expect(tip).toContainText("In game");
   const t = await tip.boundingBox();
@@ -1421,7 +1421,7 @@ test("Runes row: several reasons are listed in the fixed order, with the first o
   await open(page, "components-runesrow--multiple-reasons");
   const row = rowOf(page);
   await expect(row.locator(".runes-detail")).toHaveText("Build data not found · state-not-found/no-script +2");
-  const tip = page.getByRole("tooltip");
+  const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
   await expect(tip.locator(".runes-reason")).toHaveCount(3);
   await expect(tip.locator(".runes-reason").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.code))).resolves.toEqual(["state-not-found", "wrong-champion", "pages-full"]);
@@ -1433,7 +1433,7 @@ test("Runes row: a note only (outside champ select) keeps the buttons usable and
   await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
   await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "false");
   await expect(rowOf(page).locator(".runes-status")).toHaveAttribute("data-kind", "info");
-  await expect(page.getByRole("tooltip")).toContainText("Spells skipped");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toContainText("Spells skipped");
 });
 
 test("Runes row: Copy diagnostics appears only when there is a problem to report", async ({ page }) => {
@@ -1456,7 +1456,7 @@ test("Runes row in a pane: the popover never goes over the page area (below the 
     await open(page, id);
     const row = page.locator(".runes-row");
     await expect(row).toHaveAttribute("data-blocked", "state-not-found");
-    const tip = page.getByRole("tooltip");
+    const tip = page.locator(".runes-reasons:not([hidden])");
     await expect(tip).toBeVisible();
     const t = (await tip.boundingBox())!;
     const head = (await page.locator(".pane-head").boundingBox())!;
@@ -1530,9 +1530,25 @@ for (const id of ["components-viewerpane--header-narrow-reload", "components-vie
     for (const label of await page.locator(".runes-row .runes-btn-label").all()) expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     // the diagnostics button is in the row only where it fits; the popover always has it
     await page.locator(".runes-status").focus();
-    await expect(page.getByRole("tooltip").getByRole("button", { name: "Copy diagnostics" })).toBeVisible();
+    await expect(page.locator(".runes-reasons:not([hidden])").getByRole("button", { name: "Copy diagnostics" })).toBeVisible();
   });
 }
+
+test("Runes popover: keyboard reachable (Enter on the warning moves into it), stays open while focused, Esc returns", async ({ page }) => {
+  await open(page, "components-viewerpane--header-narrow-reload");
+  const icon = page.locator(".runes-status");
+  await icon.focus();
+  await page.keyboard.press("Escape");
+  await icon.focus();
+  await page.keyboard.press("Enter");
+  const copy = page.getByRole("dialog", { name: "Rune import details" }).getByRole("button", { name: "Copy diagnostics" });
+  await expect(copy).toBeFocused();
+  await page.waitForTimeout(400); // longer than the close delay: it stays while focus is inside
+  await expect(page.locator(".runes-reasons:not([hidden])")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
+  await expect(icon).toBeFocused();
+});
 
 test("Enemy picks: five in pick order, the opponent is pressed; pressing another one sets it", async ({ page }) => {
   await open(page, "components-viewerpane--header-wide");
