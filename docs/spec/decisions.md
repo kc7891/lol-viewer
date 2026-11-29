@@ -269,15 +269,17 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - **オン・オフは設定にする（持ち主の決定、2026-11-28）**: Feature Flag の仕組みは M-043 でやめたので、`runeImport` はゲーム内オーバーレイ（M-034）と同じ Settings の設定（`settings.runeImport`、既定オフ、Settings の **Rune import** カード）にする。説明は「ボタンを押したときだけ League Client に書き込み、試合中は書き込まない」。切り替えは再起動なしで効き、OFF の間の保証（Runes の行なし、`runes:apply` は断る、`input-event` の listener もタイマーも走査も無し）は変わらない。旧 `featureFlags.runeImport` は公開前だったので引き継がない。
 - 設計: [rune-import-design.md](./rune-import-design.md)。
 
-## M-045 Rune import の読み取りのきっかけを見直し、Rescan ボタンを足す。ペインのヘッダーを 2 段に（M-044 の改訂、2026-11-29）
-- **状態: 決定（持ち主の要望、2026-11-29）。未実装。**
-- 不具合: LoLalytics が落ち着いているのに、Runes のボタンがときどき `Loading…`（`Waiting for the LoLalytics page to load.`）になって押せなかった。広告の iframe の読み込みで出る `did-start-loading` を ViewStatus の `loading` にし、それを止める理由にしていたため。`did-stop-loading` での読み直しも広告で走っていた。
-- 読み込みの出来事（`did-start-loading` / `did-stop-loading` / ViewStatus の `loading`）は、準備の判定にも読み直しのきっかけにも**使わない**。止める理由 `loading`、出来事 `loaded`、250ms と 1 秒の読み直しは消す。
-- 読み直すきっかけは、(1) 新しい文書の `dom-ready`（main frame だけ。アプリの移動・Back / Forward / Reopen を含む）、(2) main frame のページ内の移動（URL が変わったときだけ）、(3) ビューの中のクリック（`input-event` の `mouseUp`。`keyUp` はやめる）だけ。見えていなかったビューは、見えたときに 1 回読む。定期的なポーリングはしない。
-- 固定の待ち時間は使わない: きっかけが来たらすぐ 1 回読み、固定の読み取りスクリプト（isolated world、DOM は変えない）がページの中で DOM が落ち着くのを待つ（要約とタブのまわりが 300ms 静かで、タブと要約が食い違っていないこと。最長 3 秒）。main 側の打ち切りは 15 秒（最初の読み込みの間、Electron がスクリプトの実行を待たせるため）。
-- 読めないとき（読み取りの理由のとき）はボタンを `Runes · Rescan` にし、押すとすぐ読み直す（適用はしない。読めたら `Runes · Highest Win` などになり、もう一度押すと適用）。今の URL の結果が無い間は `Reading the page…`（⚠ なし）。同じ URL を読み直している間は最後の結果を出し続け、URL（チャンピオン・レーン・相手）が変わったときだけ捨てる。main frame の読み込みの失敗は新しい止める理由 `page-failed`（`Reopen it (⟳)`）。IPC `runes:rescan` を足す（本体ウィンドウからだけ、zod、読むだけ）。
-- 変えないこと: 書き込みは使える状態のボタンを押したときだけ、押したときに読み直した結果が正、`WRITE_ROUTES` の 3 つ、試合中は書かない門、設定 OFF なら listener も読み取りも無し、ログはコードと件数だけ。
-- ペインのヘッダー（持ち主の要望）: 4 段を、ペインの幅 760px 以上で 2 段（1 段目: チャンピオン vs 相手、敵のピック、◀ ▶ ⟳ QR ↗、✕。2 段目: Build / Counter / ARAM、レーン、Runes）、480〜759px で 3 段、480px 未満で 4 段にする（CSS の grid とコンテナクエリ。各段の高さは固定で、並んだペインの高さはそろう）。相手の選択の横に、チャンピオンセレクト・試合中の敵の決定したピック（`MatchState.enemies`、ピックの順、最大 5）を 20px のアイコンで出し、名前の title、押すと相手に設定（Opponent の一覧と同じ処理）、今の相手を強調する。Lobby などでは出さない。今の「quick picks」（表の敵）はこれに置き換える。Runes の理由の吹き出しは外部ビューの上端より下に出さない（入らないときだけヘッダーの上に重ねる）。
+## M-045 Rune import はページのデータを覗いて両方のビルドを読み、2 つのボタンにする。ペインのヘッダーを 2 段に（M-044 の改訂、2026-11-29）
+- **状態: 決定（持ち主の決定、2026-11-29）。** ヘッダーと読み込みの状態の扱いは実装済み（0ad1844、80bec29）。読み取りの作り直し（下の 3〜7）は未実装。
+- 不具合: LoLalytics が落ち着いているのに、Runes のボタンがときどき `Loading…` になって押せなかった。広告の iframe の読み込みで出る `did-start-loading` を ViewStatus の `loading` にし、止める理由にしていたため。ViewStatus は main frame だけから作り、`loading` の理由は消して、中立の `Reading the page…` と、main frame の読み込みの失敗の理由 `page-failed` にした（実装済み）。
+- **読み取りの方法を替える**: LoLalytics のビルドページの SSR の HTML（`<script type="qwik/json">`）と、サイトの中の移動で読む `q-data.json` には、Highest Win と Most Common の**両方のビルド**が入っている（36 進の参照の `objs` / `_objs`）。DOM からタブを推測するのをやめ、このデータを core の純粋な関数で解析する（ビルドは形で探し、`header.cid` / `header.lane` を URL と照らし合わせ、win / pick を別々に zod と構造で検査する）。
+- **ビューの通信を覗く（要求を増やさない）**: 設定 ON の間だけ、LoLalytics のビューに `webContents.debugger` を付け、CDP の **Fetch ドメインだけ**を、ビルドページの文書（main frame）と `q-data.json` の狭いパターン・応答の段階で使い、本文を読んで**応答は変えずに流す**（`Fetch.continueRequest`）。送ってよい命令は `Target.getTargetInfo` / `Fetch.enable` / `Fetch.disable` / `Fetch.getResponseBody` / `Fetch.continueRequest` だけ。Network・Runtime・DOM は使わない。**外部ビューではスクリプトを一切実行しない**（`LOLALYTICS_SCAN_SCRIPT` と isolated world の実行を消す）。覗けなかったとき（設定を ON にしたときに開いていたページ、debugger が付けられない・外れた、キャッシュから戻ったページ、古いデータ）だけ、main がそのビューの session で今の URL のページを 1 回 `session.fetch` する（理由のコードをログに書く）。
+- **きっかけは URL の変化だけ**（main frame の文書の移動と、正規化した URL が変わるページ内の移動）。クリック、`input-event`、読み込みの出来事、待ち時間、ポーリングは使わない。結果は正規化 URL ごとに小さなキャッシュ（16 件、10 分）に入れ、Qwik の先読みの q-data も後で使う。同じ正規化 URL の間は最後の結果を出し続ける。
+- **ボタンは `Highest Win` と `Most Common` の 2 つ**。押した方を適用する。片方だけ壊れていればその方だけ押せず、自分の理由を出す。共通の理由（試合中、チャンピオン違い、ページが満杯など）は両方を止める。読めないときは `Reload`（ビューを読み込み直し、覗き見で読む。覗けなければ 1 回取りに行く）。理由は `fetch-failed`・`state-not-found`・`url-mismatch`・`build-not-found`・`validation-failed` などに替え、DOM の理由（`tab-not-found` など）は消す。IPC は `runes:apply`（`{ viewId, build }`）と `runes:reload`。
+- **適用**: そのビューが表示しているページから覗いたデータ（画面に出ているもの = 書くもの）を、もう一度検査してから書く。無ければ 1 回取りに行ってから。書き込みの安全の規則（`WRITE_ROUTES` の 3 つ、各書き込みの直前のフェーズとポートの確認、試合中は書かない、チャンピオン違いは止める、設定 OFF なら何もしない）とログの規則（コードと件数だけ）は変えない。
+- `next/CLAUDE.md` の外部ビューの規則を、上の範囲（スクリプトは実行しない、Fetch ドメインの読み取りだけ、予備の 1 回の取得）に書き換える。
+- ペインのヘッダー（持ち主の要望、実装済み）: ペインの幅 760px 以上で 2 段、480〜759px で 3 段、480px 未満で 4 段（CSS の grid とコンテナクエリ、各段の高さは固定）。相手の選択の横に、チャンピオンセレクト・試合中の敵の決定したピック（`MatchState.enemies`、ピックの順、最大 5）を 20px のアイコンで出し、押すと相手に設定、今の相手を強調する。Runes の段（grid area `runes`）に上の 2 つのボタンを置く。理由の吹き出しは外部ビューの上端より下に出さない。
+- 採らなかった案: DOM のタブを読む（この決定の前の案を含む）、固定の待ち時間・`did-stop-loading`・`did-finish-load`、今の DOM の中の qwik/json を読む、毎回 main が取りに行く、`protocol.handle` での中継、`webRequest`、CDP の Network ドメイン。
 - 設計: [rune-import-design.md](./rune-import-design.md) §17。
 
 ---
