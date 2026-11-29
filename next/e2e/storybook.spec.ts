@@ -304,6 +304,22 @@ test("Settings: Debug adds an ally to the first empty row, and says when full", 
   await expect(debug.getByRole("status")).toContainText("full"); // all five enemy rows are taken in this scene
 });
 
+test("Settings: a Debug enemy shows under Enemy picks in the pane header, outside champ select too", async ({ page }) => {
+  await open(page, "screens-app--debug-enemy-picks");
+  const debug = page.getByRole("region", { name: "Debug" });
+  await debug.getByLabel("Debug champion").fill("zed");
+  await debug.getByRole("option").first().click();
+  await debug.getByRole("button", { name: "Add enemy" }).click();
+  await debug.getByLabel("Debug champion").fill("jinx");
+  await debug.getByRole("option").first().click();
+  await debug.getByRole("button", { name: "Add enemy" }).click();
+  await debug.getByLabel("Debug champion").fill("jinx");
+  await debug.getByRole("option").first().click();
+  await debug.getByRole("button", { name: "Add enemy" }).click(); // the same champion again: still one icon
+  await page.getByRole("button", { name: "Viewers", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Enemy picks" }).getByRole("button")).toHaveCount(2);
+});
+
 test("Settings > LCU check: Run shows progress and a report; the Riot ID is validated; browsers get a notice (M-039)", async ({ page }) => {
   await open(page, "components-settingscards--lcu-check-idle");
   const card = page.getByRole("region", { name: "LCU check" });

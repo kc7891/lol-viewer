@@ -93,7 +93,7 @@ export function ViewerPane({
     else if (currentUrl) window.open(currentUrl, "_blank", "noopener,noreferrer");
   };
 
-  const enemies = enemyPicks(match);
+  const enemies = enemyPicks(match, ws.debugEnemies);
   const enemiesMin = enemies.length === 0 ? 0 : enemies.length * 24 + (enemies.length - 1) * 2;
   const set = (a: WorkspaceAction) => dispatch(a);
   const pickChampion = (id: number | null) => {

@@ -46,6 +46,8 @@ export const HiddenViewer: Story = story({ scene: withHidden });
 /** A viewer opened by hand, and a new one that still needs a champion (the picker is open). */
 export const ManualViewers: Story = story({ scene: manualViewers });
 export const EmptyViewer: Story = story({ scene: emptyViewer });
+/** Outside champ select, one viewer, Settings open: Debug > Add enemy puts the enemy under Enemy picks in the viewer's header. */
+export const DebugEnemyPicks: Story = story({ scene: emptyViewer, app: { initialPage: "settings" } });
 /** 20/20: more panes than fit, the strip scrolls sideways. */
 export const ViewerLimit: Story = story({ scene: viewerLimit });
 

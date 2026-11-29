@@ -41,6 +41,8 @@ export type Workspace = {
   /** Enemies already pushed to `pending` in this match (no re-adding). */
   seenEnemies: number[];
   lastSelf: SelfPick | null;
+  /** Enemies put in with Settings > Debug > Add enemy: shown in the pane headers' Enemy picks in any phase, as if the client had sent them. */
+  debugEnemies: number[];
   /**
    * Per side, the lane assignment from live data that was last applied to `rows` (assignmentKey),
    * or null. A side is corrected again only when its assignment changes (M-027).
@@ -69,7 +71,7 @@ export type WorkspaceAction =
 const emptyRows = (): MatchupRow[] => LANES.map(() => ({ ally: null, enemy: null }));
 
 export function initialWorkspace(): Workspace {
-  return { viewers: [], nextId: 1, rows: emptyRows(), pending: [], last: null, seenEnemies: [], lastSelf: null, liveApplied: { ally: null, enemy: null } };
+  return { viewers: [], nextId: 1, rows: emptyRows(), pending: [], last: null, seenEnemies: [], lastSelf: null, debugEnemies: [], liveApplied: { ally: null, enemy: null } };
 }
 
 export const canAddViewer = (ws: Workspace): boolean => ws.viewers.length < MAX_VIEWERS;
@@ -233,7 +235,7 @@ function applyMatch(ws: Workspace, state: MatchState): Workspace {
 
   // 1. New match: close everything, including viewers opened by hand (M-001).
   if (ws.last && ws.last.matchSeq !== state.matchSeq) {
-    next = { ...next, viewers: [], rows: emptyRows(), pending: [], seenEnemies: [], lastSelf: null, liveApplied: { ally: null, enemy: null } };
+    next = { ...next, viewers: [], rows: emptyRows(), pending: [], seenEnemies: [], lastSelf: null, debugEnemies: [], liveApplied: { ally: null, enemy: null } };
   }
 
   // 2. Matchup table.
@@ -343,13 +345,16 @@ export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Worksp
         ...ws,
         rows: ws.last ? placeMatchup(emptyRows(), ws.last) : emptyRows(),
         pending: [],
+        debugEnemies: [],
         liveApplied: { ally: null, enemy: null },
       };
       return ws.last ? applyLiveLanes(base, ws.last) : base;
     }
     case "debugAdd": {
       const row = firstEmptyRow(ws, action.side);
-      return row == null ? ws : { ...ws, rows: place(ws.rows, action.side, row, action.championId) };
+      if (row == null) return ws;
+      const debugEnemies = action.side === "enemy" ? distinct([...ws.debugEnemies, action.championId]) : ws.debugEnemies;
+      return { ...ws, rows: place(ws.rows, action.side, row, action.championId), debugEnemies };
     }
   }
 }
@@ -366,10 +371,11 @@ function tableEnemies(ws: Workspace): number[] {
 /**
  * The enemies who have locked in, in pick order (theirTeam order), at most 5: what the pane header offers as one-click opponents.
  * Only in champ select and in game (a lobby must not show the last game's enemies). Blind pick shows none until the game starts.
+ * `debugEnemies` (Settings > Debug) follow the real ones and are shown in any phase.
  */
-export function enemyPicks(match: Pick<MatchState, "phase" | "enemies">): number[] {
+export function enemyPicks(match: Pick<MatchState, "phase" | "enemies">, debugEnemies: readonly number[] = []): number[] {
   const live = match.phase === "ChampSelect" || (IN_GAME_PHASES as readonly string[]).includes(match.phase);
-  return live ? distinct(match.enemies).slice(0, MAX_ENEMY_PICKS) : [];
+  return distinct([...(live ? match.enemies : []), ...debugEnemies]).slice(0, MAX_ENEMY_PICKS);
 }
 
 /**
