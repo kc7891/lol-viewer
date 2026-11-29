@@ -269,6 +269,17 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - **オン・オフは設定にする（持ち主の決定、2026-11-28）**: Feature Flag の仕組みは M-043 でやめたので、`runeImport` はゲーム内オーバーレイ（M-034）と同じ Settings の設定（`settings.runeImport`、既定オフ、Settings の **Rune import** カード）にする。説明は「ボタンを押したときだけ League Client に書き込み、試合中は書き込まない」。切り替えは再起動なしで効き、OFF の間の保証（Runes の行なし、`runes:apply` は断る、`input-event` の listener もタイマーも走査も無し）は変わらない。旧 `featureFlags.runeImport` は公開前だったので引き継がない。
 - 設計: [rune-import-design.md](./rune-import-design.md)。
 
+## M-045 Rune import の読み取りのきっかけを見直し、Rescan ボタンを足す。ペインのヘッダーを 2 段に（M-044 の改訂、2026-11-29）
+- **状態: 決定（持ち主の要望、2026-11-29）。未実装。**
+- 不具合: LoLalytics が落ち着いているのに、Runes のボタンがときどき `Loading…`（`Waiting for the LoLalytics page to load.`）になって押せなかった。広告の iframe の読み込みで出る `did-start-loading` を ViewStatus の `loading` にし、それを止める理由にしていたため。`did-stop-loading` での読み直しも広告で走っていた。
+- 読み込みの出来事（`did-start-loading` / `did-stop-loading` / ViewStatus の `loading`）は、準備の判定にも読み直しのきっかけにも**使わない**。止める理由 `loading`、出来事 `loaded`、250ms と 1 秒の読み直しは消す。
+- 読み直すきっかけは、(1) 新しい文書の `dom-ready`（main frame だけ。アプリの移動・Back / Forward / Reopen を含む）、(2) main frame のページ内の移動（URL が変わったときだけ）、(3) ビューの中のクリック（`input-event` の `mouseUp`。`keyUp` はやめる）だけ。見えていなかったビューは、見えたときに 1 回読む。定期的なポーリングはしない。
+- 固定の待ち時間は使わない: きっかけが来たらすぐ 1 回読み、固定の読み取りスクリプト（isolated world、DOM は変えない）がページの中で DOM が落ち着くのを待つ（要約とタブのまわりが 300ms 静かで、タブと要約が食い違っていないこと。最長 3 秒）。main 側の打ち切りは 15 秒（最初の読み込みの間、Electron がスクリプトの実行を待たせるため）。
+- 読めないとき（読み取りの理由のとき）はボタンを `Runes · Rescan` にし、押すとすぐ読み直す（適用はしない。読めたら `Runes · Highest Win` などになり、もう一度押すと適用）。今の URL の結果が無い間は `Reading the page…`（⚠ なし）。同じ URL を読み直している間は最後の結果を出し続け、URL（チャンピオン・レーン・相手）が変わったときだけ捨てる。main frame の読み込みの失敗は新しい止める理由 `page-failed`（`Reopen it (⟳)`）。IPC `runes:rescan` を足す（本体ウィンドウからだけ、zod、読むだけ）。
+- 変えないこと: 書き込みは使える状態のボタンを押したときだけ、押したときに読み直した結果が正、`WRITE_ROUTES` の 3 つ、試合中は書かない門、設定 OFF なら listener も読み取りも無し、ログはコードと件数だけ。
+- ペインのヘッダー（持ち主の要望）: 4 段を、ペインの幅 760px 以上で 2 段（1 段目: チャンピオン vs 相手、敵のピック、◀ ▶ ⟳ QR ↗、✕。2 段目: Build / Counter / ARAM、レーン、Runes）、480〜759px で 3 段、480px 未満で 4 段にする（CSS の grid とコンテナクエリ。各段の高さは固定で、並んだペインの高さはそろう）。相手の選択の横に、チャンピオンセレクト・試合中の敵の決定したピック（`MatchState.enemies`、ピックの順、最大 5）を 20px のアイコンで出し、名前の title、押すと相手に設定（Opponent の一覧と同じ処理）、今の相手を強調する。Lobby などでは出さない。今の「quick picks」（表の敵）はこれに置き換える。Runes の理由の吹き出しは外部ビューの上端より下に出さない（入らないときだけヘッダーの上に重ねる）。
+- 設計: [rune-import-design.md](./rune-import-design.md) §17。
+
 ---
 
 ## 未決事項

@@ -1171,3 +1171,452 @@ pnpm desktop:build && xvfb-run -a pnpm e2e:electron
 13. **スクリーンショット（変更前後）**: [screenshots/rune-import/](./screenshots/rune-import/)（1200px 幅に縮小）。変更前は main の同じ画面（Runes の行が無い）、変更後はこのブランチの Storybook / E2E の画像。E2E のページの中身が素の HTML なのは、LoLalytics の fixture に CSS が無いため（アプリの表示ではない）。
     - 変更前: `before-storybook-viewerpane-build.png`（ViewerPane / Build、行なし）、`before-electron-viewers.png`（Electron の 3 ペイン）
     - 変更後: `after-storybook-viewerpane-runes-ready.png`（ready）、`after-storybook-viewerpane-runes-not-detected.png`（検出できない理由 3 つ、吹き出しつき）、`after-storybook-runesrow-multiple-reasons.png`（560px と 300px）、`after-electron-runes-ready.png`、`after-electron-runes-not-detected.png`（吹き出しを開いた形）、`after-electron-runes-in-game.png`
+
+---
+
+## 17. 改訂（M-045、2026-11-29）: 読み取りのきっかけ、Rescan ボタン、ペインのヘッダー
+
+この節は §10.1（事前の検出）、§10.3 の `loading`、§10.4（行の置き場所）、§13 の該当部分を**置き換える**。ほかの節（書き込み、試合中の門、`WRITE_ROUTES`、理由の文言、ログの規則）は変えない。実装者は §17.12 の文書の更新も行う。
+
+### 17.1 背景（持ち主の報告、本物の Windows とライブの LoLalytics）
+LoLalytics が表示されて落ち着いているのに、Runes のボタンがときどき `Loading…`（`Waiting for the LoLalytics page to load.`）になり、少しの間押せない。タブを切り替えて数秒待つと出やすい。
+
+原因: `ExternalViewManager` は `did-start-loading` のたびに ViewStatus を `loading` にし（`external-views.ts` の `report("loading")`）、`runeReadiness` は `view.status === "loading"` を止める理由 `loading` にしていた。`did-start-loading` / `did-stop-loading` は**すべての frame**（広告の iframe の読み込み・更新）で出るので、広告が動くたびに `loading` がちらつき、`did-stop-loading` の `loaded` で読み直しも走っていた（250ms + 1 秒の追加の読み取りも）。
+
+持ち主の要望: 読み込みの出来事（`did-start-loading` / `did-stop-loading` / ViewStatus の `loading`）を、準備の判定にも読み直しのきっかけにも**使わない**。きっかけは「アプリ側の移動」と「ビューの中のクリック」だけ。見つからなければボタンを**再読み取りのボタン**にする。固定の待ち時間（「2 秒後」）にも頼らない（持ち主の追加の要望）。
+
+### 17.2 結論
+- **きっかけは 3 つだけ**（どれも広告の frame では出ない）:
+  1. **新しい文書の `dom-ready`**（main frame の DOMContentLoaded。1 文書に 1 回）: アプリの loadURL（チャンピオン・相手・レーン・モードの変更、⟳ Reopen）、Back / Forward、ページ内のリンクでの文書の移動はすべてこれで拾う。LoLalytics は SSR なので、このとき要約の枠は DOM にある。
+  2. **main frame のページ内の移動**（`did-navigate-in-page` で `isMainFrame`、URL が前と違うときだけ）: Qwik の SPA の移動。読み込みは起きない。
+  3. **ビューの中のクリック**（`input-event` の `mouseUp`）。`keyUp` は**やめる**（検索欄の入力で読み取りが続くため。キーボードでタブを切り替えた場合は、押したときの読み直しが正しいタブを使い、通知がタブ名を言う）。
+- **固定の遅れは使わない**: きっかけが来たら**すぐに 1 回**読む。読み取りスクリプトが**ページの中で DOM が落ち着くのを待ってから**読む（§17.4。静かな時間 300ms、整合していること、上限 3 秒）。monitor にタイマーは無くなる。
+- 結果が `ready` → 今まで通り `Runes · Highest Win` / `Runes · Most Common`（押すと適用。適用は押したときにもう一度読む＝押したときの結果が正、は変えない）。
+- 読み取りの理由（§10.3 の #7〜#14）で使えない → ボタンは **`Runes · Rescan`**（⚠ と理由の一覧はそのまま）。押すと**すぐ読み直す**だけ（適用はしない）。成功すれば `Runes · Highest Win` などになり、もう一度押すと適用する。1 回の押下で読み直し＋適用にしない理由: 書き込みは、何を書くか（タブとルーンの要約）が見えている状態でユーザーが押したときだけにする（§15.1 の 5 と同じ考え）。
+- 今の URL の結果がまだ無い → 中立の **`Reading the page…`**（⚠ なし、ボタンは押せない）。**同じ URL のまま読み直している間は、前の結果（最後の良い結果）を出し続ける**。URL（チャンピオン・レーン・相手を含む）が変わった瞬間だけ前の結果を捨てる（readiness が `status.url` と今の URL を比べる。今と同じ）。
+- `loading` の理由・`loaded` の出来事・250ms / 1 秒のスケジューラは**消す**。main frame の読み込みの失敗は、新しい止める理由 `page-failed` にする（広告では出ない。§17.8）。
+- 同じ PR で、ペインのヘッダーを 4 段から**ふつうの幅で 2 段**に作り直し、相手の選択の横に**敵のピックのアイコン**を出す（§17.9）。
+
+### 17.3 きっかけ（`apps/desktop/src/external-views.ts`、🔴）
+
+| Electron の出来事 | 条件 | monitor に送る | 備考 |
+|---|---|---|---|
+| `dom-ready` | なし（型の説明: "Emitted when the document in the top-level frame is loaded." main frame だけ） | `dom-ready` | 新しい文書。アプリの loadURL / Back / Forward / Reopen を含む |
+| `did-navigate-in-page` | `isMainFrame` かつ URL がそのビューの `lastUrl` と違う | `in-page` | `lastUrl` は `did-navigate` と main frame の `did-navigate-in-page` で更新する（同じ URL への `replaceState` では読まない） |
+| `input-event` | `input.type === "mouseUp"` だけ（listener は今と同じく、設定 ON かつ LoLalytics のビルドページのときだけ付ける） | `input` | `keyUp` はやめる |
+| `setVisible` / attach / detach | 見え方が変わった | `shown` / `hidden` | 今と同じ |
+| キャッシュから追い出し | | `destroyed` | 今と同じ |
+| `did-start-loading` / `did-stop-loading` | **listener を付けない**（消す） | — | 全 frame で出る |
+| `did-navigate` | listener は残す（ViewStatus の URL・Back/Forward、`#syncInput`、`lastUrl`） | 送らない | commit の時点では DOM がまだ無い。`dom-ready` を待つ |
+| `did-fail-load` | main frame、code ≠ -3 | 送らない | ViewStatus を `error` に（§17.8） |
+
+- `ViewEventKind` は core の `RunesViewEvent` を import して使う（二重に定義しない）。
+- `setViewEvents(null)`（設定 OFF）の間は、`dom-ready` などの listener は残っても `this.#events?.()` が null で何も起きない（今の `did-stop-loading` と同じ形）。`input-event` の listener は今と同じく外す。
+
+**実装上の注意（Electron の仕様）**: `webContents.executeJavaScriptInIsolatedWorld` は、型の説明（`executeJavaScript`）にある通り "Code execution will be suspended until web page stop loading." — Electron は、ページの最初の読み込み（main frame の読み込み中）に呼ばれたスクリプトを、ページが読み込みを終える（Electron 内部の `did-stop-loading`）まで**待たせる**。私たちはその出来事を聞かないし使わないが、結果として:
+- `dom-ready` で始めた最初の読み取りは、広告を含む最初の読み込みが終わるまで返らないことがある。その間、行は `Reading the page…`（新しい URL）か最後の良い結果（同じ URL の Reopen）。
+- このため `scanLolalytics` の打ち切り（`SCAN_TIMEOUT_MS`）を **3 秒 → 15 秒**にする（ページの中の待ちの上限 3 秒 ＋ Electron の待ち）。打ち切られたら今まで通り `timeout` → `scan-failed` → `Runes · Rescan`。
+- 読み込みが終わった後のクリックの読み取りが、広告の iframe の更新で待たされるか（Electron の `isLoadingMainFrame` が sub-frame を含むか）は未確認（§17.14）。E2E の広告の iframe（§17.11）で、待たされても結果が正しく、回数が増えないことを確かめる。
+- main world で走る `webFrameMain.executeJavaScript` なら待たされないが、外部ビューで実行してよいのは isolated world の固定のスクリプトだけなので**使わない**。
+
+### 17.4 DOM が落ち着くのを待つ読み取り（`packages/core/src/runes/scan-script.ts`）
+固定の読み取りスクリプトは、すぐ読む代わりに **Promise を返し**、DOM が落ち着いてから読んだ結果で resolve する（`executeJavaScriptInIsolatedWorld` は返り値が Promise ならその値を待つ。型の説明: "A promise that resolves with the result of the executed code or is rejected if the result of the code is a rejected promise."）。DOM は変えない・要求を送らない・ページの関数を呼ばない、は変わらない。
+
+```ts
+export const RUNES_SCAN_QUIET_MS = 300;
+export const RUNES_SCAN_CAP_MS = 3000;
+/** Builds the fixed script. Integers 0..10000 only (throws otherwise). Tests use small values; the app uses only the constant below. */
+export function lolalyticsScanScript(o: { quietMs: number; capMs: number }): string;
+export const LOLALYTICS_SCAN_SCRIPT: string = lolalyticsScanScript({ quietMs: RUNES_SCAN_QUIET_MS, capMs: RUNES_SCAN_CAP_MS });
+```
+`apps/desktop` が使ってよいのは `LOLALYTICS_SCAN_SCRIPT` だけ（今と同じ規則）。数値は文字列に整数として埋め込む。
+
+スクリプトの形（今の読み取りの本体は `read()` にそのまま入れる）:
+```js
+(() => {
+  const QUIET_MS = 300, CAP_MS = 3000, KEY = "__lolViewerRunesLast";
+  const read = () => { /* the current body, unchanged: returns { v: 1, url, markers, activeTabs, tabsFound, blocks } */ };
+  // The tab the scan points at, or null when it cannot be told (the same rule as readLolalyticsBuild §8.3).
+  const tabOf = (s) =>
+    s.markers.length === 1 && s.activeTabs.length <= 1 && (s.activeTabs.length === 0 || s.activeTabs[0] === s.markers[0]) ? s.markers[0]
+    : s.markers.length === 0 && s.activeTabs.length === 1 ? s.activeTabs[0] : null;
+  const sig = (s) => JSON.stringify(s.blocks);
+  // Settled: the tab is clear, a summary block exists, and it is not "the tab changed but the summary did not (yet)".
+  const settled = (s) => {
+    const tab = tabOf(s);
+    if (!tab || s.blocks.length === 0) return false;
+    const last = globalThis[KEY]; // isolated world only, per document: the page cannot see or set it
+    return !(last && last.url === s.url && last.tab !== tab && last.sig === sig(s));
+  };
+  // What to watch: the nearest common ancestor of the build tab bar and the summary block(s); its parent when only one
+  // of them is found; document.body when none (a page still rendering, or a changed layout: then the cap decides).
+  const rootOf = () => { /* see below */ };
+  const OPTS = { subtree: true, childList: true, attributes: true, characterData: true };
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let root = rootOf();
+    let quiet = 0;
+    const finish = (s, ok) => {
+      obs.disconnect(); clearTimeout(quiet); clearTimeout(cap);
+      s.settled = ok; s.waitedMs = Math.min(10000, Math.max(0, Date.now() - t0));
+      const tab = tabOf(s);
+      if (tab) globalThis[KEY] = { url: s.url, tab, sig: sig(s) };
+      resolve(s);
+    };
+    const check = () => {
+      if (!root.isConnected) { obs.disconnect(); root = rootOf(); obs.observe(root, OPTS); arm(); return; }
+      const s = read();
+      if (settled(s)) finish(s, true); // else: keep waiting for the next mutation, or the cap
+    };
+    const arm = () => { clearTimeout(quiet); quiet = setTimeout(check, QUIET_MS); };
+    const obs = new MutationObserver(arm);
+    obs.observe(root, OPTS);
+    arm();
+    const cap = setTimeout(() => { const s = read(); finish(s, settled(s)); }, CAP_MS);
+  });
+})()
+```
+- `rootOf()`: タブの組（今の `[data-type="win"]` の親で、子が win / pick の 2 つのもの）と、要約の印のコメントの次の要素（今の `targets`）を集め、2 つ以上なら共通の祖先、1 つならその `parentElement`（要約の枠が丸ごと置き換わっても `childList` で気付くため）、無ければ `document.body`。
+- **広告**: 広告の iframe や広告の枠が `root` の外にあれば、その変化は待ちを延ばさない。`root` の中にあっても、上限の 3 秒で必ず終わる。
+- **タブの切り替え**（Highest Win ↔ Most Common）: クリックでタブの色がすぐ変わり、要約が遅れて描き直されても、(a) 印のコメントとタブが食い違う間（`tabOf` が null）、(b) 印が無い形でも、前回の読み取り（同じ文書の `KEY`）からタブだけ変わって要約が同じ間は、「落ち着いた」としない。要約が描き直されて 300ms 静かになったら読む。両方のタブのルーンが本当に同じなら、3 秒の上限で読む（結果は正しい）。
+- 出力に 2 つ足す: `settled: boolean`、`waitedMs: number`（整数 0〜10000）。`LolalyticsScanSchema` に `settled: z.boolean()`、`waitedMs: z.number().int().min(0).max(10_000)` を足す（`v` は 1 のまま。fixture の `.scan.json` は作り直す: `settled: true, waitedMs: 0` で保存し、HTML から作り直した結果との比較は `waitedMs` を 0 にしてから比べる）。`readLolalyticsBuild` は `settled` を使わない（上限で読んだ結果も同じ検査を通す。食い違えば `tab-ambiguous` など）。`scanDiagnostics` の末尾に ` settled=yes|no waited=<ms>` を足す（600 文字以内は変えない）。
+- 押したときの適用（`applyLolalyticsBuild` の `scan`）も同じスクリプトなので、適用は最低 300ms 遅くなる（書き込みの門の確認のほうが長いので問題にしない）。
+
+### 17.5 monitor（`packages/core/src/runes/monitor.ts`、🟢）
+```ts
+export const RUNES_PAGES_FOCUS_MIN_MS = 5000; // unchanged
+// RUNES_SCAN_DEBOUNCE_MS and RUNES_FOLLOW_UP_MS are deleted.
+export type RunesViewEvent = "dom-ready" | "in-page" | "input" | "shown" | "hidden" | "destroyed";
+export type RunesMonitorDeps = {
+  isTarget(viewId: string): boolean;
+  targets(): string[];
+  scan(viewId: string): Promise<ScanResult>;
+  get(path: string): Promise<ProbeResponse>;
+  buildPath(id: ProbeRouteId): string;
+  push(s: RunesStatus): void;
+  log(level: "info" | "warn", msg: string): void;
+  now(): number;               // setTimeout / clearTimeout are deleted: the monitor has no timers
+};
+export type RunesMonitor = {
+  readonly status: RunesStatus;
+  readonly stats: { scans: number; pageReads: number };
+  setEnabled(on: boolean): void;
+  viewEvent(viewId: string, kind: RunesViewEvent): void;
+  /** The Rescan button: scan now; resolves after the result was published (or nothing was scanned). */
+  rescan(viewId: string): Promise<void>;
+  windowShown(): void;
+  windowFocused(): void;       // unchanged
+  lcuChanged(): void;          // unchanged
+  /** After runes:apply: re-read the pages state and scan the view once (now). */
+  afterApply(viewId: string): void;
+  dispose(): void;
+};
+```
+view ごとの状態: `generation`（数）、`scanning`（進行中の印 `epoch:generation`）、`inflight`（その Promise）、`again`（進行中にきっかけが来た）、`dirty`（きっかけが来たが、見えていなかったので読めなかった）。
+
+| 出来事 | すること |
+|---|---|
+| `dom-ready` / `in-page` | `generation++`（前の文書・前の URL の読み取りの結果は捨てる。進行中の印も別になるので、待たずに新しい読み取りを始められる）→ `trigger(id)` |
+| `input` | `trigger(id)` |
+| `trigger(id)`（内部） | OFF なら無視。`isTarget(id)` が false なら `dirty.add(id)` して終わり（タイマーも読み取りも無し）。true なら `dirty.delete(id)` → `runScan(id)` |
+| `runScan(id)`（内部） | `isTarget` が false → `dirty.add`、終わり。同じ印の読み取りが進行中 → `again.add(id)`、終わり。それ以外 → `stats.scans++`、`scan`、印が今のもの（epoch と generation が同じ）なら `pageReadiness` に通し、前と違えば送ってログ 1 行（今と同じ）。最後に `again` があれば消して**すぐ** `await runScan(id)`（最大 1 回の追加。見えていなければ `dirty`） |
+| `shown` | `isTarget(id) && (dirty.has(id) \|\| !(id in status.views)) && !scanning.has(id)` のとき `trigger(id)`。そうでなければ何もしない（最後の結果をそのまま使う） |
+| `windowShown` | `targets()` のそれぞれに `shown` と同じ判定 |
+| `hidden` | 何もしない（タイマーは無い。進行中の結果は捨てない。今と同じ） |
+| `destroyed` | `generation++`、`dirty` / `again` から消す、`views` から消して送る（今と同じ） |
+| `rescan(id)` | OFF または `isTarget` が false → 何もせず resolve。同じ印の読み取りが進行中 → `again.add(id)` して、その `inflight`（追加の 1 回を含む）を待つ。それ以外 → `dirty.delete(id)`、`await runScan(id)` |
+| `setEnabled(true)` | 今と同じく空の状態を送り、ページの状態を読み、`targets()` をそれぞれ `trigger`（すぐ）。見えていないビューは `shown` のとき（状態が無いので）読む |
+| `setEnabled(false)` / `dispose` | `epoch++`、全部の集合を空に（タイマーは無い）。OFF は空の状態を送る（今と同じ） |
+| `afterApply(id)` | ページの状態を読む ＋ `trigger(id)`（適用の結果のタブ・ページを行に反映） |
+
+守ること（単体テストで確かめる）: 1 つのきっかけで読むのは 1 回（進行中なら追加の 1 回だけ）。monitor にタイマーは無い。見えていないビューは読まない（`dirty` の印だけ）。読み込みの出来事は受け取る口も無い。
+
+### 17.6 readiness と Runes のボタン（`readiness.ts`、`RunesRow.tsx`、🟢）
+入力の変更:
+```ts
+export type RuneReadinessInput = {
+  connection: ConnectionStatus; phase: string; myChampionId: number | null;
+  /** The view's URL and whether its last main-frame load failed (ViewStatus.status === "error"). "loading" is not an input any more. */
+  view: { url: string; failed: boolean } | null;
+  fallbackUrl: string | null; runes: RunesStatus | null; viewId: string;
+  applying: boolean;
+  rescanning: boolean;          // new: the Rescan press is in flight
+};
+export type RuneRowMode = "ready" | "reading" | "rescan" | "blocked";
+export type RuneReadiness = {
+  reasons: RuneReasonItem[]; icon: "warn" | "info" | null; detail: string; summary: string;
+  ready: {...} | null; diag: string | null;       // unchanged
+  mode: RuneRowMode;                              // new
+  /** What pressing does now; null: nothing (aria-disabled). */
+  action: "apply" | "rescan" | null;              // new
+  disabled: boolean;                              // === (action === null)
+  label: string;
+};
+export const RUNE_SCAN_REASONS: readonly RunePageReason[] = ["scan-failed", "tab-not-found", "tab-ambiguous", "summary-not-found", "summary-hidden", "runes-incomplete", "spells-incomplete", "validation-failed"];
+```
+理由の表（§10.3）の #5 を差し替える（数は 17 のまま、順番も同じ位置）:
+
+| # | code | 種類 | label | text | codeText |
+|---|---|---|---|---|---|
+| 5 | `page-failed` | block | `Page didn't load` | `The LoLalytics page didn't load. Reopen it (⟳) to try again.` | — |
+
+`loading` は `RuneReasonCode` と `RUNE_REASON_TEXT` から消す。
+
+集め方の 5 を次に変える: URL がビルドページで、`championId` があるとき —
+- `view?.failed` → `page-failed`（ページの状態は見ない）。
+- そうでなく、`runes.views[viewId]` が無い / その `url` が今の URL と違う → **reading**（理由は足さない）。
+- `unavailable` → その理由（今と同じ）。理由が `RUNE_SCAN_REASONS` にあれば **scanReason**。
+- `ready` → `ready`。
+（`championId` が null のときは今と同じ。`unknown-champion` は読み直しても直らないので Rescan にしない。）
+
+ボタンの決め方（上から順に最初に当てはまるもの）:
+
+| 状態 | 条件 | `label` | `action` | `detail` | `icon` | `mode` |
+|---|---|---|---|---|---|---|
+| 適用中 | `applying` | `Runes…` | null | 下の行と同じ | 同じ | 下の行と同じ |
+| 読み直し中 | `rescanning` | `Runes · Rescanning…` | null | 同じ | 同じ | `rescan` |
+| Rescan | scanReason がある（ほかの止める理由があっても） | `Runes · Rescan` | `"rescan"` | 先頭の止める理由（今の形、`+N`） | warn | `rescan` |
+| 止まっている | ほかの止める理由がある | `Runes` | null | 先頭の止める理由 | warn | `blocked` |
+| 読んでいる | 止める理由が無く reading | `Runes` | null | `Reading the page…` | null | `reading` |
+| 使える | 止める理由が無く ready | `Runes · Highest Win` / `Runes · Most Common` | `"apply"` | ルーンの要約（今と同じ） | note があれば info | `ready` |
+
+- Rescan は試合中・未接続でも押せる（読むだけ。書き込みは無い）。読めたら、ほかの止める理由で `Runes`（押せない）になる。
+- `RunesRow`: `useState` に `rescanning` を足す。押したとき `action === "apply"` → 今の適用、`"rescan"` → `setRescanning(true)`、`api.rescan({ viewId })` → `finally(() => setRescanning(false))`（通知は出さない。結果は行に出る）。`runes:status` の push は IPC の返事より先に届く（同じ経路で順番が保たれる）ので、`rescanning` が戻る時点で行は新しい状態になっている。
+- `aria-label`: apply → `Apply runes: Highest Win` / `Apply runes: Most Common`、rescan → `Rescan the page for runes`、読み直し中 → `Rescanning the page`、適用中 → `Applying runes`、それ以外 → `Apply runes`（今と同じ）。
+- 行の属性: `data-mode={mode}` を足す。`data-ready`（`mode === "ready"`）、`data-blocked`（先頭の止める理由）、`data-applying` は今と同じ。`data-rescanning="true"` を足す。
+- `RunesRow` に `fallbackUrl` と ViewStatus から `view: view ? { url: view.url, failed: view.status === "error" } : null` を渡す。
+- Rescan のボタンの見た目: 使えるとき（アクセントの色）と同じ枠で、色は `--warn`（`border-color: var(--warn)`、`color: var(--warn)`、背景は `--bg-3`。ホバーで背景 `--bg-4`）。アイコンは `IconRefresh`（`IconRunes` の代わり）。
+
+### 17.7 IPC・protocol・preload・mock
+- protocol（🟡）`src/index.ts`: `RuneRescanRequestSchema = z.strictObject({ viewId: ViewIdSchema })`、`RuneRescanRequest`。`RunesApi` に `rescan(req: RuneRescanRequest): Promise<void>`。`RunesPageStatusSchema.url` の注釈を「違えば renderer は reading とみなす」に直す。`ViewStatusSchema.status` の注釈を §17.8 の定義に直す（値は変えない）。
+- `apps/desktop/src/preload.ts`: `rescan: (req) => ipcRenderer.invoke("runes:rescan", req) as Promise<void>`。
+- `apps/desktop/src/runes.ts`: `ipcMain.handle("runes:rescan", async (e, raw) => { if (!fromApp(e)) return; const req = RuneRescanRequestSchema.safeParse(raw); if (!req.success || !enabled) return; log.info("runes", \`rescan ${req.data.viewId}\`); await monitor.rescan(req.data.viewId); })`。`createRunesMonitor` に `setTimeout` / `clearTimeout` を渡さない。`setViewEvents` の listener はそのまま `monitor.viewEvent`。
+- `apps/web/src/bridge/mock.ts`: `mockRunes` に `rescan: () => new Promise((r) => setTimeout(r, 400))`。
+
+### 17.8 ViewStatus（読み込みの状態）の扱い
+- renderer で `ViewStatus.status` を読むのは Runes の行だけ（2026-11-29 に確認）。これからは `error` だけを読む。
+- `external-views.ts` の作り方を main frame だけにする（広告で変わらない）:
+  - `loading`: attach（URL が変わった / `force`）と、main frame の文書の移動の開始（`did-start-navigation` で `isMainFrame && !isSameDocument`）から、その `did-navigate` か main frame の `did-fail-load` まで。
+  - `error`: main frame の `did-fail-load`（code ≠ -3）から、次の main frame の文書の移動の開始まで（今と同じ）。
+  - それ以外は `ready`。`did-start-loading` / `did-stop-loading` は使わない。`page-title-updated` と `did-navigate(-in-page)` は今の状態のまま URL・題・Back/Forward を送る（`did-navigate-in-page` は main frame のときだけ送る）。
+- 失敗したページでも Chromium のエラーページで `dom-ready` が出て読み取りが走ることがあるが、`page-failed` があるときはページの状態を見ないので、`Build tabs not found` のような誤った理由は出ない。
+
+### 17.9 ペインのヘッダーの作り直し（`ViewerPane.tsx`、`styles.css`、🟢）
+持ち主の声: 4 段に積まれていて見た目が悪い。コンパクトにする。相手の選択の横に、チャンピオンセレクトで敵チームが選んだチャンピオンのアイコンを出す。
+
+**変更前**（今。幅 986px でも 4 段、3 段目はほぼ空）
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ [◉ Yasuo ▾] VS [◉ Ahri ▾]                                                ✕ │
+│ [Build|Counter|ARAM] [Mid ▾]                                                │
+│ (vs ◉◉◉◉ quick picks)                                      ◀ ▶ ⟳ ⊞QR ↗    │
+│ [◆ Runes · Most Common] ⓘ Lethal Tempo + Resolve · Flash + Ignite           │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+**変更後: 広い（ペインの幅 ≥ 760px）— 2 段**
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ [◉ Yasuo ▾] vs [◉ Ahri ▾]  ◉ ◉ [◉] ◉ ◉                  ◀ ▶ ⟳ ⊞QR ↗   ✕ │
+│ [Build|Counter|ARAM] [Mid ▾]  [◆ Runes · Most Common] ⓘ Lethal Tempo + Res… │
+└─────────────────────────────────────────────────────────────────────────────┘
+   ident                        enemies（[◉] = 今の相手）     nav          close
+   page                         runes（enemies と左端がそろう）
+```
+**中くらい（480〜759px）— 3 段**（Runes が OFF なら 2 段）
+```
+┌──────────────────────────────────────────────────────────┐
+│ [◉ Yasuo ▾] vs [◉ Ahri ▾]  ◉ ◉ [◉] ◉ ◉                ✕ │
+│ [Build|Counter|ARAM] [Mid ▾]             ◀ ▶ ⟳ ⊞QR ↗    │
+│ [◆ Runes · Most Common] ⓘ Lethal Tempo + Resolve · Fl…   │
+└──────────────────────────────────────────────────────────┘
+```
+**狭い（< 480px、最小 300px）— 4 段**（Runes が OFF なら 3 段）
+```
+┌──────────────────────────────┐
+│ [◉ Yasu… ▾] vs [◉ Ahri ▾]  ✕ │
+│ ◉ ◉ [◉] ◉        ◀ ▶ ⟳ ⊞QR ↗ │   ← 入らないアイコンは丸ごと隠す（途中で切らない）
+│ [Build|Counter|ARAM] [Mid ▾] │
+│ [◆ Runes · Most…] ⓘ Lethal…  │
+└──────────────────────────────┘
+```
+
+**DOM**（並びは全部の幅で同じ。幅による段の組み替えは CSS の grid とコンテナクエリだけで行い、要素を作り直さない。Runes の行の `applying` などの状態が幅の変化で消えないため）:
+```tsx
+<header className="pane-head" data-runes={runeImport ? "true" : undefined} style={{ "--enemies-min": `${enemiesMin}px` } as CSSProperties}>
+  <div className="ph-ident">{/* Champion select · "vs" · Opponent select: the current buttons, unchanged */}</div>
+  {enemies.length > 0
+    ? <div className="enemy-picks" role="group" aria-label="Enemy picks">{/* buttons below */}</div>
+    : <div className="enemy-picks" data-empty="true" />}
+  <div className="nav-group" role="group" aria-label="Page navigation">{/* Back, Forward, Reopen page, QR, Open in browser: unchanged */}</div>
+  <button type="button" className="icon-btn ph-close" aria-label="Close viewer" title="Close viewer">…</button>
+  <div className="ph-page">{/* .seg "Page type" + Lane select: unchanged */}</div>
+  {runeImport && <RunesRow … />}   {/* root: <div className="runes-row"> (no "pane-row") */}
+</header>
+```
+- `enemiesMin = n === 0 ? 0 : n * 24 + (n - 1) * 2`（n = アイコンの数。広い・中くらいの段で、敵のアイコンの列がこれより狭くならない。名前のラベルが先に省略される）。
+- `.pane-row` と `.foot-row`、`.quick-picks`、`.quick-pick`、`.quick-vs` のクラスと CSS は消す。
+
+**CSS**（値はこのまま使う。既存のトークン・部品: `.select-btn`、`.seg`、`.icon-btn`、`--enemy`、`--enemy-soft`、`--line`、`--radius-s`）:
+```css
+.viewer-pane { container: pane / inline-size; }
+.pane-head {
+  display: grid;
+  column-gap: 0.4rem;
+  row-gap: 0.3rem;
+  padding: 0.35rem 0.5rem;
+  grid-auto-rows: 1.9rem;            /* every row has the same fixed height: headers of side-by-side panes stay equal */
+  align-items: center;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+  /* wide (>= 760px) */
+  grid-template-columns: minmax(0, max-content) minmax(var(--enemies-min, 0px), 1fr) max-content max-content;
+  grid-template-areas: "ident enemies nav close" "page runes runes runes";
+}
+.pane-head:not([data-runes]) { grid-template-areas: "ident enemies nav close" "page . . ."; }
+@container pane (max-width: 759.98px) {
+  .pane-head { grid-template-areas: "ident enemies enemies close" "page page nav nav" "runes runes runes runes"; }
+  .pane-head:not([data-runes]) { grid-template-areas: "ident enemies enemies close" "page page nav nav"; }
+}
+@container pane (max-width: 479.98px) {
+  .pane-head { grid-template-columns: minmax(0, 1fr) max-content max-content;
+    grid-template-areas: "ident ident close" "enemies nav nav" "page page page" "runes runes runes"; }
+  .pane-head:not([data-runes]) { grid-template-areas: "ident ident close" "enemies nav nav" "page page page"; }
+}
+.ph-ident { grid-area: ident; } .enemy-picks { grid-area: enemies; } .nav-group { grid-area: nav; justify-self: end; }
+.ph-close { grid-area: close; justify-self: end; } .ph-page { grid-area: page; } .runes-row { grid-area: runes; }
+.ph-ident, .ph-page, .runes-row, .nav-group { display: flex; align-items: center; gap: 0.3rem; min-width: 0; overflow: clip; overflow-clip-margin: 3px; }
+.ph-ident > .select-btn { flex: 0 1 auto; max-width: 11rem; min-width: 3.6rem; }  /* the icon and the chevron stay visible */
+.ph-page > .select-btn.lane { flex: 0 1 auto; min-width: 0; }
+.enemy-picks { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 2px; height: 24px; min-width: 0; overflow: hidden; }
+.enemy-pick { flex: none; width: 24px; height: 24px; padding: 1px; background: var(--enemy-soft); border: 1px solid transparent; border-radius: var(--radius-s); line-height: 0; }
+.enemy-pick:hover:not(:disabled) { border-color: var(--enemy); }
+.enemy-pick[aria-pressed="true"] { border-color: var(--enemy); box-shadow: 0 0 0 1px var(--enemy); }
+.enemy-pick:disabled { opacity: 0.35; }
+```
+- 1 列目（`minmax(0, max-content)`）は ident と page の広い方。広いときは敵のアイコンと Runes の左端がそろう。
+- 狭いとき、敵のアイコンが入らなければ、折り返した分は `height: 24px; overflow: hidden` で**丸ごと**隠れる（途中で切れない）。300px・QR あり・5 体なら 4 体見える（全員は Opponent の一覧にある）。
+- ヘッダーの高さ（border を除く）: 広い 4.8rem（2 段）、中くらい 7.0rem（3 段）、狭い 9.2rem（4 段）。今はどの幅でも約 8.9rem。全ペインは同じ幅（`PaneStrip` の等分）なので、同じ段の数になり、外部ビューの上端がそろう（今の規則を保つ）。
+
+**敵のピックのアイコン**:
+- 出すもの: core の新しい純粋関数 `enemyPicks(match: Pick<MatchState, "phase" | "enemies">): number[]`（`workspace.ts`）= `phase` が `ChampSelect` か `IN_GAME_PHASES` のとき `distinct(match.enemies).slice(0, MAX_ENEMY_PICKS)`、それ以外は `[]`。`MAX_ENEMY_PICKS = 5`。`match.enemies` は theirTeam の順（＝ピックの順）で、LCU が見せるのは**決定（ロック）した敵だけ**（敵のホバーは LCU に出ない）。ブラインドピックでは試合が始まるまで空。Lobby などでは出さない（前の試合の敵を出さない）。
+- 今の `quickPicks`（matchup の表の敵、今の相手を除く）と `MAX_QUICK_PICKS` は消し、`enemyPicks` に置き換える（テストも）。Opponent の一覧の「Suggested」（`opponentSuggestions`）は変えない。
+- ボタン: `<button type="button" className="enemy-pick" aria-label={\`Set ${name} as opponent\`} aria-pressed={id === viewer.opponentId} title={id === viewer.opponentId ? \`${name} (current opponent)\` : \`Set ${name} as opponent\`} disabled={aram} onClick={() => pickOpponent(id)}>` に `<ChampionIcon id={id} size={20} />`。今の相手も**出して強調する**（前は除いていた）。押す処理は Opponent の一覧で選ぶときと同じ `pickOpponent`（`setOpponent` の 1 つの経路）。今の相手を押しても変わらない（reducer が同じ値を無視する）。
+- ViewerPane は `useMatchState()` で MatchState を取る（RunesRow と同じ）。
+
+**Runes の理由の吹き出し**: 広いとき Runes は 2 段目にあり、上にはこのペインの 1 段目とトップバーしか無いので、上向きの空きが狭くなる（約 80px）。吹き出しは**外部ビューの上端（ヘッダーの下端）より下には決して出さない**まま、入らなければヘッダーの上に下へ伸ばす:
+```ts
+export function reasonsPopoverPlacement(
+  anchor: { left: number; top: number },        // the .runes-group rect
+  viewport: { width: number; height: number },
+  floorY: number,                               // the pane header's bottom = the native view's top
+  contentHeight: number,                        // the popover's scrollHeight (0 on the first pass)
+  width = 420,
+): PopoverPlacement {
+  const w = Math.max(0, Math.min(width, viewport.width - 16));
+  const bottomY = Math.min(floorY - 2, Math.max(anchor.top - 4, 8 + contentHeight));
+  return { left: Math.max(8, Math.min(anchor.left, viewport.width - w - 8)), bottom: viewport.height - bottomY, maxHeight: Math.max(0, bottomY - 8), width: w };
+}
+```
+入るとき（理由が 1〜2 つ）は今と同じく行の上。入らないときだけ行に少し重なる（HTML の上なので許される。ネイティブのビューには重ならない）。`RunesRow` は開いたとき `floorY = group.closest(".pane-head")?.getBoundingClientRect().bottom ?? anchor.top`、`contentHeight = pop.current.scrollHeight` で 2 回目の計算をする（`useLayoutEffect`）。
+
+**変わらないアクセシブルな名前**: `Champion`、`Opponent`、`Close viewer`、`Page type`（group）、`Lane`、`Back`、`Forward`、`Reopen page`、`QR`、`Open in browser`、`Set <name> as opponent`、Runes の行のすべて。**変わるもの**: group `Quick opponents` → `Enemy picks`（参照しているテストは無い）、group `Page navigation` を足す、Runes の行の `.pane-row` クラスを外す。
+
+### 17.10 ファイルごとの変更
+| ファイル | 変更 |
+|---|---|
+| `packages/core/src/runes/scan-script.ts` | §17.4（builder、定数、Promise、settle） |
+| `packages/core/src/runes/scan.ts` | スキーマに `settled` / `waitedMs`、`scanDiagnostics` の末尾 |
+| `packages/core/src/runes/monitor.ts` | §17.5 に書き直し（タイマーなし、`rescan`、`dirty`） |
+| `packages/core/src/runes/readiness.ts` | §17.6（`loading` → `page-failed`、`mode` / `action`、`rescanning`、`RUNE_SCAN_REASONS`） |
+| `packages/core/src/runes/test-helpers.ts` | `scanHtml(html, url, opts = { quietMs: 5, capMs: 200 })` を async に、`startScan(dom, opts): Promise<unknown>`、`PICK_TABS_SCRIPT` / `PICK_SUMMARY_SCRIPT`（`PICK_MUTATION_SCRIPT` は 2 つをつなげたもの）、`summaryBlockHtml(html)`、`restoreSummaryScript(blockHtml)`（印のコメントの直後に枠を戻す）、`withAdFrame(html, src = "/ad-frame.html")`、`AD_FRAME_HTML`（`<meta http-equiv="refresh" content="1">` だけ。JS なしで 1 秒ごとに読み込み直す） |
+| `packages/core/src/runes/fixtures/*.scan.json` | 作り直す（`settled: true, waitedMs: 0`） |
+| `packages/core/src/workspace.ts` | `enemyPicks`、`MAX_ENEMY_PICKS`。`quickPicks`、`MAX_QUICK_PICKS` を消す |
+| `packages/core/src/index.ts`（と `runes/index.ts`） | export の追加・削除 |
+| `packages/protocol/src/index.ts`（🟡） | §17.7 |
+| `apps/desktop/src/external-views.ts`（🔴） | §17.3、§17.8、`SCAN_TIMEOUT_MS = 15_000` |
+| `apps/desktop/src/runes.ts`、`preload.ts`（🔴） | §17.7 |
+| `apps/web/src/components/RunesRow.tsx`、`runes-placement.ts` | §17.6、§17.9 の吹き出し |
+| `apps/web/src/components/ViewerPane.tsx`、`styles.css` | §17.9 |
+| `apps/web/src/bridge/mock.ts` | `rescan` |
+| `apps/web/src/fixtures.ts`、stories、`storyHelpers.tsx` | §17.11 |
+| `packages/hub/src/runes-integration.test.ts` | monitor の deps から `setTimeout` / `clearTimeout` を外す |
+| `e2e/electron-runes.spec.ts`、`e2e/electron.spec.ts`、`e2e/storybook.spec.ts` | §17.11 |
+
+### 17.11 テスト
+**core の単体（`pnpm test`）**
+- `scan-script.test.ts`（新規、jsdom、本物のタイマーで `quietMs: 20, capMs: 400`）:
+  1. 変化の無い fixture → `settled: true`、`waitedMs` は 20 以上 400 未満。結果は今の期待値（win）。
+  2. `root` の中を 10ms ごとに 300ms 変え続けてから止める → 止めてから 20ms 以上たって resolve（変化が待ちを延ばす）。
+  3. 印のコメントは win のまま、タブだけ pick（`PICK_TABS_SCRIPT`）→ 静かでも resolve しない。150ms 後に `PICK_SUMMARY_SCRIPT` → resolve、`build` は pick（`readLolalyticsBuild` で §8.4 の Most Common の値）。
+  4. 印のコメントを消した形: 1 回目の読み取り（win）の後、タブだけ pick → 要約が変わるまで待つ。変えなければ上限で `settled: false`。
+  5. `root` の中を変え続ける → 上限（400ms）で resolve。
+  6. **広告**: `root` の外の `<div id="ad">` の子を 10ms ごとに足し消しし、外の `<iframe>` 要素を作り直し続ける → 1 と同じく `quietMs` 程度で resolve（上限まで待たない）。
+  7. `withoutSummary` → 上限まで待ち、結果は `summary-not-found`。`restoreSummaryScript` で戻した HTML は元と同じ結果。
+  8. 要約の親を丸ごと置き換える（Qwik の描き直しの代わり）→ 置き換えた後の内容で resolve。
+  9. スクリプトは DOM を変えない（前後の `serialize()` が同じ）。
+  10. `LOLALYTICS_SCAN_SCRIPT` は 300 / 3000 で作られている。`lolalyticsScanScript` は整数以外・範囲外で throw。
+- `scan.test.ts`: `scanHtml` を await に。`.scan.json` の一致（`waitedMs` を 0 にして比べる）。`settled` / `waitedMs` が無い・範囲外 → `scan-failed`。`scanDiagnostics` に `settled=yes waited=`。
+- `monitor.test.ts`（書き直し。偽の時計は `now` だけ。読み取りは解決を手で制御できる Promise）:
+  1. ON → `targets()` を 1 回ずつ読む。その後、出来事が無ければ何回 flush しても `scans` は増えない。
+  2. `dom-ready` → 1 回、`in-page` → 1 回、`input` → 1 回（どれも待ち時間なし）。
+  3. **連打**: 読み取りが未解決の間に `input` を 5 回 → 合計 2 回（進行中 1 + 追加 1）。送られる最後の状態は 2 回目の結果。
+  4. 進行中に `dom-ready` → 前の結果は送られず（generation 違い）、新しい読み取りはすぐ始まり、その結果が送られる。
+  5. **読み込みの出来事は無い**: `viewEvent(id, "loaded" as never)` → 読まない・送らない。
+  6. 見えていない（`isTarget` false）で `input` / `dom-ready` → 読まない、送らない。その後 `shown` → 1 回。`dirty` でなく状態があるとき `shown` → 0 回。状態が無いとき `shown` → 1 回。`windowShown` も同じ。
+  7. `rescan` → すぐ 1 回、resolve の時点で状態が送られている。進行中に `rescan` → 追加の 1 回が終わってから resolve。OFF・見えていないときは読まない。
+  8. `afterApply` → ページの状態を 1 回読み、`scans` +1。
+  9. 今あるテストのうち、epoch / generation、`destroyed`、設定 OFF、`dispose`、変化のときだけ送る・ログ、ビルドページでなくなったら消す、throw は失敗、ページの状態のテストはタイマーを外して残す。250ms / 1 秒 / follow-up / `navigated` のテストは消す。
+- `readiness.test.ts`: 17 の理由の表（`loading` → `page-failed`）。**reading**: 状態なし / URL が古い / `view: null` + fallback → `mode: "reading"`、`reasons: []`、`icon: null`、`disabled: true`、`detail: "Reading the page…"`、`label: "Runes"`。**ちらつかない**: 同じ URL の `ready` は、入力に読み込みの状態が無いので常に `ready`。**Rescan**: `RUNE_SCAN_REASONS` の 8 つそれぞれ → `label: "Runes · Rescan"`、`action: "rescan"`、`disabled: false`、`icon: "warn"`、`detail` は今の形。未接続 + `summary-not-found` → `action: "rescan"`、理由は 2 つ。`unknown-champion` → `blocked`。`page-failed` → ページの状態を見ない（`summary-not-found` があっても出さない）、`blocked`。`rescanning` → `Runes · Rescanning…`、`disabled: true`。`applying` は今と同じ。
+- `workspace.test.ts`: `quickPicks` のテストを `enemyPicks` に（ChampSelect でピックの順、最大 5、重複なし、Lobby / None では空、InProgress では出す）。
+- web `runes-placement.test.ts`: 入るとき下端が行の上（`viewport.height - bottom <= anchor.top - 4`）、入らないとき `bottomY <= floorY - 2` で `maxHeight = bottomY - 8`、左右が画面に入る。
+
+**Storybook**（fixture → story → 実装）
+- `RunesRow.stories.tsx`: `Loading` を消し、`Reading`（状態なし）、`ReadingKeepsLastResult`（同じ URL の ready = 見た目は `Ready`。読んでいる間も前の結果を出すことの記録）、`Rescan`（= `SummaryNotFound` の形。読み取りの 8 つの理由の story はすべて `Runes · Rescan` になる）、`Rescanning`（`initialRescanning` を足す）、`PageFailed`（`viewStatusOf(..., "error")`）を足す。行の枠は `className="pane-head story-frame" data-runes="true"` に `style={{ gridTemplateAreas: '"runes"', gridTemplateColumns: "minmax(0, 1fr)" }}`。
+- `ViewerPane.stories.tsx`: `PaneDemo` に `width`（既定 560）を足す。新規: `HeaderWide`（960px、`champSelectComplete` の 5 体の敵、そのうち 1 体を `setOpponent` で相手に、Runes ready）、`HeaderMedium`（600px）、`HeaderNarrow`（300px）、`HeaderNarrowRunesReasons`（300px、`MultipleReasons` の状態、吹き出しを開く）、`HeaderNoChampSelect`（Lobby: 敵のアイコンなし）、`HeaderAram`（敵のアイコンは押せない）。今の `RunesRow*` の story は残す。
+- `e2e/storybook.spec.ts`:
+  - **重ならない**: 3 つの幅の story で、`.ph-ident`・`.enemy-picks`・`.nav-group`・`.ph-close`・`.ph-page`・`.runes-row` の箱が 2 つずつ重ならず（交わりの面積 0）、全部 `.pane-head` の中。段の数（上端の y の種類）が 2 / 3 / 4。
+  - **敵のアイコン**: `HeaderWide` で `Enemy picks` の中にボタン 5 つがピックの順、今の相手だけ `aria-pressed="true"`。別のアイコンを押す → slot の URL が `/vs/<その敵>/` になり、`aria-pressed` が移る。`HeaderNarrow` で、見えるアイコンはどれも `.enemy-picks` の箱の中に丸ごと入っている（はみ出したものは見えない）。`HeaderNoChampSelect` で `Enemy picks` の group が無い。
+  - Runes: `Rescan` story → ボタン `Rescan the page for runes`、文字 `Runes · Rescan`、`aria-disabled="false"`、⚠ あり。押す → `Runes · Rescanning…` → `Runes · Rescan` に戻る。`Reading` → `aria-disabled="true"`、`.runes-detail` が `Reading the page…`、`.runes-status` が無い。`Loading` を参照するテストを消す。
+  - 「吹き出しはページの範囲に重ならない」のテストを、`t.y + t.height <= .pane-head の下端`（理由が 1 つの story では `<= 行の上端`）に直す。`HeaderNarrowRunesReasons` でも確かめる。
+  - 今の `Set Zed as opponent` のテスト（`screens-app--champ-select-complete`）はそのまま通る。
+- スクショ（`e2e/screenshots/storybook/`）を自分で開いて確かめる（300px で読めるか、アイコンが切れていないか、吹き出しの位置）。PR に変更前後を貼る。
+
+**Electron の E2E**
+- `e2e/electron-runes.spec.ts`:
+  - fixture: Aatrox のページは `withAdFrame(winHtml)`。https の処理で `/ad-frame.html` には `AD_FRAME_HTML` を返し、返した回数を main の `globalThis.__adHits` に数える（テストの中だけ。アプリは変えない。外部ビューのページの中の iframe は fixture の一部で、アプリが iframe を使うわけではない）。
+  1. 設定 OFF: 今と同じ（`scans` は 0、`apply` は `disabled`）。
+  2. 設定 ON → `data-mode="ready"`、`Runes · Highest Win`。`scans` はちょうど 1。
+  3. **広告では何も起きない**: renderer で `.runes-row` の属性の変化を記録する MutationObserver を入れ（`page.evaluate`）、5 秒待つ → `__adHits` は 3 以上増えた、`scans` は増えない、記録は空（`data-mode` は ready のまま一度も変わらない）。
+  4. **Reopen（⟳）**: `Reopen page` を押す → 3 秒以内に `scans` がちょうど +1（`dom-ready`）、記録は空（同じ URL なので最後の結果を出し続ける）。
+  5. 押す → 今と同じ 3 つの書き込み。`scans` は +1（`afterApply`）。もう一度 → `Already set`。
+  6. **タブのクリック（遅れて描き直す）**: テストが入れる click の listener は `PICK_TABS_SCRIPT` をすぐ、`PICK_SUMMARY_SCRIPT` を `setTimeout` 600ms で実行する。`sendInputEvent` で mouseDown → mouseUp → 5 秒以内に `Runes · Most Common`、詳細 `Conqueror + Resolve · Flash + Teleport`。`scans` は**ちょうど +1**（1 回の読み取りが描き直しを待った。途中の `tab-ambiguous` を拾っていれば Rescan のまま止まるので、このテストが落ちる）。その後 3 秒増えない。押す → Most Common の書き込み（今と同じ）。
+  7. **壊れたページ**（Darius、`advanceTo(5000)`）: `data-mode="rescan"`、ボタン `Rescan the page for runes`（`aria-disabled="false"`、文字 `Runes · Rescan`）、⚠、詳細 `Rune summary not found · summary-not-found`。吹き出し・Copy diagnostics・Aatrox の `wrong-champion`・`champion-mismatch` は今と同じ。Rescan を押す → `scans` +1、`Runes · Rescan` のまま。テストが `restoreSummaryScript(summaryBlockHtml(winHtml))` を Darius のページで実行 → 1.5 秒待っても `scans` は増えず Rescan のまま（ページの変化だけでは読まない）→ Rescan を押す → `data-mode="ready"`、`Runes · Highest Win`（Darius の行）。ここでは適用しない。
+  8. 試合中: 両方の行が `data-blocked="in-game"`。Darius の吹き出しは `In game` の 1 行だけ（ページは直したので）。書き込みが増えないことは今と同じ。
+  9. 読み取りの時間の注記は残す（300ms の待ちを含む）。`settled` と `waitedMs` も注記に残す。
+- `e2e/electron.spec.ts`: 見えている各ビューの `bounds.y` が、そのペインの `.pane-head` の下端（丸め）と同じ。並んだペインの `.pane-head` の高さがすべて同じ。幅 1500 の窓でペインを 1 / 2 / 3 つにしたとき、段の数が幅のとおり（2 / 3 / 4 段のどれか）。
+- ほかの Electron の spec は Runes を使わないので変わらない。
+
+### 17.12 文書の更新（実装者）
+- この設計書: §10.1 の先頭に「M-045 で §17.5 に置き換え」と書き、表と上限を §17.5 に合わせて直す。§10.3 の #5 を `page-failed` に。§10.4 の行の置き場所を §17.9 に。§13.1 / §13.3 / §13.4 の該当行を §17.11 に。§14 に §17.14 を足す。実装メモに差異を足す。
+- `new-app-spec.md`: §2.2 の Runes の行（`Runes · Rescan`、`Reading the page…`、ヘッダーの 2 段と敵のピック）、§3.9 の事前の検出（`dom-ready`・ページ内の移動・クリックだけ、DOM が落ち着くのを待つ、読み込みの出来事は使わない）と IPC（`runes:rescan`）。§9.1 の未確認に §17.14 を足す。
+- `new-app-design.md` の §187 付近（「出来事があったときだけ読み直す」）に「読み込みの出来事は使わない」を足す。
+- `progress.md`: Rune import の行に M-045 を足す。ヘッダーの作り直しを書く。
+- `next/CLAUDE.md`: 「外部ビューで実行してよいのは core の `LOLALYTICS_SCAN_SCRIPT`（読み取りだけ、isolated world）だけ」の後に「DOM が落ち着くのを待つが、DOM は変えない」を足す。
+- decisions.md の M-044 の「事前の検出」の文の後に「（M-045 で改訂）」を足す。
+
+### 17.13 採らなかった案
+- **きっかけから固定の 2 秒後に読む**: 根拠の無い待ち時間。本物のページでは短すぎることも長すぎることもある。DOM が落ち着いたことをページの中で確かめるほうが確か。
+- **アクションの後の最初の `did-stop-loading` で読む**: `did-stop-loading` は全 frame（広告）の集計なので、「最初の 1 回」が関係の無い広告の更新のことがあり、広告の多いページではとても遅れることもある。しかもタブのクリックや Qwik のページ内の移動では読み込みが起きないので、クリックの後の「最初の 1 回」は何の意味も持たない。（なお、最初の読み込みのときだけは Electron 自身が `executeJavaScriptInIsolatedWorld` をそこまで待たせる。§17.3。私たちはそれに頼らず、聞きもしない。）
+- **`did-finish-load`**: main frame の load の出来事は広告の iframe の読み込みを待つ。
+- **`did-navigate`（commit）で読む**: その時点では DOM がまだ無い（`dom-ready` を待つ）。
+- **`keyUp` もきっかけにする**: 検索欄の入力で読み取りが続く。キーの名前の値（`keyCode`）で絞るのは本物の Electron で確かめられていない。
+- **Rescan を押したら読み直して、読めたらそのまま適用**: 何を書くか見えない状態で書くことになる。書き込みは使える状態のボタンを押したときだけ。
+- **`webFrameMain.executeJavaScript`**（Electron の待ちが無い）: main world で走るので規則に反する。
+- **ヘッダーの段の組み替えを React（幅を測って別の行に描く）で行う**: Runes の行が作り直され、適用中の状態や吹き出しが消える。CSS の grid とコンテナクエリなら要素はそのまま。
+
+### 17.14 未確認（本物の Windows と LoLalytics でだけ確かめられる）
+- Electron の `executeJavaScriptInIsolatedWorld` の待ち（§17.3）が、最初の読み込みの後の広告の iframe の更新でも起きるか。起きる場合、クリックの読み取りが広告の更新の終わりまで遅れる（結果は正しい。15 秒で打ち切り）。
+- 本物のページで、`rootOf()` が選ぶ枠の中に広告の枠が入っていないか（入っていれば毎回 3 秒の上限まで待つ。`waitedMs` がログと Copy diagnostics に出るので分かる）。
+- Highest Win ↔ Most Common の切り替えで Qwik が描き直すまでの時間が 3 秒以内か、印のコメントが切り替えで変わるか（§14 の既存の項目）。
+- `dom-ready` の時点で要約の枠が DOM にあるか（SSR のはず。無ければ 3 秒まで待つ）。
+- 敵のピックの表示: ドラフトで敵の決定がいつ `theirTeam` に出るか、ブラインドピックでは出ないこと。
