@@ -35,6 +35,6 @@ release/
 *.zip.part*
 *.part[a-z][a-z]
 
-# Node (next/ PoC)
+# Node (next/)
 node_modules/
 .pnpm-store/
