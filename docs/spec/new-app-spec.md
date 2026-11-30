@@ -62,7 +62,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 #### Sidebar 全体
 - 幅は 240〜480（既定 300）。右端のハンドルをドラッグすると変わり、**ドラッグを離したときに保存**する。ハンドルにフォーカスして ← → を押すと 16 ずつ変わり、すぐ保存する。
 - ドラッグ中は外部ページ（ネイティブ）を一時的に隠す（ネイティブ表示が UI の上に描かれるため）。
-- 内容は上から Matchup、Cooldowns、Viewers、Enemy picks（保留があるときだけ）。通知は下部。
+- 内容は上から Matchup、Cooldowns、Viewers、Enemy picks（保留があるときだけ）、Counter picks（M-047。デスクトップ版で設定が ON、表に敵がいるときだけ）。通知は下部。
 
 #### Matchup（対面表）
 5 行固定（TOP / JG / MID / BOT / SUP）。各行は `[レーン] [味方アイコン+名前] vs [敵アイコン+名前] [⧉]`。空は「—」。試合中のデータがある行（両側にいて、試合中のデータにも両方いる）は、`vs` の代わりに**味方 − 敵のアイテムゴールド差**（`+1.4k` / `-150` / `0`。50 未満は `0`。緑 = 味方が多い、赤 = 少ない、灰 = ほぼ同じ）を出し、レベル差があれば下に小さく `Lv+1`。ツールチップに両方のアイテム金額とレベル（`Item gold: Garen 4,500 vs Pantheon 4,350 · Level 11 vs 10`）。1 行でも出るときは中央の列を広げる。試合中のデータがあり両チームに 1 人以上いれば、5 行の下に `TEAM` 行を足し、**チーム合計のアイテムゴールド**（`21.1k` のように常に小数 1 桁）と、その差（味方 − 敵。行の差と同じ書式と色）を出す。合計は表に置けたかどうかに関係なく、試合中のデータの全員で数える。ツールチップに両チームの合計と人数（M-033）。
@@ -103,6 +103,16 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 |---|---|
 | `+`、または行をダブルクリック | その敵の Counter ビューアを作ってすぐ開く。位置は picked のビューアが 1 つでもあれば**左から 2 番目**、なければ**左端**。保留から外れる。20 枚なら作らず警告 |
 | × | 保留から外す（ビューアは作らない） |
+
+#### Counter picks（M-047、設定 `counterPicks`（既定 ON）。設計は counter-picks-design.md）
+デスクトップ版（bridge に `counters` がある）で、設定が ON、試合中でも ARAM でもなく、対面表に敵が 1 体以上いるときだけ、Enemy picks の下に出る。見出しの右に**レーンの選択**（`Auto (Mid)` と 5 レーン）と `⟳`。
+
+- **レーン**: 手動の選択、なければ自分の LCU の assignedPosition、自分の行のレーン、自分のピックのビューアのレーンの順（`core.predictedLane`）。どれも無ければ `Pick a lane to see counters.` と選択だけ。手動の選択は試合の間だけ（新しい試合で Auto に戻る。保存しない）。
+- **何を出すか**: 表の敵（最大 5。行のレーンがその敵のレーン）それぞれの counters ページ（LoLalytics）を、自分のレーンの相手として読み、勝率を試合数で 50% に寄せて（K=150）敵の平均（自分のレーンの対面は 2 倍）の点数が高い順に**上位 15 体**をアイコンで並べる（アイコンの下に `+3.4` のような点数。ホバーで敵ごとの勝率と試合数）。敵 5 体と味方（自分は除く）、試合数 30 未満、点数 0 以下は出さない。
+- **得意ピック**（レーンごとの設定 `favoritePicks`）は金色の枠と ★ で目立たせる（順位は変えない）。上位に入らない得意ピックは `Your picks` の行に出す（点数が無ければ `—`）。
+- 操作: アイコンのクリック = そのチャンピオンの Build ビューアを開く（対面は自分のレーンの敵。ワークスペースの `openCounterPick`。位置は picked の右）。20 枚なら作らず警告。右クリック（または `F` キー）= そのレーンの得意ピックに足す / 外す（10 体まで）。`⟳` = そのレーンの全ページを取り直す（main のキャッシュを使わない）。
+- 状態: 読み込み中（初回は 15 個のスケルトン。見出しの横にスピナー。更新中は前の結果を残す）、一部の敵だけ失敗（取れた分で出し、その敵のアイコンを薄く + ⚠）、全部失敗（`Could not load LoLalytics counters.`）。
+- 取得は main の裏のビューが counters ページを開いて、そのビューが受け取った文書を読む（§3.10）。
 
 #### 通知（トースト）
 - Viewers ページでは Sidebar の下部、Settings ページでは右下に浮かせて出す（外部ページはネイティブで最前面に描かれるため、重ならない位置にする）。**Live Game ページでは出ない**（§9.2）。
@@ -182,6 +192,7 @@ Runes が OFF なら、どの幅でも 1 段少ない。
 | Display | UI size（Small / Medium / Large）。**押した瞬間に反映**（再起動不要。M-012）。`Show the QR button on viewers`（既定オン）。オフにすると Viewer pane と Live Game の QR ボタンが消える |
 | In-game overlay | スイッチ `Show the overlay while holding Tab`（`inGameOverlay`、既定オフ、M-034、M-043）。Windows 以外（ブラウザを含む）では「Windows only」と注記する。**押した瞬間に保存して反映**（再起動不要）し、`In-game overlay: on.` / `off.` を通知する。スイッチの直下に「Overlay position」（16:9 の小さな画面に 3×2 のラジオ。Top left〜Bottom right の 6 つ、既定 Bottom left、M-036）。オーバーレイがオフの間は無効で、選んだ瞬間に保存して反映する。Live game data は標準機能なので前提の注記は無い |
 | Rune import | スイッチ `Show a Runes button on LoLalytics build pages`（`runeImport`、既定オフ、M-044）。ペインの Runes の行（§2.2）と LoLalytics のビルドページのデータの読み取り（ビューが受け取った応答を覗く。§3.9）、League Client への書き込みを入れる。説明に「ボタンを押したときだけ書き込み、試合中は書き込まない」と書く。**押した瞬間に保存して反映**（再起動不要）。オフ: Runes の行は無く、debugger は付かず、main は何も読まず書かず、`runes:apply` と `runes:reload` は断る |
+| Counter picks | スイッチ `Show counter picks in the sidebar`（`counterPicks`、既定オン、M-047）と、**Favorite picks**（レーンごとの行。登録したチャンピオンのアイコン（クリックで外す）と `+`（チャンピオン検索）。各レーン 10 体まで）。オフの間は、サイドバーのセクションも、LoLalytics のページを開く裏のビューも無い |
 | Version | 現在のバージョンとプラットフォーム（例 `0.0.1 (win32)`）。ブラウザ（モック）では `dev` と「Updates are available in the desktop app.」。デスクトップ版では、`Latest version`（確認中は `Checking…`、未確認は `—`）、状態の文、ボタンを出す。状態の文: `Not checked yet.` / `Checking…` / `You have the latest version.` / `A new version is available.` / `Downloading… n%`（進行バー付き）/ `Ready to install. The app restarts.` / 失敗時は短い理由（下記）/ `Update checks are off in this build.`。ボタン: 未確認・最新・失敗のとき `Check for updates`（確認中は無効）、新しい版があるとき `Download`（ダウンロード中は無効）、ダウンロード済みのとき `Restart and update`、無効なビルドでは出さない。詳細は §7 |
 | Debug | チャンピオンを検索して選び、`Add ally` / `Add enemy`。対面表の**その側の最初の空き行**に入れる（レーン適性も重複も見ない）。成功すると結果を表示して入力を消す。その側が埋まっていれば「full」と表示 |
 | Record session | `Start recording` / `Stop` / `Open recordings folder`。LCU のイベントをファイルへ保存する（他のプレイヤーの名前と ID は伏せる）。記録中は経過時間とイベント数を表示。デスクトップ版だけ（PoC で追加した機能） |
@@ -338,6 +349,11 @@ MatchState が届くたびに、次の順に処理する。
 - **データ**: ルーンの系統・スロット・名前とスペルの名前は Data Dragon から生成（`pnpm champion-data` → `core/data/runes.json`、`spells.json`）。
 - テスト: core の単体（state の fixture の解析と上限、URL の正規化、覗く要求の判定、monitor、readiness、計画、適用、メッセージ）、lcu（門）、fake-lcu、`packages/hub/src/runes-integration.test.ts`、Storybook（`Components/RunesRow`、`Components/ViewerPane` など）、Electron E2E `e2e/electron-runes.spec.ts`（本物の https のローカルサーバー `e2e/lolalytics-server.ts` が lolalytics.com の代わり。ネットワーク不要）。設計: [rune-import-design.md](./rune-import-design.md)。
 
+### 3.10 Counter picks の取得（M-047、設定 `counterPicks`）
+
+- **直接は取りに行かない。** main がウィンドウに付けない裏のビュー（`counters-bg`。`persist:external`、preload なし・Node なし・sandbox、音は消す）を 1 つだけ持ち、`https://lolalytics.com/lol/{slug}/counters/?lane={敵のレーン}&vslane={自分のレーン}` を `loadURL` で 1 件ずつ開く（前のページの読み込み完了の 1.5 秒後、または 15 秒後。キューは最大 10、古いものは `superseded`）。ビューが受け取った文書の本文を、Rune import と同じ `LolalyticsInterceptor`（CDP の Fetch ドメインだけ。パターンは counters の Document だけ）で読み、core の `parseCounterPage` で表（`CounterTable`）にして renderer に返す（生の本文は返さない）。`session.fetch` / `net.fetch` / `q-data.json` の要求はしない。
+- キャッシュは main のメモリに 30 分（`slug|敵のレーン|自分のレーン`）。失敗はキャッシュしない。同じキーの要求は 1 つにまとめる。定期的な取得はしない。10 秒で本文が読めなければ `timeout`。設定が OFF の間は `counters:get` を `disabled` で断り、裏のビューも debugger も無い。要求が 30 秒来なければ裏のビューを閉じる。
+
 ### 3.8 Teams の取得（M-038、標準機能 M-043）
 
 ロビーとランクなどの取得は `apps/desktop/src/teams-core.ts`（Electron に依存しない `TeamsController`）と `teams.ts`（ファイルと IPC の配線）が行う。**フラグ OFF（既定）**: ロビーのイベントを捨て、LCU にランク・戦績・名前を一切要求せず、`team-cache.json` を読みも書きもしない。
@@ -415,6 +431,8 @@ MatchState が届くたびに、次の順に処理する。
 | `inGameOverlay` | 真偽 | 偽 | ゲーム内オーバーレイ（M-034、M-043）。旧 `featureFlags.inGameOverlay` から引き継ぐ。旧 `featureFlags` のほかのキーは捨てる |
 | `overlayPosition` | 左・中央・右 × 上・下 | 左下 | M-036 |
 | `runeImport` | 真偽 | 偽 | Rune import（M-044）。旧 `featureFlags.runeImport` は公開前なので引き継がない |
+| `counterPicks` | 真偽 | 真 | Counter picks（M-047）。サイドバーの表示と、裏のビューでの LoLalytics の counters ページの取得 |
+| `favoritePicks` | レーン → チャンピオン ID の配列（各 10 体まで、重複なし、`CHAMPIONS` にあるものだけ） | 全レーン空 | 得意ピック（M-047）。壊れたレーンだけ空に戻す |
 | `teamPlayers` | PUUID → `{ lock?, mains?（最大 2）, ng?, rankOverride? }` | 空 | Teams のレーンのチップとランクの札の設定（M-038、M-040）。最大 500 人。壊れた人・項目はその場で捨てる。JSON ファイルに書き出し / 読み込みできる |
 | `teams` | `{ discordWithRank, discordWithTag, lastGroupId }` | 真 / 偽 / なし | Teams の Discord のオプションと最後に選んだフレンドのグループ |
 | `teamRosters` | `{ id, name, puuids, savedAt }[]` | 空 | Match の `Rosters ▾` の保存（M-042）。名前は 1〜40 文字で重複なし（大文字小文字を区別しない）、1〜20 人、最大 50。壊れた組だけ捨てる |

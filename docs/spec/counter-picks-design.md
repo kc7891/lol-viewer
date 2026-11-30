@@ -1,6 +1,6 @@
 # Counter picks（得意ピックの登録と、敵 5 体へのカウンター候補の表示）設計
 
-決定 M-047。状態: **設計（2026-11-30）**。実装を終えたら new-app-spec.md に反映し、差異は末尾の実装メモに書く。
+決定 M-047。状態: **実装済み（2026-11-30。本物の LoLalytics では未確認）**。new-app-spec.md に反映済み。差異は末尾の実装メモ。
 
 ## 1. 要望（持ち主、2026-11-30）
 
@@ -174,6 +174,19 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 - ARAM（`state.isAram`）では出さない（レーンが無い）。
 - 自動のピック / LCU への書き込み（表示だけ）。
 
-## 実装メモ
+## 実装メモ（2026-11-30）
 
-（実装後に差異を書く）
+設計どおりに実装した。差異と補足:
+
+- **ファイル**: core は `packages/core/src/counters/`（`url.ts`、`parse.ts`、`rank.ts`、`test-helpers.ts`）。desktop は `counters-core.ts`（Electron 非依存。テストあり）、`counters.ts`（ビューと IPC）。web は `state/counters.ts`（フック）、`components/CounterPicksSection.tsx`（`CounterPicksView` と、フック・設定・レーン選択をつなぐ `CounterPicksSection`）。
+- **protocol**: `CountersApi` に `setEnabled(enabled)` を足した（設計は `get` だけ。renderer が設定を main に伝える入口が要るため。IPC は `counters:set-enabled`）。`CounterResult` の失敗の理由は設計の一覧どおり（`no-script` は `parseCounterPage` の失敗にも使う）。
+- **キー**: キャッシュと重複の束ねのキーは `championId|敵のレーン|自分のレーン`（設計の `slug|...` ではなく ID。renderer と main で同じ `counterKey`）。
+- **`classifyPaused`**: 第 3 引数 `scope`（`"build"` 既定 / `"counters"`）を足した。counters の scope は、メインフレームの counters の Document だけを `{ kind: "counters" }` で読み（200 以外は `status`）、ビルドページと `q-data.json` は読まない。ビルドの scope は counters の文書を読まない（どちらもテストあり）。`LolalyticsInterceptor.ensure(viewId, wc, scope)` でビューごとに scope とパターン（`COUNTERS_PATTERNS`）を決め、counters の本文は 4 つ目のコンストラクタ引数 `onCounters` に渡す。`ALLOWED_COMMANDS` は増やしていない。
+- **制限**: `parseCounterPage` の `objs` の上限は、文書が 100,000 要素（設計は 50,000）、q-data が 50,000。約 1.4MB の文書の要素数を実物で確かめていないので、文書は `LOLALYTICS_LIMITS.objs` に合わせて広くした（文字数の上限 4,000,000 / 1,000,000 は設計どおり）。
+- **間隔**: ページごとに、本文が読めた（または失敗した）後、`did-finish-load` / `did-fail-load`（または開いてから 15 秒）の 1.5 秒後に次を開く。本文が 10 秒で読めなければ `timeout`。裏のビューは、キューが空になって 30 秒後に閉じる。裏のビューは LoLalytics 以外へのナビゲーション（`will-navigate` / `will-redirect`）を止め、ポップアップは断る。`open` は固定の URL の形（`parseCounterPageUrl`）だけ読み込む。
+- **renderer**: 取得済みの表は 30 分、60 件まで持つ。失敗は、まだ有効な表を置き換えない。設定を OFF → ON にしても renderer の表は残る（main のキャッシュは OFF で捨てるので、`⟳` で開き直す）。レーンの手動の選択は、`ws.seenEnemies` が空でなくなった後に空に戻ったとき（新しい試合）に Auto に戻す。
+- **操作**: 行の `☆` ボタンは作らず、右クリックと、アイコンにフォーカスして `F` キーで得意ピックを切り替える（キーボードの代わり）。10 体いっぱいのレーンに足そうとすると警告を出す。`openCounterPick` は未知のチャンピオンも断る。
+- **表示**: `Auto` の選択肢は、予想できているとき `Auto (Mid)`、できていないとき `Auto`。表に敵がいればレーンが決まらなくてもセクションを出す（`Pick a lane to see counters.`）。`--fav`（金）はこの機能のために CSS の変数を足した。
+- **ログ**: 失敗だけ `[counters] failed <reason> <slug> <lane>/<vsLane>`（warn）。オン / オフは info。E2E の診断（`__lolViewer.counters.diagnostics()`）は裏のビューの有無・debugger・開いた数・キャッシュの命中数・失敗数・URL。
+- **テスト**: core `counters.test.ts`（解析、ヘッダー不一致、行の検査、点数、`predictedLane`、`classifyPaused`、設定、`openCounterPick`）、desktop `counters-core.test.ts` と `lolalytics-intercept.test.ts`（scope とパターン）、Storybook の e2e（15 個・枠・Your picks・クリックでビューア・右クリックで切り替え・レーン変更・一部失敗・Settings の登録）、Electron の e2e `electron-counters.spec.ts`（`rune-import.jsonl` と、`lolalytics-server.ts` の合成の counters 文書。Debug で敵を足す → 要求の URL と数、キャッシュ、`q-data.json` が 0、レーン変更、`⟳`、失敗した敵、設定 OFF）。実データはコミットしていない。
+- **未確認**: 本物の LoLalytics のページの `qwik/json` の形（設計の調査 2026-11-30 のとおりと想定）、裏のビューでのページの読み込み（広告、Cloudflare、サービスワーカー）、本物の League Client の champ select での予想レーン。
