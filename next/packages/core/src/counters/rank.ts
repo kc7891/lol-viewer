@@ -9,9 +9,11 @@ export const counterKey = (championId: number, lane: Lane): string => `${champio
 export const FAVORITES_MAX = 10;
 export const COUNTER_TOP_MAX = 15;
 /** A row with fewer games than this is never offered (unless it is the only thing a favorite has: see rankCounterPicks). */
-export const COUNTER_MIN_GAMES = 30;
+export const COUNTER_MIN_GAMES = 100;
 /** Games that pull a win rate toward 50%. */
 export const COUNTER_SHRINK_K = 150;
+/** A candidate must play the row's lane: lane suitability (0-5, champion_lane.csv) at least this. */
+export const COUNTER_MIN_LANE_SCORE = 1;
 export const COUNTER_LANE_WEIGHT = 2;
 
 /** The lane I am predicted to play: the manual choice, my LCU position, my row in the table, my leftmost picked viewer; else null. */
@@ -61,6 +63,24 @@ export type CounterRanking = { top: (RankedCounter & { score: number })[]; favor
 /** n-shrunk win rate: pulls a small sample toward 50%. */
 export const shrunkWinRate = (vsWr: number, n: number): number => (vsWr * n + 50 * COUNTER_SHRINK_K) / (n + COUNTER_SHRINK_K);
 
+/**
+ * The win rate an average champion of `lane` has against this enemy: the games-weighted mean of `vsWr` over the lane's rows
+ * (null without games). A counter is measured against this, not against 50%: a strong enemy (Ekko at 54%) beats almost
+ * everyone, so "wins more than 50%" would leave one or two champions (real data, 2026-11-30).
+ */
+export function laneBaseline(rows: readonly { vsWr: number; n: number }[]): number | null {
+  let games = 0;
+  let sum = 0;
+  for (const r of rows) {
+    games += r.n;
+    sum += r.vsWr * r.n;
+  }
+  return games > 0 ? sum / games : null;
+}
+
+/** How much better than the lane's average this champion does against the enemy (% points), pulled toward 0 with K games. */
+export const counterEdge = (vsWr: number, n: number, baseline: number): number => ((vsWr - baseline) * n) / (n + COUNTER_SHRINK_K);
+
 export function rankCounterPicks(input: {
   /** The lane of this row: the candidates are the rows of this lane of every table. */
   lane: Lane;
@@ -84,10 +104,12 @@ export function rankCounterPicks(input: {
   type Acc = { sum: number; games: number; maxN: number; per: RankedCounter["perEnemy"] };
   const acc = new Map<number, Acc>();
   for (const t of input.tables) {
+    const baseline = laneBaseline(t.rows[input.lane]);
+    if (baseline === null) continue;
     for (const r of t.rows[input.lane]) {
       if (excluded.has(r.championId)) continue;
       const a = acc.get(r.championId) ?? { sum: 0, games: 0, maxN: 0, per: [] };
-      a.sum += weight(t) * (shrunkWinRate(r.vsWr, r.n) - 50);
+      a.sum += weight(t) * counterEdge(r.vsWr, r.n, baseline);
       a.games += r.n;
       a.maxN = Math.max(a.maxN, r.n);
       a.per.push({ enemyId: t.championId, vsWr: r.vsWr, n: r.n });
@@ -100,8 +122,12 @@ export function rankCounterPicks(input: {
     favorite: favs.has(id),
     perEnemy: a?.per ?? [],
   });
+  // Off-meta picks (lane suitability 0 in champion_lane.csv, e.g. Orianna top) win small samples and are no advice: left out of
+  // the list (a favorite still shows at the end of the row). Real data, 2026-11-30: without this, Ekko mid's Top row was led by
+  // Orianna / Katarina / Azir with 35-219 games.
+  const playsLane = (id: number) => (getChampion(id)?.lanes[input.lane] ?? 0) >= COUNTER_MIN_LANE_SCORE;
   const ranked = [...acc.entries()]
-    .filter(([, a]) => a.maxN >= COUNTER_MIN_GAMES)
+    .filter(([id, a]) => a.maxN >= COUNTER_MIN_GAMES && playsLane(id))
     .map(([id, a]) => ({ e: entry(id, a), games: a.games }))
     .filter((x) => (x.e.score ?? 0) > 0)
     .sort((a, b) => b.e.score! - a.e.score! || b.games - a.games || a.e.championId - b.e.championId);

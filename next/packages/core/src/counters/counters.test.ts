@@ -3,7 +3,8 @@ import { LANES, type CounterTable, type Lane, type MatchState } from "@lol-viewe
 import { initialWorkspace, workspaceReducer, type Workspace } from "../workspace.ts";
 import { classifyPaused, type PausedInfo } from "../runes/intercept.ts";
 import { parseSettings } from "../settings.ts";
-import { counterKey, counterPicksActive, counterRequests, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
+import { COUNTER_MIN_GAMES, COUNTER_MIN_LANE_SCORE, counterEdge, counterKey, counterPicksActive, counterRequests, laneBaseline, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
+import { CHAMPIONS } from "../champions.ts";
 import { COUNTER_LIMITS, parseEnemyPage } from "./parse.ts";
 import { enemyObjs, enemyStateHtml, type EnemyPageOpts } from "./test-helpers.ts";
 import { enemyPageUrl, normalizeEnemyPageUrl, parseEnemyPageUrl } from "./url.ts";
@@ -78,10 +79,8 @@ describe("parseEnemyPage", () => {
     const twoTables = enemyStateHtml(mutateState((s, o) => void o.push({ ...s })));
     expect(parseEnemyPage(twoTables, expectAhri)).toEqual({ ok: false, reason: "bad-shape" });
   });
-  it("checks the columns (enemy_h): id and wr first, five of them", () => {
+  it("checks the columns (enemy_h): rows must follow them, and the list must be there", () => {
     const colsOf = (s: Record<string, unknown>, o: unknown[]) => o[Number.parseInt(s.enemy_h as string, 36)] as string[];
-    const swapped = enemyStateHtml(mutateState((s, o) => void colsOf(s, o).reverse()));
-    expect(parseEnemyPage(swapped, expectAhri)).toEqual({ ok: false, reason: "bad-shape" });
     const short = enemyStateHtml(mutateState((s, o) => void colsOf(s, o).pop()));
     expect(parseEnemyPage(short, expectAhri)).toEqual({ ok: false, reason: "bad-shape" });
     const missing = enemyStateHtml(mutateState((s) => void delete s.enemy_h));
@@ -247,68 +246,94 @@ describe("openCounterPick", () => {
 });
 
 describe("rankCounterPicks (one row of one lane)", () => {
+  // Real champions that play the lane (lane suitability >= 1): candidates must play the row's lane.
+  const TOP = CHAMPIONS.filter((c) => c.lanes.top >= COUNTER_MIN_LANE_SCORE).map((c) => c.id);
+  const JG = CHAMPIONS.filter((c) => c.lanes.jungle >= COUNTER_MIN_LANE_SCORE && c.lanes.top === 0).map((c) => c.id);
+  const OFF_TOP = CHAMPIONS.find((c) => c.lanes.top === 0)!.id;
+  const [A, B, C, D, E, F, G] = TOP as [number, number, number, number, number, number, number];
   type Spec = Partial<Record<Lane, [number, number, number][]>>;
-  /** `[champion, its win rate against the enemy, games]` per lane: vsWr is already 100 - wr. */
-  const table = (championId: number, lanes: Spec): CounterTable => {
+  /**
+   * `[champion, its win rate against the enemy, games]` per lane (vsWr is already 100 - wr). Each lane with rows also gets a
+   * huge 50% row of the enemy itself (never offered), so the lane's baseline is 50 and the scores read like `vsWr - 50`.
+   */
+  const table = (championId: number, lanes: Spec, filler = true): CounterTable => {
     const rows = { top: [], jungle: [], middle: [], bottom: [], support: [] } as CounterTable["rows"];
-    for (const l of LANES) rows[l] = (lanes[l] ?? []).map(([c, vsWr, n]) => ({ championId: c, vsWr, n }));
+    for (const l of LANES) {
+      const list = (lanes[l] ?? []).map(([c, vsWr, n]) => ({ championId: c, vsWr, n }));
+      rows[l] = filler && list.length ? [...list, { championId, vsWr: 50, n: 1e9 }] : list;
+    }
     return { championId, lane: "middle", patch: null, rows };
   };
   const rank = (tables: CounterTable[], o: Partial<Parameters<typeof rankCounterPicks>[0]> = {}) =>
     rankCounterPicks({ lane: "top", tables, laneOpponentId: null, favorites: [], enemyIds: tables.map((t) => t.championId), allyIds: [], ...o });
+  const score = (x: { score: number | null }) => Number(x.score!.toFixed(3));
 
-  it("shrinks toward 50 with K = 150", () => {
+  it("measures against the lane's games-weighted average, pulled toward 0 with K = 150", () => {
+    expect(laneBaseline([{ vsWr: 40, n: 300 }, { vsWr: 46, n: 100 }])).toBeCloseTo(41.5);
+    expect(laneBaseline([])).toBeNull();
+    expect(counterEdge(60, 150, 50)).toBeCloseTo(5);
+    expect(counterEdge(60, 0, 50)).toBe(0);
     expect(shrunkWinRate(60, 150)).toBeCloseTo(55);
-    expect(shrunkWinRate(60, 0)).toBe(50);
-    expect(rank([table(1, { top: [[9, 60, 150]] })]).top[0]!.score).toBeCloseTo(5);
+    expect(rank([table(1, { top: [[A, 60, 150]] })]).top[0]!.score).toBeCloseTo(5);
+  });
+  it("a strong enemy (everyone below 50%) still has counters: the ones that do best against it", () => {
+    // Real data had Ekko at 54%: "wins more than 50%" left one champion. Baseline (300*40 + 300*44 + 300*48) / 900 = 44.
+    const t = table(1, { top: [[A, 40, 300], [B, 44, 300], [C, 48, 300]] }, false);
+    const r = rank([t]);
+    expect(r.top.map((x) => x.championId)).toEqual([C]);
+    expect(r.top[0]!.score).toBeCloseTo((4 * 300) / 450);
+  });
+  it("leaves out champions that do not play the row's lane (off-meta), but still lists them as favorites", () => {
+    const t = table(1, { top: [[OFF_TOP, 70, 5000], [A, 55, 5000]] });
+    expect(rank([t]).top.map((x) => x.championId)).toEqual([A]);
+    expect(rank([t], { favorites: [OFF_TOP] }).favoritesOutside.map((x) => x.championId)).toEqual([OFF_TOP]);
   });
   it("uses only the rows of the lane asked for", () => {
-    const t = table(1, { top: [[9, 60, 150]], jungle: [[10, 60, 150]] });
-    expect(rank([t], { lane: "top" }).top.map((x) => x.championId)).toEqual([9]);
-    expect(rank([t], { lane: "jungle" }).top.map((x) => x.championId)).toEqual([10]);
+    const t = table(1, { top: [[A, 60, 150]], jungle: [[JG[0]!, 60, 150]] });
+    expect(rank([t], { lane: "top" }).top.map((x) => x.championId)).toEqual([A]);
+    expect(rank([t], { lane: "jungle" }).top.map((x) => x.championId)).toEqual([JG[0]]);
     expect(rank([t], { lane: "support" }).top).toEqual([]);
   });
   it("averages over the enemies with weight 2 for the lane opponent; a missing row counts as 0", () => {
-    const a = table(1, { top: [[9, 60, 150], [10, 60, 150]] });
-    const b = table(2, { top: [[9, 56, 150]] });
+    const a = table(1, { top: [[A, 60, 150], [B, 60, 150]] });
+    const b = table(2, { top: [[A, 56, 150]] });
     const r = rank([a, b], { laneOpponentId: 2 });
-    // 9: (1*5 + 2*3) / 3 = 3.667 ; 10: (1*5 + 2*0) / 3 = 1.667
-    expect(r.top.map((x) => [x.championId, Number(x.score.toFixed(3))])).toEqual([[9, 3.667], [10, 1.667]]);
+    // A: (1*5 + 2*3) / 3 = 3.667 ; B: (1*5 + 2*0) / 3 = 1.667
+    expect(r.top.map((x) => [x.championId, score(x)])).toEqual([[A, 3.667], [B, 1.667]]);
     expect(r.top[0]!.perEnemy).toEqual([{ enemyId: 1, vsWr: 60, n: 150 }, { enemyId: 2, vsWr: 56, n: 150 }]);
   });
   it("without a lane opponent every enemy weighs 1", () => {
-    const a = table(1, { top: [[9, 60, 150]] });
-    const b = table(2, { top: [[9, 56, 150]] });
-    expect(rank([a, b]).top[0]!.score).toBeCloseTo(4);
+    expect(rank([table(1, { top: [[A, 60, 150]] }), table(2, { top: [[A, 56, 150]] })]).top[0]!.score).toBeCloseTo(4);
   });
-  it("excludes enemies, allies, champions with fewer than 30 games everywhere, and scores <= 0", () => {
-    const t = table(1, { top: [[2, 70, 500], [3, 70, 500], [4, 70, 29], [5, 45, 500], [6, 50, 500], [7, 62, 500]] });
-    const r = rank([t], { enemyIds: [1, 2], allyIds: [3] });
-    expect(r.top.map((x) => x.championId)).toEqual([7]);
+  it("excludes enemies, allies, champions with fewer than 100 games everywhere, and scores <= 0", () => {
+    const t = table(1, { top: [[A, 70, 500], [B, 70, 500], [C, 70, COUNTER_MIN_GAMES - 1], [D, 45, 500], [E, 50, 500], [F, 62, 500]] });
+    const r = rank([t], { enemyIds: [1, A], allyIds: [B] });
+    expect(r.top.map((x) => x.championId)).toEqual([F]);
   });
   it("a champion with a thin row in one table but a real one in another stays", () => {
-    const r = rank([table(1, { top: [[9, 70, 5]] }), table(2, { top: [[9, 60, 400]] })]);
-    expect(r.top.map((x) => x.championId)).toEqual([9]);
+    expect(rank([table(1, { top: [[A, 70, 5]] }), table(2, { top: [[A, 60, 400]] })]).top.map((x) => x.championId)).toEqual([A]);
   });
   it("breaks ties by total games then id, and caps at max", () => {
-    const t = table(1, { top: [[30, 60, 150], [20, 60, 300], [10, 60, 150]] });
-    expect(rank([t]).top.map((x) => x.championId)).toEqual([20, 10, 30]);
+    const [lo, mid, hi] = [E, F, G].sort((x, y) => x - y) as [number, number, number];
+    const t = table(1, { top: [[hi, 60, 150], [mid, 60, 300], [lo, 60, 150]] });
+    expect(rank([t]).top.map((x) => x.championId)).toEqual([mid, lo, hi]);
     expect(rank([t], { max: 2 }).top).toHaveLength(2);
     expect(rank([]).top).toEqual([]);
   });
   it("marks favorites and lists the ones outside the top with their score, or null", () => {
-    const rows: [number, number, number][] = Array.from({ length: 20 }, (_, i) => [10 + i, 70 - i, 200]);
-    const r = rank([table(1, { top: rows })], { favorites: [10, 29, 40, 1, 55], max: 15 });
+    const ids = TOP.slice(0, 22);
+    const rows: [number, number, number][] = ids.slice(0, 20).map((id, i) => [id, 70 - i, 200]);
+    const r = rank([table(1, { top: rows })], { favorites: [ids[0]!, ids[19]!, ids[21]!, 1], max: 15 });
     expect(r.top).toHaveLength(15);
     expect(r.top[0]!.favorite).toBe(true);
-    expect(r.favoritesOutside.map((x) => x.championId)).toEqual([29, 40, 55]); // 1 is the enemy
+    expect(r.favoritesOutside.map((x) => x.championId)).toEqual([ids[19], ids[21]]); // 1 is the enemy
     expect(r.favoritesOutside[0]!.score).toBeGreaterThan(0);
     expect(r.favoritesOutside[1]!.score).toBeNull();
   });
   it("a favorite whose score is <= 0 is still shown outside, but not an excluded one", () => {
-    const r = rank([table(1, { top: [[9, 40, 300]] })], { favorites: [9, 2], allyIds: [2] });
+    const r = rank([table(1, { top: [[A, 40, 300]] })], { favorites: [A, B], allyIds: [B] });
     expect(r.top).toEqual([]);
-    expect(r.favoritesOutside.map((x) => [x.championId, x.score !== null && x.score < 0])).toEqual([[9, true]]);
+    expect(r.favoritesOutside.map((x) => [x.championId, x.score !== null && x.score < 0])).toEqual([[A, true]]);
   });
 });
 
@@ -329,5 +354,21 @@ describe("settings: counterPicks and favoritePicks", () => {
     expect(s.favoritePicks.support.length).toBeLessThanOrEqual(10);
     expect(parseSettings({ favoritePicks: 5 }).favoritePicks.top).toEqual([]);
     expect(LANES.length).toBe(5);
+  });
+});
+
+describe("parseEnemyPage columns (the real page has 6: id, wr, d1, d2, pr, n — checked 2026-11-30)", () => {
+  const top = [{ championId: 9, vsWr: 63.55, n: 107 }, { championId: 266, vsWr: 51, n: 900 }];
+  it("finds id, wr and n by name, in any order and with extra columns", () => {
+    for (const columns of [["id", "wr", "d1", "d2", "pr", "n"], ["n", "pr", "wr", "id"], ["id", "wr", "n", "d1", "d2", "pr", "new"]]) {
+      const r = parseEnemyPage(enemyStateHtml({ ...base, columns }), expectAhri);
+      expect(r.ok, columns.join(",")).toBe(true);
+      if (r.ok) expect(r.table.rows.top).toEqual(top);
+    }
+  });
+  it("refuses a table without id, wr or n, or with a repeated column", () => {
+    for (const columns of [["id", "wr", "d1", "d2", "pr"], ["id", "d1", "n"], ["wr", "n"], ["id", "wr", "n", "n"]]) {
+      expect(parseEnemyPage(enemyStateHtml({ ...base, columns }), expectAhri), columns.join(",")).toEqual({ ok: false, reason: "bad-shape" });
+    }
   });
 });

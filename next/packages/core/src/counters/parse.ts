@@ -3,7 +3,7 @@
  * Pure. The text is what a hidden view received (an HTML document: `<script type="qwik/json">` -> `objs`). It is untrusted:
  * parsed with JSON.parse only, walked within fixed limits, every value checked.
  *
- * The state has one object with `enemy_h` (the columns: id, wr, d1, d2, pr) and `enemy` (per lane, rows `[id, wr, d1, d2, pr, n]`).
+ * The state has one object with `enemy_h` (the column names: id, wr, d1, d2, pr, n) and `enemy` (per lane, rows in that column order).
  * `wr` is the PAGE champion's (the enemy's) win rate against champion `id` in that lane, so `id` wins `100 - wr` against the enemy.
  */
 import type { CounterFailure, CounterRow, CounterTable, Lane } from "@lol-viewer/protocol";
@@ -21,8 +21,9 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const REF_RE = /^[0-9a-z]{1,6}$/;
 const HEADER_KEYS = ["counters", "lane", "cid"];
-const COLUMNS = ["id", "wr", "d1", "d2", "pr"];
-const ROW_LEN = 6;
+/** Columns the parser needs, found by name in `enemy_h` (the real page lists id, wr, d1, d2, pr, n; checked 2026-11-30). */
+const NEEDED_COLUMNS = ["id", "wr", "n"] as const;
+const COLUMNS_MAX = 16;
 
 const bad = (reason: CounterReadReason): CounterRead => ({ ok: false, reason });
 
@@ -70,9 +71,13 @@ export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead
   const patchRaw = Object.hasOwn(header, "patch") ? deref(header.patch) : null;
   const patch = typeof patchRaw === "string" && /^[0-9][0-9.]{0,15}$/.test(patchRaw) ? patchRaw : null;
 
-  // The columns: the first two must be id and wr (the rest are ignored but must be there as the page lists them).
+  // The columns: names (inline or behind a reference), unique; id, wr and n must be among them. Rows are read by these positions.
   const cols = deref(state.enemy_h);
-  if (!Array.isArray(cols) || cols.length !== COLUMNS.length || !COLUMNS.every((c, i) => deref(cols[i]) === c)) return bad("bad-shape");
+  if (!Array.isArray(cols) || cols.length === 0 || cols.length > COLUMNS_MAX) return bad("bad-shape");
+  const names = cols.map((c) => (typeof c === "string" && !REF_RE.test(c) ? c : deref(c)));
+  if (names.some((c) => typeof c !== "string") || new Set(names).size !== names.length) return bad("bad-shape");
+  const col = Object.fromEntries(NEEDED_COLUMNS.map((c) => [c, names.indexOf(c)])) as Record<(typeof NEEDED_COLUMNS)[number], number>;
+  if (NEEDED_COLUMNS.some((c) => col[c] < 0)) return bad("bad-shape");
 
   const enemy = deref(state.enemy);
   if (!isObj(enemy)) return bad("bad-shape");
@@ -80,6 +85,8 @@ export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead
   if (keys.length !== LANES.length || !LANES.every((l) => Object.hasOwn(enemy, l))) return bad("bad-shape");
 
   const rows = {} as Record<Lane, CounterRow[]>;
+  let rowArrays = 0;
+  let misfits = 0;
   for (const lane of LANES) {
     const list = deref(enemy[lane]);
     if (!Array.isArray(list) || list.length > COUNTER_LIMITS.rowsPerLane) return bad("bad-shape");
@@ -87,10 +94,15 @@ export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead
     const seen = new Set<number>();
     for (const ref of list) {
       const r = deref(ref);
-      if (!Array.isArray(r) || r.length !== ROW_LEN) continue;
-      const championId = num(r[0]);
-      const wr = num(r[1]);
-      const n = num(r[5]);
+      if (!Array.isArray(r)) continue;
+      rowArrays++;
+      if (r.length !== cols.length) {
+        misfits++;
+        continue;
+      }
+      const championId = num(r[col.id]);
+      const wr = num(r[col.wr]);
+      const n = num(r[col.n]);
       if (championId === undefined || !Number.isInteger(championId) || !getChampion(championId) || seen.has(championId)) continue;
       if (wr === undefined || wr < 0 || wr > 100) continue;
       if (n === undefined || !Number.isInteger(n) || n < 0) continue;
@@ -100,5 +112,7 @@ export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead
     }
     rows[lane] = out;
   }
+  // A stray row of the wrong length is dropped; when none follows the column list, the layout changed.
+  if (rowArrays > 0 && misfits === rowArrays) return bad("bad-shape");
   return { ok: true, table: { championId: expect.championId, lane: expect.lane, patch, rows } };
 }

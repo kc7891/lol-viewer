@@ -14,6 +14,8 @@ export type EnemyPageOpts = {
   patch?: string;
   /** Write numbers inline instead of behind a reference (both occur). */
   inlineNumbers?: boolean;
+  /** Column names of `enemy_h`, in row order (default: the real page's id, wr, d1, d2, pr, n). Unknown names get 0. */
+  columns?: string[];
   /** Edit the parsed `objs` before it is written. */
   mutate?: (objs: unknown[]) => void;
 };
@@ -27,11 +29,13 @@ export function enemyObjs(o: EnemyPageOpts): unknown[] {
   };
   const val = (n: number): number | string => (o.inlineNumbers ? n : ref(n));
   objs.push({}); // index 0: a root placeholder
+  const columns = o.columns ?? ["id", "wr", "d1", "d2", "pr", "n"];
+  const cell = (r: EnemyRowSpec, c: string): number => (c === "id" ? r.id : c === "wr" ? r.wr : c === "n" ? r.n : c === "pr" ? 5 : 0);
   const enemy: Record<string, string> = {};
   for (const lane of LANES) {
-    enemy[lane] = ref((o.rows[lane] ?? []).map((r) => ref([val(r.id), val(r.wr), val(0), val(0), val(5), val(r.n)])));
+    enemy[lane] = ref((o.rows[lane] ?? []).map((r) => ref(columns.map((c) => val(cell(r, c))))));
   }
-  const enemyH = ref(["id", "wr", "d1", "d2", "pr"].map((c) => ref(c)));
+  const enemyH = ref(columns.map((c) => ref(c)));
   const header = ref({ cid: val(o.championId), lane: ref(o.lane), defaultLane: ref(o.lane), patch: ref(o.patch ?? "16.23"), counters: ref({ strong: ref([]), weak: ref([]) }) });
   objs[0] = { header, other: ref({ name: ref("x") }), state: ref({ enemy_h: enemyH, enemy: ref(enemy), runes: ref({}), summary: ref({}) }) };
   o.mutate?.(objs);
