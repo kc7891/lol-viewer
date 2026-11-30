@@ -302,7 +302,11 @@ const mockTables = (scene: Scene): CounterTable[] => counterRequests(scene.ws).m
 export function counterFavorites(scene: Scene, lane: Lane): { inTop: number[]; outside: number[]; all: number[] } {
   const full = rankCounterPicks({ lane, tables: mockTables(scene), laneOpponentId: laneOpponentId(scene.ws, lane), favorites: [], ...counterIds(scene), max: 60 }).top;
   const inTop = [full[1]!.championId, full[4]!.championId];
-  const outside = [full[20]!.championId];
+  // Beyond the top 15: a ranked one if the lane has that many, else a champion of the lane that is not offered at all.
+  const ids = counterIds(scene);
+  const shown = new Set(full.slice(0, 15).map((c) => c.championId));
+  const spare = full[20]?.championId ?? CHAMPIONS.find((c) => c.lanes[lane] > 0 && !shown.has(c.id) && ![...ids.enemyIds, ...ids.allyIds].includes(c.id))!.id;
+  const outside = [spare];
   return { inTop, outside, all: [...inTop, ...outside] };
 }
 

@@ -86,7 +86,7 @@ export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane"
       .map((c) => {
         const h = (c.id * 2654435761 + seed * 40503) >>> 0;
         const vsWr = 44 + ((h >>> 3) % 1900) / 100; // 44.00 - 62.99
-        const n = 20 + ((h >>> 11) % 600);
+        const n = 60 + ((h >>> 11) % 1500); // a few under the 100-game floor, most above
         return { championId: c.id, vsWr, n };
       })
       .slice(0, 300);
