@@ -290,7 +290,7 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 
 ## M-047 Counter picks: 得意ピックの登録と、敵へのカウンター候補の表示（2026-11-30）
 - **要望:** 得意ピックを事前に登録し、敵のピック（最大 5 体）へのカウンターを 10〜15 体のアイコンで出す。得意ピックの枠は目立たせる。判定は LoLalytics。予想している自分のレーンで出し、レーンが変わったら取り直す。
-- **決定:** 設計は [counter-picks-design.md](./counter-picks-design.md)。main が `https://lolalytics.com/lol/{slug}/counters/q-data.json?lane={敵のレーン}&vslane={自分のレーン}`（固定の形、約 30KB の JSON）を、renderer の要求のときだけ取りに行き、core の純粋な関数で検査・解析する。キャッシュ 30 分、同時 2 件、ポーリングなし。外部ビューの覗き取り（M-045）の範囲は広げない。
+- **決定:** 設計は [counter-picks-design.md](./counter-picks-design.md)。JSON を直接取りに行くのはマナーが悪いので使わない（持ち主）。main がウィンドウに付けない裏のビュー 1 つで `https://lolalytics.com/lol/{slug}/counters/?lane={敵のレーン}&vslane={自分のレーン}` を普通に開き、Rune import（M-045）と同じ CDP の Fetch ドメインだけで counters の文書の本文を覗き、core の純粋な関数で検査・解析する。1 件ずつ、間隔 1.5 秒、キャッシュ 30 分、ポーリングなし。送る CDP の命令は増やさない。`session.fetch` の代わりの手段は作らない。
 - 得意ピックはレーンごとの設定 `favoritePicks`（各 10 体まで）。設定 `counterPicks`（既定 ON）で表示と取得を止められる。
 - 点数は敵ごとの勝率を試合数で 50% に寄せ（K=150）、自分の対面を 2 倍の重みで平均したもの。上位 15 件。得意ピックは順位を変えずに枠で目立たせ、上位に入らない得意ピックは別の行に出す。
 - 試合中と ARAM では出さない。

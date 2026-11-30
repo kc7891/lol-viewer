@@ -13,15 +13,16 @@
 
 ## 2. 調査: LoLalytics のカウンターのデータ（2026-11-30 に確認）
 
-- `https://lolalytics.com/lol/{slug}/counters/q-data.json?lane={L1}&vslane={L2}` が JSON（約 30KB、`application/json`）を返す。HTML（約 1.4MB）は使わない。
-- 形はビルドページの q-data.json と同じ Qwik の状態: `{"_entry": "<36進>", "_objs": [...]}`。`_objs` のオブジェクト・配列の値は `_objs` への 36 進の参照（文字列）。数値はそのまま入っていることも、参照で入っていることもある（どちらも受ける）。
+- カウンターのページ `https://lolalytics.com/lol/{slug}/counters/?lane={L1}&vslane={L2}` の文書（HTML、約 1.4MB）の `<script type="qwik/json">` に、表の全部の行が入っている（ビルドページと同じ Qwik の状態 `{"objs": [...]}`）。サイトの中の移動で読まれる `.../counters/q-data.json?...`（約 30KB）にも同じものが `{"_entry", "_objs"}` で入る。
+- **JSON を直接取りに行くのはマナーが悪いので使わない（持ち主、2026-11-30）。** ルーン（M-045）と同じく、アプリのビューが普通にページを開き、そのビューが受け取った文書の本文を CDP の Fetch ドメインで覗いて読む（§3.3）。
+- 形: `objs`（HTML）/ `_objs`（q-data.json）。そのオブジェクト・配列の値は `_objs` への 同じ配列への 36 進の参照（文字列）。数値はそのまま入っていることも、参照で入っていることもある（どちらも受ける）。
 - 行（カウンターの 1 体）: キーがちょうど `{cid, vsWr, n, d1, d2, allWr, defaultLane}` のオブジェクト。参照を解くと例えば
   `{cid: 9, vsWr: 63.55, n: 107, d1: 16.12, d2: 11.4, allWr: 47.43, defaultLane: "jungle"}`。
   - `cid`: その行のチャンピオンの LCU id（`vslane` のレーンで使われたもの）。
   - `vsWr`: その行のチャンピオンの、`{slug}`（`lane` のレーン）に対する勝率（%）。大きいほど `{slug}` へのカウンター。
   - `n`: 試合数。`allWr`: その行のチャンピオンの全体の勝率。`d1 = vsWr - allWr`。`d2` は使わない。
   - 並びは `vsWr` の降順。件数は数十〜百数十（サイトが少なすぎる組を落としている）。
-- ヘッダー: `counters` と `lane` と `vsLane` と `cid` を持つオブジェクト（例 `{cid: 103, lane: "middle", vsLane: "top", ...}`）。**`cid`・`lane`・`vsLane` が要求と合うことを確かめる**（合わなければ使わない）。
+- ヘッダー: `counters` と `lane` と `vsLane` と `cid` を持つオブジェクト（HTML でも q-data.json でも 1 つ）（例 `{cid: 103, lane: "middle", vsLane: "top", ...}`）。**`cid`・`lane`・`vsLane` が要求と合うことを確かめる**（合わなければ使わない）。
 - `lane` と `vslane` は別のレーンでもよい（`ahri` `lane=middle&vslane=top` で 126 行）。データが無い組（`ahri` `lane=jungle`）は 200 で行 0 件。
 - レーンの名前は `top / jungle / middle / bottom / support`（protocol の `Lane` と同じ）。
 
@@ -44,14 +45,19 @@
 - 敵のレーン = その敵の行のレーン（`LANES[rowIndex]`）。
 - 敵が 0 体ならセクションを出さない。
 
-### 3.3 取得（main）
+### 3.3 取得（main）: 裏のビューで開いて覗く
 
-- 要求 1 件 = `(enemySlug, enemyLane, myLane)`。URL は固定のホスト `https://lolalytics.com` と固定の形 `/lol/{slug}/counters/q-data.json?lane={enemyLane}&vslane={myLane}` だけ。設定の URL テンプレートは使わない。`slug` は core の `CHAMPIONS` にある slug だけ、レーンは `LaneSchema` だけを受ける（main でもう一度検査）。
-- `session.fromPartition(PARTITION).fetch`（外部ビューと同じ session、`external-views.ts` の `fetchPage` と同じ作り: タイムアウト 10 秒、`content-type` が `application/json` でなければ失敗、リダイレクトで別の URL になったら失敗、本文は 1,000,000 文字まで）。
-- 解析は core の純粋な関数（§4）。main はその結果（`CounterTable`）だけを renderer に返す。生の本文は返さない。
-- キャッシュ: main のメモリに `key = slug|enemyLane|myLane` で 30 分。失敗はキャッシュしない（次の要求で取り直す）。同じキーの要求が飛んでいる間は同じ Promise を返す（重複を送らない）。同時に送るのは 2 件まで。
+- main が、ウィンドウに付けない**裏のビュー**（`WebContentsView`、id `counters-bg`、外部ビューと同じ session `persist:external`、同じ webPreferences: preload なし・Node なし・sandbox、音は消す）を 1 つだけ持つ。設定 `counterPicks` が ON で、要求が来たときに作り、要求が 30 秒来なければ閉じる（`webContents.close()`）。OFF にしたらすぐ閉じる。
+- 要求 1 件 = `(enemySlug, enemyLane, myLane)`。ビューで `https://lolalytics.com/lol/{slug}/counters/?lane={enemyLane}&vslane={myLane}` を `loadURL` する（固定のホストと固定の形だけ。設定の URL テンプレートは使わない。`slug` は core の `CHAMPIONS` にある slug、レーンは `LaneSchema` だけ。main でもう一度検査）。人がそのページを開いたのと同じ通信で、要求を増やさない。
+- 覗き方は Rune import と同じ `LolalyticsInterceptor`（`webContents.debugger`、CDP の **Fetch ドメインだけ**、送る命令は `ALLOWED_COMMANDS` の 5 つだけ、応答は変えずに `Fetch.continueRequest`、ページではアプリのスクリプトを一切実行しない）。パターンはビューごとに渡せるようにし、裏のビューには counters の文書だけを渡す:
+  `{ urlPattern: "https://lolalytics.com/lol/*/counters/*", resourceType: "Document", requestStage: "Response" }`（と `www.`）。ビルドページのパターンは今までどおり普通のビューだけ。どの本文を読むかは core の `classifyPaused` を counters 用に広げる（main frame の文書で、パスが `/lol/{slug}/counters/` のものだけ）。
+- 1 件ずつ順番に開く（同時 1 件）。次を開くのは、前のページの `did-finish-load`（または 15 秒）の後、さらに 1.5 秒あけてから。ページは最後まで普通に読み込ませる（途中で止めない）。
+- 文書の本文を読んだら core の `parseCounterPage(text, "document", expect)`（§4）で解析する。文書の HTTP の状態が 200 でない、10 秒たっても本文が読めない、debugger が付けられない / 外れた → その要求は失敗（`timeout` / `http` / `intercept-unavailable`）。**直接取りに行く代わりの手段（`session.fetch`）は使わない。**
+- main はその結果（`CounterTable`）だけを renderer に返す。生の本文は返さない。
+- キャッシュ: main のメモリに `key = slug|enemyLane|myLane` で 30 分。失敗はキャッシュしない（次の要求で取り直す）。同じキーの要求が並んでいる / 開いている間は同じ Promise を返す。待ち行列が 10 件を超えたら古いものから `superseded` で捨てる（レーンを何度も切り替えたとき）。
 - 取りに行くきっかけは renderer の要求だけ。**定期的なポーリングはしない**。
-- 設定 `counterPicks`（既定 ON）が OFF の間は、renderer は要求せず、main も `counters:get` を断る（`{ ok: false, reason: "disabled" }`）。
+- ついで: 人が自分で開いた Counter のビューア（モード counter）は覗かない（Rune import の範囲を広げない）。
+- 設定 `counterPicks`（既定 ON）が OFF の間は、renderer は要求せず、main も `counters:get` を断る（`{ ok: false, reason: "disabled" }`）。裏のビューも debugger も無い。
 
 ### 3.4 取り直し
 
@@ -109,16 +115,17 @@ Your picks: [icon +1.2] [icon —]          ← favoritesOutside（あれば）
 
 ## 4. core（packages/core/src/counters/）
 
-- `parseCounterQData(text, expect: { championId, lane, vsLane }) → { ok: true, table: CounterTable } | { ok: false, reason: CounterReadReason }`
+- `parseCounterPage(text, kind: "document" | "q-data", expect: { championId, lane, vsLane })`（文書は `extractQwikJson` で取り出して `objs`、q-data は `_objs`。今は document だけ使うが、q-data も受ける） → { ok: true, table: CounterTable } | { ok: false, reason: CounterReadReason }`
   - `CounterTable = { championId, lane, vsLane, patch: string | null, rows: { championId, vsWr, n, allWr }[] }`
-  - 制限: 文字数 1,000,000、`_objs` 50,000 要素、行 300 件。`JSON.parse` だけ。値は全部検査（`cid` は整数で `getChampion` にあるもの、`vsWr` / `allWr` は 0〜100、`n` は 0 以上の整数）。合わない行は捨てる。ヘッダーが無い / 2 つ以上 / 要求と合わないなら失敗。
+  - 制限: 文字数（文書 4,000,000、q-data 1,000,000。`LOLALYTICS_LIMITS` に合わせる）、`_objs` 50,000 要素、行 300 件。`JSON.parse` だけ。値は全部検査（`cid` は整数で `getChampion` にあるもの、`vsWr` / `allWr` は 0〜100、`n` は 0 以上の整数）。合わない行は捨てる。ヘッダーが無い / 2 つ以上 / 要求と合わないなら失敗。
   - `reason`: `too-large` / `bad-json` / `bad-shape` / `header-mismatch`。行 0 件は成功（空の表）。
   - 参照の解き方は runes/lolalytics-state.ts の q-data の扱いと揃える（共通にできるところは小さな関数に切り出してよい。ただし既存のテストを壊さない）。
-- `counterQDataUrl(slug, lane, vsLane): string`（固定の形）。
+- `counterPageUrl(slug, lane, vsLane): string`（固定の形 `https://lolalytics.com/lol/{slug}/counters/?lane=..&vslane=..`）と、その逆 `parseCounterPageUrl(url)`（覗いた文書の URL が要求と同じかを確かめる）。
+- `classifyPaused` を counters の文書も見分けるように広げる（既存のビルドページの判定は変えない。テストを足す）。
 - `predictedLane(ws, override)`（§3.1）、`counterRequests(ws, myLane)` → `{ enemyId, enemyLane, key }[]`（§3.2）。
 - `rankCounterPicks(...)`（§3.5）。
 - 得意ピックの設定の schema と寛容な読み方（settings.ts）。
-- テスト: 実際の q-data.json を縮めた fixture（`test-helpers` に合成の作り手 `counterQData({...})` を置き、合成データで書く。実データはコミットしない）、ヘッダー不一致、壊れた JSON、参照の循環 / 範囲外、行の検査、点数の計算（重み・K・除外・同点）、`predictedLane` の優先順。
+- テスト: 合成の fixture（`test-helpers` に作り手 `counterStateHtml({...})` / `counterQData({...})` を置き、合成データで書く。実データはコミットしない）、ヘッダー不一致、壊れた JSON、参照の循環 / 範囲外、行の検査、点数の計算（重み・K・除外・同点）、`predictedLane` の優先順。
 
 ## 5. protocol
 
@@ -126,7 +133,7 @@ Your picks: [icon +1.2] [icon —]          ← favoritesOutside（あれば）
 export const CounterRequestSchema = z.object({ championId: z.number().int(), lane: LaneSchema, vsLane: LaneSchema, force: z.boolean().optional() });
 export type CounterResult =
   | { ok: true; table: CounterTable }
-  | { ok: false; reason: "disabled" | "invalid" | "timeout" | "network" | "http" | "not-json" | "too-large" | "bad-json" | "bad-shape" | "header-mismatch" };
+  | { ok: false; reason: "disabled" | "invalid" | "timeout" | "http" | "intercept-unavailable" | "superseded" | "too-large" | "no-script" | "bad-json" | "bad-shape" | "header-mismatch" };
 export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 // LolViewerBridge に counters?: CountersApi を足す（任意。browser / hub の bridge には無い）
 ```
@@ -135,12 +142,13 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 
 ## 6. desktop（🔴）
 
-- `apps/desktop/src/counters.ts`（新規）: `registerCounters({ fromApp, getEnabled })`。`ipcMain.handle("counters:get", ...)` で、`fromApp` でなければ null、`CounterRequestSchema` で検査、`getChampion` で slug を引けなければ `invalid`。§3.3 の取得・キャッシュ・同時 2 件。fetch 部分は `fetchPage` と同じ作りで、`external-views.ts` に URL を固定した `fetchCounterJson(url)` を足すか、`counters.ts` に置く（`PARTITION` を共有）。
-- 取得と解析の、Electron に依存しない部分（キャッシュ、重複の束ね、同時数）は `counters-core.ts` に置き、`counters-core.test.ts` でテストする（`teams-core.ts` と同じ分け方）。
-- 設定 `counterPicks` を main が知る方法: 既存の `runes:set-enabled` と同じく `counters:set-enabled` を renderer が送る。
+- `lolalytics-intercept.ts`: `attach(viewId, wc, patterns)` のように、パターンをビューごとに渡せるようにする。今の呼び出しはビルドページのパターンのまま。`ALLOWED_COMMANDS` は増やさない。
+- `apps/desktop/src/counters.ts`（新規）: `setupCounters({ fromApp, partition, log })`。裏のビューの作成・破棄、待ち行列、`counters:get` / `counters:set-enabled` の IPC（`fromApp` でなければ断る。`CounterRequestSchema` で検査、`getChampion` で slug を引けなければ `invalid`）。
+- Electron に依存しない部分（キャッシュ 30 分、重複の束ね、待ち行列と間隔、上限 10、タイムアウト、force、disabled）は `counters-core.ts` に置き、`counters-core.test.ts` でテストする（`teams-core.ts` と同じ分け方。ビューの操作は注入する: `open(url)`、`onDocument`、`onFinished`）。
 - preload に `counters: { get, setEnabled }` を足す。
-- ログ: 失敗のときだけ 1 行（`counters: fetch failed <reason> <slug> <lane>/<vsLane>`）。成功はログしない。
-- CLAUDE.md の 🔴 の項に「main が LoLalytics の counters の q-data.json を、固定の URL の形で読むだけ取りに行く（M-047）」を 1 行足す。
+- ログ: 失敗のときだけ 1 行（`counters: failed <reason> <slug> <lane>/<vsLane>`）。成功はログしない。
+- E2E 用の診断（`LOL_VIEWER_E2E` のときだけ）: 裏のビューの有無と、開いた URL の数。
+- next/CLAUDE.md の 🔴 の項を直す: 「Counter picks（設定 ON）の間だけ、ウィンドウに付けない裏のビュー 1 つで LoLalytics の counters のページを開き、同じ Fetch ドメインで counters の文書だけを覗く（M-047）」。
 
 ## 7. web
 
@@ -155,12 +163,13 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 - core: §4 のテスト。workspace の `openCounterPick`。
 - desktop: `counters-core.test.ts`（キャッシュ 30 分、失敗はキャッシュしない、重複の束ね、同時 2 件、force、disabled）。
 - e2e storybook: CounterPicksSection の story のスクショ（得意ピックの枠が見えること）と、クリックでビューアができること、右クリックで得意ピックが切り替わること。
-- e2e electron: `e2e/lolalytics-server.ts` に `/lol/{slug}/counters/q-data.json` を足し（合成データ）、Debug で敵を足す → サイドバーに Counter picks のアイコンが出る、サーバーへの要求が敵の数だけ（同じ組で 2 回目は来ない）、レーンを変えると取り直す。
+- e2e electron: `e2e/lolalytics-server.ts` に `/lol/{slug}/counters/` の文書（合成の qwik/json 入り HTML）を足し、Debug で敵を足す → サイドバーに Counter picks のアイコンが出る、サーバーへの counters の文書の要求が敵の数だけ（同じ組で 2 回目は来ない）、`q-data.json` への直接の要求が 0、レーンを変えると取り直す、設定 OFF で裏のビューが消える。
 - 完了の定義（next/CLAUDE.md）を全部通す。スクショを自分で開いて確認する。
 
 ## 9. やらないこと
 
-- HTML のカウンターページの解析、外部ビューからの覗き取り（独立した小さな JSON で足りる）。
+- `q-data.json` や HTML を main が直接取りに行くこと（`session.fetch` / `net.fetch`）。代わりの手段も作らない。
+- 人が開いた Counter のビューアの覗き取り。
 - 試合中（InProgress）の取得: セクションはチャンピオンセレクトの間と、試合前に表がある間だけ。`ws.last.phase` が試合中のフェーズ（`IN_GAME_PHASES`）なら出さず、要求もしない。
 - ARAM（`state.isAram`）では出さない（レーンが無い）。
 - 自動のピック / LCU への書き込み（表示だけ）。
