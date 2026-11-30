@@ -288,6 +288,16 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - **決定:** 持ち主の方針（「規約を読んで本当に無理ならやらない」）により、**作らない**。既定オフの設定やカスタム戦だけにする案も、ポリシーの文言（手動も不可）に当たるので採らない。
 - オーバーレイに出してよいのは、これまでどおりゲームの中で誰でも見られる情報から計算した値だけ（M-034 §7）。敵のクールダウン、ジャングルのキャンプのタイマーなど、ゲームが見せない時間の情報は出さない。
 
+## M-047 `next/` の依存は週次の PR で更新する（旧版の `lock-refresh.yml` の代わり、2026-11-30）
+- **背景:** 旧版は `lock-refresh.yml` が毎週ロックを作り直して PR を出していたが、Python アプリの削除（`fb623c8`）で一緒に消え、`next/` の npm は Dependabot のセキュリティ更新だけになっていた（通常の更新は手動）。持ち主の依頼で、同じ仕組みを pnpm 向けに作る。
+- **決定:** `.github/workflows/next-deps-refresh.yml`（毎週月曜 06:17 UTC と手動）が `pnpm deps-refresh`（`next/tools/deps-refresh`）を実行し、変化があればブランチ `automated/next-deps-refresh` で PR を 1 つ出す。
+  - 直接依存（全部固定のバージョン）は、**同じメジャー（0.x は同じマイナー、0.0.x は動かさない）**の中で、`latest` の dist-tag を超えない安定版のうち、**公開から 3 日以上たった最新版**に上げる。`package.json` の書き方とキーの順は変えない（`pnpm update` はキーを並べ替えるため、固定の値だけを書き換えて `pnpm install` する）。
+  - 間接依存は `pnpm update -r` でロックを更新する。pnpm の `minimumReleaseAge` を同じ 3 日にする（公開直後の悪意ある版を取り込みにくくするため）。
+  - **メジャーの更新はしない。** PR 本文に「上げなかったもの」として挙げ、手動で（`next/` の全チェックを通して）行う。3 日未満のため見送った版も挙げる。
+  - `GITHUB_TOKEN` で作った PR では CI が起動しないので、PR を作る前に `pnpm install --frozen-lockfile`・`pnpm typecheck`・`pnpm test` を通し、作った後に `next-ci.yml` を PR のブランチで workflow_dispatch から起動する（Storybook と Electron の E2E、Windows のインストール確認。結果は PR の checks に出る）。マージは人が行う。
+- Dependabot の npm は今までどおりセキュリティ更新だけ（バージョン更新の PR を併用すると同じ更新の PR が競合するため）。
+- 採らなかった案: Dependabot のバージョン更新（パッケージごと・グループごとの PR になり、間接依存のロックの更新ができない）、`pnpm update -r --latest`（メジャーも上がり、1 つの破壊的な更新で他の更新も止まる）。
+
 ---
 
 ## 未決事項

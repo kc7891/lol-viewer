@@ -1,0 +1,83 @@
+name: Next dependency refresh
+
+# Weekly dependency update PR for next/ (replaces the Python app's lock-refresh.yml).
+#  - Direct dependencies (exact pins) move within the same major (same minor on
+#    0.x) to the newest release that is at least 3 days old. Majors are only
+#    listed in the PR body, for a manual update.
+#  - Transitive dependencies are refreshed with `pnpm update -r`, also limited
+#    to releases at least 3 days old (pnpm's minimumReleaseAge).
+# The logic is in next/tools/deps-refresh (unit-tested). Only next/ is touched.
+#
+# PRs opened with GITHUB_TOKEN do not trigger next-ci.yml, so this workflow runs
+# typecheck + unit tests before opening the PR, then dispatches next-ci.yml
+# (Storybook, Electron E2E, Windows install checks) on the PR branch. Its
+# results show up in the PR's checks.
+
+on:
+  schedule:
+    # Mondays 06:17 UTC (15:17 JST).
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write # to dispatch next-ci.yml on the PR branch
+
+concurrency:
+  group: next-deps-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: next/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: next/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Update direct and transitive dependencies
+        run: pnpm deps-refresh --summary "$RUNNER_TEMP/deps-refresh-summary.md"
+
+      # The lockfile must agree with every package.json, as CI installs with --frozen-lockfile.
+      - name: Check the lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and unit tests
+        run: pnpm typecheck && pnpm test
+
+      - name: Open PR if anything changed
+        id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          add-paths: |
+            next/pnpm-lock.yaml
+            next/package.json
+            next/apps/*/package.json
+            next/packages/*/package.json
+            next/tools/*/package.json
+          branch: automated/next-deps-refresh
+          delete-branch: true
+          commit-message: "chore(deps): weekly dependency refresh for next/"
+          title: "chore(deps): weekly dependency refresh for next/"
+          body-path: ${{ runner.temp }}/deps-refresh-summary.md
+
+      - name: Run next-ci on the PR branch
+        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run next-ci.yml --repo "$GITHUB_REPOSITORY" --ref automated/next-deps-refresh

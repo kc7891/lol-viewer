@@ -512,7 +512,7 @@ M-018〜M-020、M-022 に基づく実装。**Windows CI（`next-windows.yml`）�
 関連する単体テスト: `update-core.test.ts`（状態遷移、フィード、エラー文）、`tools/release/src/version.test.ts`（タグの選択、bump、リリースノート）。Settings > Version の表示は Storybook の E2E（`storybook.spec.ts`）で確認する。
 
 ### 7.4 インストーラ（`electron-builder.yml`、M-022）
-NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-viewer-next`）。言語の選択、全ユーザーへの昇格、インストール先の選択は出さない。インストール後に起動する。スタートメニューとデスクトップにショートカット（名前は `LoL Viewer`）。アンインストールでユーザーデータは残す。依存の更新は、`next/` の npm も Dependabot のセキュリティ更新だけが対象（通常の更新は手動）。
+NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-viewer-next`）。言語の選択、全ユーザーへの昇格、インストール先の選択は出さない。インストール後に起動する。スタートメニューとデスクトップにショートカット（名前は `LoL Viewer`）。アンインストールでユーザーデータは残す。依存の更新は、`next/` の npm は Dependabot のセキュリティ更新と、週次の更新 PR（`next-deps-refresh.yml`、M-047）。メジャーの更新は手動。
 
 ---
 
@@ -1023,7 +1023,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 |---|---|---|---|
 | 直接依存と、ハッシュ固定のロックの 2 層 | ✨ | `package.json` + `pnpm-lock.yaml`（`--frozen-lockfile`） | `next-ci.yml` |
 | Qt と WebEngine のバージョンをそろえる | ➖ | Python / Qt 固有 | M-007 |
-| セキュリティ上の下限バージョンの考え方（requests、urllib3、pytest） | ✨ | `next/` の npm も Dependabot のセキュリティ更新が対象（通常の更新は手動）。下限の個別指定は無い | `.github/dependabot.yml` |
+| セキュリティ上の下限バージョンの考え方（requests、urllib3、pytest） | ✨ | `next/` の npm も Dependabot のセキュリティ更新が対象。通常の更新は週次の PR（M-047）。下限の個別指定は無い | `.github/dependabot.yml` |
 | CI: PR と main の push でヘッドレスのテスト | ✅ | `next-ci.yml` の linux ジョブ（型検査、Vitest、Storybook の E2E、Electron の E2E） | `next-ci.yml` |
 | CI: 依存の脆弱性監査（テストとは別ジョブ、毎週月曜） | ⏳ | `next/` 向けの定期的な監査ジョブは無い（Dependabot のセキュリティ更新だけ） | §9.2 |
 | CI: PR ごとの Windows ビルド（スモーク、ビルド、インストーラ、artifact） | ✅ | `next-ci.yml` の windows ジョブ（インストール、E2E、入れ直し、標準ユーザーでの確認、artifact） | `next-ci.yml` |
@@ -1035,8 +1035,8 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | `champions.json` の形式（キーは小文字の id など） | ✨ | 新しい形（上記） | `champions.test.ts` |
 | Wukong と MonkeyKing の統一、生成処理は 1 つ | ✅ | 同上 | M-004 |
 | 公式サイトのスクレイピング経路を残すか捨てるか | ➖ | 捨てた。Data Dragon だけ | M-004、M-015 |
-| 週次のロック再生成（`automated/refresh-locks`） | ➖ | 作らない。通常の依存更新は手動（`next/` の全チェックを通して） | `.github/dependabot.yml` のコメント |
-| Dependabot（pip は security だけ、actions は週次） | ✅ | `next/` の npm も、セキュリティ更新だけ対象（バージョン更新の PR は 0 件）。actions は共通 | `.github/dependabot.yml` |
+| 週次のロック再生成（`automated/refresh-locks`） | ✅ | `next-deps-refresh.yml`（月曜 06:17 UTC、ブランチ `automated/next-deps-refresh`）。直接依存は同じメジャー（0.x は同じマイナー）の中で公開から 3 日以上の最新版へ、間接依存は `pnpm update -r`（同じく 3 日以上）。メジャーは PR 本文に挙げるだけで手動。PR を作る前に型検査と Vitest、作った後に `next-ci.yml` をそのブランチで起動する | M-047、`deps-refresh/plan.test.ts` |
+| Dependabot（pip は security だけ、actions は週次） | ✅ | `next/` の npm も、セキュリティ更新だけ対象（バージョン更新の PR は 0 件。通常の更新は `next-deps-refresh.yml`）。actions は共通 | `.github/dependabot.yml` |
 | 全 GitHub Action を SHA で固定 | ✅ | `next-ci.yml`、`next-champion-data.yml` とも SHA 固定 | ワークフローのコメント |
 | `GITHUB_TOKEN` で作った PR では checks が起動しない（案内） | ✅ | 週次の PR にも同じ制約がある。運用は同じ | `next-champion-data.yml` |
 | commit-msg フック（Conventional Commits）とセットアップスクリプト | ✅ | リポジトリ共通のものを使う | progress.md、`.githooks/commit-msg` |

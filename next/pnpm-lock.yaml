@@ -167,6 +167,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/protocol
 
+  tools/deps-refresh: {}
+
   tools/fake-lcu:
     dependencies:
       ws:

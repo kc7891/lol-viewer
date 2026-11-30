@@ -18,8 +18,11 @@ updates:
           - "*"
 
   # The new app (next/, pnpm workspace). Security updates only:
-  # routine version movement is done by hand with the full next/ check suite
-  # (typecheck, unit, Storybook and Electron E2E, Windows install test).
+  # routine version movement is owned by .github/workflows/next-deps-refresh.yml,
+  # which opens one weekly PR (same-major updates, transitive lock refresh) and
+  # runs the full next/ check suite on it. Running Dependabot version updates
+  # as well would produce competing PRs for the same upgrade. Majors are done
+  # by hand.
   - package-ecosystem: "npm"
     directory: "/next"
     schedule:
