@@ -1,10 +1,24 @@
 /** Counter picks: which lane I play, which enemies to ask about, and the ranking of the counter champions (M-047). Pure. */
-import { IN_GAME_PHASES, LANES, type CounterTable, type Lane } from "@lol-viewer/protocol";
+import { IN_GAME_PHASES, LANES, type CounterPeriod, type CounterTable, type Lane } from "@lol-viewer/protocol";
 import { getChampion } from "../champions.ts";
 import { MAX_ENEMY_PICKS, type Workspace } from "../workspace.ts";
 
-/** The cache / dedupe key of one enemy's table (renderer and main use the same). My own lane is not part of it. */
-export const counterKey = (championId: number, lane: Lane): string => `${championId}|${lane}`;
+/** The cache / dedupe key of one enemy's table (renderer and main use the same): the enemy, the enemy's lane and the period. My own lane is not part of it. */
+export const counterKey = (championId: number, lane: Lane, period: CounterPeriod = "patch"): string => `${championId}|${lane}|${period}`;
+
+/** A table with fewer games than this (all five lanes together) is "thin": right after a new patch (design 12.3). */
+export const COUNTER_THIN_GAMES = 20_000;
+/** Whether the enemy's table has few games on this period. */
+export const isThinTable = (t: CounterTable): boolean => LANES.reduce((s, l) => s + t.rows[l].reduce((a, r) => a + r.n, 0), 0) < COUNTER_THIN_GAMES;
+
+/**
+ * The period to ask for (design 12.2a). Each match starts on "patch" and automatic; while automatic, a thin loaded Patch table
+ * switches to "7d" (and it stays there). A manual choice (`manual`) is never changed.
+ */
+export function nextCounterPeriod(input: { current: CounterPeriod; manual: boolean; tables: readonly CounterTable[] }): CounterPeriod {
+  if (input.manual || input.current !== "patch") return input.current;
+  return input.tables.some(isThinTable) ? "7d" : "patch";
+}
 
 export const FAVORITES_MAX = 10;
 export const COUNTER_TOP_MAX = 15;
@@ -16,9 +30,8 @@ export const COUNTER_SHRINK_K = 150;
 export const COUNTER_MIN_LANE_SCORE = 1;
 export const COUNTER_LANE_WEIGHT = 2;
 
-/** The lane I am predicted to play: the manual choice, my LCU position, my row in the table, my leftmost picked viewer; else null. */
-export function predictedLane(ws: Workspace, override: Lane | null): Lane | null {
-  if (override) return override;
+/** The lane I am predicted to play: my LCU position, my row in the table, my leftmost picked viewer; else null. */
+export function predictedLane(ws: Workspace): Lane | null {
   const self = ws.last?.self ?? ws.lastSelf;
   if (self?.lane) return self.lane;
   if (self) {
@@ -35,15 +48,15 @@ export function counterPicksActive(ws: Workspace): boolean {
   return !last.isAram && !(IN_GAME_PHASES as readonly string[]).includes(last.phase);
 }
 
-export type CounterRequestSpec = { enemyId: number; enemyLane: Lane; key: string };
+export type CounterRequestSpec = { enemyId: number; enemyLane: Lane; period: CounterPeriod; key: string };
 
 /** The enemies in the table (at most 5, row order), each with their row's lane, and the key of the table to ask for. */
-export function counterRequests(ws: Workspace): CounterRequestSpec[] {
+export function counterRequests(ws: Workspace, period: CounterPeriod = "patch"): CounterRequestSpec[] {
   const out: CounterRequestSpec[] = [];
   ws.rows.forEach((r, i) => {
     const id = r.enemy;
     if (id == null || out.length >= MAX_ENEMY_PICKS || out.some((o) => o.enemyId === id) || !getChampion(id)) return;
-    out.push({ enemyId: id, enemyLane: LANES[i]!, key: counterKey(id, LANES[i]!) });
+    out.push({ enemyId: id, enemyLane: LANES[i]!, period, key: counterKey(id, LANES[i]!, period) });
   });
   return out;
 }

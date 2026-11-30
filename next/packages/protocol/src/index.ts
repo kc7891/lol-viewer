@@ -921,10 +921,16 @@ export const CounterTableSchema = z.strictObject({
 });
 export type CounterTable = z.infer<typeof CounterTableSchema>;
 
+/** The data period of the counters: this patch (LoLalytics' default) or the last 7 days (`&patch=7`). */
+export const COUNTER_PERIODS = ["patch", "7d"] as const;
+export const CounterPeriodSchema = z.enum(COUNTER_PERIODS);
+export type CounterPeriod = z.infer<typeof CounterPeriodSchema>;
+
 /** `lane` is the enemy's lane (the row of the table they are in). */
 export const CounterRequestSchema = z.strictObject({
   championId: z.number().int().positive(),
   lane: LaneSchema,
+  period: CounterPeriodSchema.default("patch"),
   force: z.boolean().optional(),
 });
 export type CounterRequest = z.infer<typeof CounterRequestSchema>;

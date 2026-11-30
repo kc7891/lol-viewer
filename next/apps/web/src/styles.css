@@ -2896,23 +2896,6 @@ code {
   align-items: center;
   gap: 0.3rem;
 }
-.cp-lane {
-  max-width: 7rem;
-  height: 1.5rem;
-  padding: 0 0.3rem;
-  font-size: 0.72rem;
-  background: var(--bg-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.cp-lane:hover {
-  background: var(--bg-4);
-}
-.cp-lane option {
-  background: var(--bg-2);
-  color: var(--text-1);
-}
 .cp-fav-hint {
   margin-top: 0.4rem;
   font-size: 0.7rem;
@@ -2926,6 +2909,57 @@ code {
 .cp-enemy[data-status="failed"] .champ-icon,
 .cp-enemy[data-status="loading"] .champ-icon {
   opacity: 0.4;
+}
+.cp-enemy-btn {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.cp-enemy-btn:hover .champ-icon {
+  opacity: 0.7;
+}
+.cp-mini-spin {
+  position: absolute;
+  inset: 5px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: cp-spin 0.8s linear infinite;
+}
+.cp-period {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.cp-period-btn {
+  height: 1.4rem;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
+  color: var(--text-2);
+  background: var(--bg-3);
+  border: 0;
+  cursor: pointer;
+}
+.cp-period-btn + .cp-period-btn {
+  border-left: 1px solid var(--line-strong);
+}
+.cp-period-btn:hover {
+  background: var(--bg-4);
+}
+.cp-period-btn[aria-pressed="true"] {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-3));
+  font-weight: 600;
+}
+.cp-thin {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.3rem;
+  font-size: 0.7rem;
 }
 .cp-warn {
   position: absolute;
@@ -2987,36 +3021,6 @@ code {
   color: var(--text-3);
   font-size: 0.7rem;
   line-height: 1;
-}
-.cp-lane-unknown {
-  font-size: 0.66rem;
-  color: var(--warn);
-  cursor: help;
-}
-.cp-vs {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  margin: 0 0 0.3rem;
-  padding-left: 0.2rem;
-}
-.cp-vs-label {
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text-3);
-  text-transform: uppercase;
-}
-.cp-vs-chip {
-  padding: 0;
-  background: none;
-  border: 0;
-}
-button.cp-vs-chip {
-  cursor: pointer;
-}
-button.cp-vs-chip:hover .champ-icon {
-  opacity: 0.7;
 }
 .cp-body {
   flex: 1;

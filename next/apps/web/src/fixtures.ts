@@ -26,7 +26,7 @@ import {
   type Workspace,
   type WorkspaceAction,
 } from "@lol-viewer/core";
-import { LANES, type CounterTable, type Lane, type LcuEvent, type MatchState, type RunesPageStatus, type RunesStatus, type RuneApplyResult, type UpdateStatus, type ViewStatus } from "@lol-viewer/protocol";
+import { LANES, type CounterPeriod, type CounterTable, type Lane, type LcuEvent, type MatchState, type RunesPageStatus, type RunesStatus, type RuneApplyResult, type UpdateStatus, type ViewStatus } from "@lol-viewer/protocol";
 import { mockCounterTable } from "./bridge/mock.ts";
 import type { CounterEnemy, CounterLaneRow, CounterPicksModel, EnemyState } from "./state/counters.ts";
 import stateHtml from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build.state.html?raw";
@@ -314,18 +314,21 @@ export function counterFavorites(scene: Scene, lane: Lane): { inTop: number[]; o
  * A Counter picks model for the stories, from the mock tables with the real ranking. `favorites` are per lane; `states` overrides
  * an enemy's state by the enemy's lane (loading / failed).
  */
-export function counterModel(scene: Scene, myLane: Lane | null, opts: { favorites?: Partial<Record<Lane, number[]>>; states?: Partial<Record<Lane, EnemyState>> } = {}): CounterPicksModel {
+export function counterModel(scene: Scene, myLane: Lane | null, opts: { favorites?: Partial<Record<Lane, number[]>>; states?: Partial<Record<Lane, EnemyState>>; thin?: boolean; period?: CounterPeriod; autoSwitched?: boolean } = {}): CounterPicksModel {
   const requests = counterRequests(scene.ws);
   const enemies = requests.map((r): CounterEnemy => ({ enemyId: r.enemyId, lane: r.enemyLane, state: opts.states?.[r.enemyLane] ?? "ok", refresh: () => {} }));
-  const tables = requests.flatMap((r, i) => (enemies[i]!.state === "ok" ? [mockCounterTable({ championId: r.enemyId, lane: r.enemyLane })] : []));
+  const tables = requests.flatMap((r, i) => (enemies[i]!.state === "ok" ? [mockCounterTable({ championId: r.enemyId, lane: r.enemyLane }, { thin: opts.thin })] : []));
   const rows = LANES.map((l): CounterLaneRow => {
     const opponentId = laneOpponentId(scene.ws, l);
-    return { lane: l, opponentId, mine: l === myLane, ranking: rankCounterPicks({ lane: l, tables, laneOpponentId: opponentId, favorites: opts.favorites?.[l] ?? [], ...counterIds(scene) }) };
+    return { lane: l, opponentId, opponent: enemies.find((e) => e.enemyId === opponentId) ?? null, mine: l === myLane, ranking: rankCounterPicks({ lane: l, tables, laneOpponentId: opponentId, favorites: opts.favorites?.[l] ?? [], ...counterIds(scene) }) };
   });
   const loading = enemies.some((e) => e.state === "loading");
   return {
     lane: myLane,
     enemies,
+    period: opts.period ?? "patch",
+    setPeriod: () => {},
+    autoSwitched: opts.autoSwitched ?? false,
     rows,
     loading,
     pending: tables.length === 0 && loading,

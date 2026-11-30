@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { DEFAULT_SETTINGS } from "@lol-viewer/core";
-import { LANES, type Lane } from "@lol-viewer/protocol";
+import { LANES, type CounterRequest, type Lane } from "@lol-viewer/protocol";
+import { useMemo, useState } from "react";
 import { mockCounters } from "../bridge/mock.ts";
 import { CounterPicksSection, CounterPicksView, type CounterPicksViewProps } from "./CounterPicksSection.tsx";
 import { champ, counterFavorites, counterModel, scenes, type Scene } from "../fixtures.ts";
@@ -20,19 +21,40 @@ const Frame = ({ children, width = 300 }: { children: React.ReactNode; width?: n
 );
 
 /** The connected section: the real hook, the mock bridge's synthetic tables. */
-const Connected = ({ failing = [], width, favorites = favs, sc = scene }: { failing?: number[]; width?: number; favorites?: Partial<Record<Lane, number[]>>; sc?: Scene }) => (
-  <Harness
-    match={sc.match}
-    settings={{ ...DEFAULT_SETTINGS, favoritePicks: { ...DEFAULT_SETTINGS.favoritePicks, ...favorites } }}
-    bridgeOptions={{ counters: mockCounters({ delayMs: 100, fail: failing }) }}
-    height="auto"
-    width={width ?? 300}
-  >
-    <Frame width={width}>
-      <CounterPicksSection ws={sc.ws} onOpen={() => {}} notify={() => {}} />
-    </Frame>
-  </Harness>
-);
+const Connected = ({
+  failing = [],
+  width,
+  favorites = favs,
+  sc = scene,
+  thinPatch = false,
+}: {
+  failing?: number[];
+  width?: number;
+  favorites?: Partial<Record<Lane, number[]>>;
+  sc?: Scene;
+  /** The tables of this patch have few games (the 7-day ones do not): the section switches to 7d by itself. */
+  thinPatch?: boolean;
+}) => {
+  // Every request main would get, for the e2e: window.__cpCalls.
+  const counters = useMemo(() => {
+    const calls: CounterRequest[] = [];
+    (window as unknown as { __cpCalls: CounterRequest[] }).__cpCalls = calls;
+    return mockCounters({ delayMs: 100, fail: failing, thinPatch, calls });
+  }, [failing, thinPatch]);
+  return (
+    <Harness
+      match={sc.match}
+      settings={{ ...DEFAULT_SETTINGS, favoritePicks: { ...DEFAULT_SETTINGS.favoritePicks, ...favorites } }}
+      bridgeOptions={{ counters }}
+      height="auto"
+      width={width ?? 300}
+    >
+      <Frame width={width}>
+        <CounterPicksSection ws={sc.ws} onOpen={() => {}} notify={() => {}} />
+      </Frame>
+    </Harness>
+  );
+};
 
 /** Only the first `n` enemies (TOP, JG, ...) are known. */
 const fewEnemies = (n: number): Scene => ({ ...scene, ws: { ...scene.ws, rows: scene.ws.rows.map((r, i) => (i < n ? r : { ...r, enemy: null })) } });
@@ -40,7 +62,7 @@ const fewEnemies = (n: number): Scene => ({ ...scene, ws: { ...scene.ws, rows: s
 const view = (model: CounterPicksModel, props: Partial<CounterPicksViewProps> = {}, width = 300) => (
   <Harness match={scene.match} height="auto" width={width}>
     <Frame width={width}>
-      <CounterPicksView model={model} auto onLane={() => {}} onOpen={() => {}} onToggleFavorite={() => {}} {...props} />
+      <CounterPicksView model={model} onOpen={() => {}} onToggleFavorite={() => {}} {...props} />
     </Frame>
   </Harness>
 );
@@ -59,7 +81,7 @@ export const ResultsWide: Story = { render: () => <Connected width={480} /> };
 export const NoFavorites: Story = { render: () => <Connected favorites={{}} /> };
 /** Only two enemies are known (Top, Jungle): the other lanes have no opponent (—) but still show counters from those two. */
 export const TwoEnemies: Story = { render: () => <Connected sc={fewEnemies(2)} /> };
-/** One enemy's page could not be read (Zed, my Mid opponent): dim with a warning in the `vs` strip (click: retry that one); the rows use the others. */
+/** One enemy's page could not be read (Zed, my Mid opponent): their icon in their row is dim with a warning (click: retry that one); the rows use the others. */
 export const OneEnemyFailed: Story = { render: () => <Connected failing={[champ("Zed")]} /> };
 /** First load: every row shows six skeletons, a spinner next to the title. */
 export const Loading: Story = {
@@ -73,7 +95,35 @@ export const OneEnemyFailedModel: Story = { render: () => view(counterModel(scen
 export const AllFailed: Story = {
   render: () => view(counterModel(scene, "middle", { states: Object.fromEntries(LANES.map((l) => [l, "failed"])) as Record<Lane, "failed"> })),
 };
-/** My lane is not known (no assigned position, I am not in the table): five rows without an emphasized one, and "Lane?" next to the choice. */
+/** My lane is not known (no assigned position, I am not in the table): five rows, none emphasized, and nothing else said about it. */
 export const NoLane: Story = { render: () => view(counterModel(scene, null)) };
-/** A manual lane choice (Jungle) instead of Auto: only the emphasis moves, nothing is fetched again. */
-export const ManualLane: Story = { render: () => view(counterModel(scene, "jungle", { favorites: favs }), { auto: false }) };
+/** Right after a new patch: the tables of this patch have few games, so the section switches to 7d by itself (the Patch rows stay until the 7d pages arrive). One calm line under the header says so; `7d` is pressed. */
+export const AutoSwitched: Story = { render: () => <Connected thinPatch /> };
+/** The same on the smallest sidebar (240px): the header and the note each stay one line. */
+export const AutoSwitchedNarrow: Story = { render: () => <Connected thinPatch width={240} /> };
+/** Model only: 7d chosen automatically. */
+export const AutoSwitchedModel: Story = { render: () => view(counterModel(scene, "middle", { favorites: favs, period: "7d", autoSwitched: true })) };
+/** Model only: 7d chosen by hand: pressed, no note. */
+export const SevenDaysByHand: Story = { render: () => view(counterModel(scene, "middle", { favorites: favs, period: "7d" })) };
+
+/** The same section, with a button that ends the match (the seen enemies are gone) and one that starts a new one with the same enemies: each match starts on Patch, automatic. */
+const NewMatch = () => {
+  const [over, setOver] = useState(false);
+  const ws = over ? { ...scene.ws, seenEnemies: [], rows: scene.ws.rows.map((r) => ({ ...r, enemy: null })) } : scene.ws;
+  const counters = useMemo(() => {
+    const calls: CounterRequest[] = [];
+    (window as unknown as { __cpCalls: CounterRequest[] }).__cpCalls = calls;
+    return mockCounters({ delayMs: 100, thinPatch: true, calls });
+  }, []);
+  return (
+    <Harness match={scene.match} bridgeOptions={{ counters }} height="auto" width={300}>
+      <Frame>
+        <button type="button" onClick={() => setOver((o) => !o)}>
+          {over ? "New match" : "End match"}
+        </button>
+        <CounterPicksSection ws={ws} onOpen={() => {}} notify={() => {}} />
+      </Frame>
+    </Harness>
+  );
+};
+export const NewMatchResets: Story = { render: () => <NewMatch /> };

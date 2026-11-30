@@ -3,7 +3,7 @@ import { LANES, type CounterTable, type Lane, type MatchState } from "@lol-viewe
 import { initialWorkspace, workspaceReducer, type Workspace } from "../workspace.ts";
 import { classifyPaused, type PausedInfo } from "../runes/intercept.ts";
 import { parseSettings } from "../settings.ts";
-import { COUNTER_MIN_GAMES, COUNTER_MIN_LANE_SCORE, counterEdge, counterKey, counterPicksActive, counterRequests, laneBaseline, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
+import { COUNTER_THIN_GAMES, COUNTER_MIN_GAMES, COUNTER_MIN_LANE_SCORE, counterEdge, counterKey, counterPicksActive, counterRequests, isThinTable, nextCounterPeriod, laneBaseline, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
 import { CHAMPIONS } from "../champions.ts";
 import { COUNTER_LIMITS, parseEnemyPage } from "./parse.ts";
 import { enemyObjs, enemyStateHtml, type EnemyPageOpts } from "./test-helpers.ts";
@@ -28,8 +28,18 @@ describe("enemyPageUrl / parseEnemyPageUrl", () => {
   it("builds the fixed shape and reads it back", () => {
     const u = enemyPageUrl("ahri", "middle");
     expect(u).toBe("https://lolalytics.com/lol/ahri/build/?lane=middle");
-    expect(parseEnemyPageUrl(u)).toEqual({ slug: "ahri", championId: AHRI, lane: "middle" });
+    expect(parseEnemyPageUrl(u)).toEqual({ slug: "ahri", championId: AHRI, lane: "middle", period: "patch" });
     expect(normalizeEnemyPageUrl("https://www.lolalytics.com/lol/ahri/build?utm_x=1&lane=middle#h")).toBe(u);
+  });
+  it("adds &patch=7 only for the last 7 days, and accepts no other patch parameter", () => {
+    const u = enemyPageUrl("ahri", "middle", "7d");
+    expect(u).toBe("https://lolalytics.com/lol/ahri/build/?lane=middle&patch=7");
+    expect(enemyPageUrl("ahri", "middle", "patch")).toBe("https://lolalytics.com/lol/ahri/build/?lane=middle");
+    expect(parseEnemyPageUrl(u)).toEqual({ slug: "ahri", championId: AHRI, lane: "middle", period: "7d" });
+    expect(normalizeEnemyPageUrl("https://www.lolalytics.com/lol/ahri/build/?patch=7&lane=middle&utm=1")).toBe(u);
+    for (const bad of ["patch=8", "patch=16.23", "patch=30", "patch=", "patch=7&patch=7", "patch=7&patch=30"]) {
+      expect(parseEnemyPageUrl(`https://lolalytics.com/lol/ahri/build/?lane=middle&${bad}`), bad).toBeNull();
+    }
   });
   it("rejects other hosts, paths, unknown slugs and lanes", () => {
     for (const u of [
@@ -189,21 +199,20 @@ const withRows = (rows: { ally?: number | null; enemy?: number | null }[], extra
 };
 
 describe("predictedLane", () => {
-  it("override first, then self.lane, then my row, then the leftmost picked viewer, else null", () => {
+  it("self.lane, then my row, then the leftmost picked viewer, else null", () => {
     const ws = withRows([{}, {}, { ally: AHRI }], { lastSelf: { championId: AHRI, lane: "support" } });
-    expect(predictedLane(ws, "top")).toBe("top");
-    expect(predictedLane(ws, null)).toBe("support");
-    expect(predictedLane({ ...ws, lastSelf: { championId: AHRI, lane: null } }, null)).toBe("middle");
+    expect(predictedLane(ws)).toBe("support");
+    expect(predictedLane({ ...ws, lastSelf: { championId: AHRI, lane: null } })).toBe("middle");
     const viewers = [
       { id: 2, championId: 1, opponentId: null, lane: "bottom", mode: "build", picked: true, hidden: false, nav: 1 },
       { id: 1, championId: 2, opponentId: null, lane: "top", mode: "build", picked: true, hidden: false, nav: 1 },
     ] as Workspace["viewers"];
-    expect(predictedLane({ ...ws, rows: withRows([]).rows, lastSelf: null, viewers }, null)).toBe("bottom");
-    expect(predictedLane(withRows([]), null)).toBeNull();
+    expect(predictedLane({ ...ws, rows: withRows([]).rows, lastSelf: null, viewers })).toBe("bottom");
+    expect(predictedLane(withRows([]))).toBeNull();
   });
   it("prefers the live self of the last state over lastSelf", () => {
     const ws = withRows([], { lastSelf: { championId: AHRI, lane: "top" }, last: ms({ self: { championId: AHRI, lane: "jungle" } }) });
-    expect(predictedLane(ws, null)).toBe("jungle");
+    expect(predictedLane(ws)).toBe("jungle");
   });
 });
 
@@ -211,9 +220,9 @@ describe("counterRequests / laneOpponentId / counterPicksActive", () => {
   it("one request per enemy in the table, with the lane of its row; no lane of mine in the key", () => {
     const ws = withRows([{ enemy: 266 }, {}, { enemy: AHRI }, {}, { enemy: 9 }]);
     expect(counterRequests(ws)).toEqual([
-      { enemyId: 266, enemyLane: "top", key: counterKey(266, "top") },
-      { enemyId: AHRI, enemyLane: "middle", key: "103|middle" },
-      { enemyId: 9, enemyLane: "support", key: "9|support" },
+      { enemyId: 266, enemyLane: "top", period: "patch", key: counterKey(266, "top") },
+      { enemyId: AHRI, enemyLane: "middle", period: "patch", key: "103|middle|patch" },
+      { enemyId: 9, enemyLane: "support", period: "patch", key: "9|support|patch" },
     ]);
     expect(laneOpponentId(ws, "middle")).toBe(AHRI);
     expect(laneOpponentId(ws, "jungle")).toBeNull();
@@ -370,5 +379,44 @@ describe("parseEnemyPage columns (the real page has 6: id, wr, d1, d2, pr, n —
     for (const columns of [["id", "wr", "d1", "d2", "pr"], ["id", "d1", "n"], ["wr", "n"], ["id", "wr", "n", "n"]]) {
       expect(parseEnemyPage(enemyStateHtml({ ...base, columns }), expectAhri), columns.join(",")).toEqual({ ok: false, reason: "bad-shape" });
     }
+  });
+});
+
+describe("period (design 12)", () => {
+  it("the key and the requests carry the period", () => {
+    expect(counterKey(AHRI, "middle", "7d")).toBe("103|middle|7d");
+    expect(counterKey(AHRI, "middle")).not.toBe(counterKey(AHRI, "middle", "7d"));
+    const ws = withRows([{ enemy: 266 }]);
+    expect(counterRequests(ws, "7d")).toEqual([{ enemyId: 266, enemyLane: "top", period: "7d", key: "266|top|7d" }]);
+  });
+  it("the header patch must be 7 for the last 7 days, and not 7 for this patch", () => {
+    const seven = { ...base, patch: "7" };
+    expect(parseEnemyPage(enemyStateHtml(seven), { ...expectAhri, period: "7d" })).toMatchObject({ ok: true, table: { patch: "7" } });
+    expect(parseEnemyPage(enemyStateHtml(seven), expectAhri)).toEqual({ ok: false, reason: "header-mismatch" });
+    expect(parseEnemyPage(enemyStateHtml(seven), { ...expectAhri, period: "patch" })).toEqual({ ok: false, reason: "header-mismatch" });
+    expect(parseEnemyPage(enemyStateHtml(base), { ...expectAhri, period: "7d" })).toEqual({ ok: false, reason: "header-mismatch" });
+    expect(parseEnemyPage(enemyStateHtml(base), { ...expectAhri, period: "patch" })).toMatchObject({ ok: true });
+  });
+  it("classifyPaused reads the 7-day page as counters too", () => {
+    const url = enemyPageUrl("ahri", "middle", "7d");
+    const p: PausedInfo = { url, resourceType: "Document", frameId: "M", status: 200, headers: [{ name: "Content-Type", value: "text/html" }] };
+    expect(classifyPaused(p, "M", "counters")).toMatchObject({ action: "read", kind: "counters", pageUrl: url });
+  });
+  it("isThinTable: all lanes together under 20,000 games", () => {
+    const table = (n: number): CounterTable => ({ championId: AHRI, lane: "middle", patch: null, rows: { top: [{ championId: 266, vsWr: 50, n }], jungle: [], middle: [{ championId: 9, vsWr: 50, n }], bottom: [], support: [] } });
+    expect(COUNTER_THIN_GAMES).toBe(20_000);
+    expect(isThinTable(table(9_999))).toBe(true);
+    expect(isThinTable(table(10_000))).toBe(false);
+  });
+  it("nextCounterPeriod: a thin Patch table switches to 7d once, and a manual choice is never overridden", () => {
+    const table = (n: number): CounterTable => ({ championId: AHRI, lane: "middle", patch: null, rows: { top: [{ championId: 266, vsWr: 50, n }], jungle: [], middle: [], bottom: [], support: [] } });
+    const thin = [table(100), table(60_000)];
+    const full = [table(60_000)];
+    expect(nextCounterPeriod({ current: "patch", manual: false, tables: thin })).toBe("7d");
+    expect(nextCounterPeriod({ current: "patch", manual: false, tables: full })).toBe("patch");
+    expect(nextCounterPeriod({ current: "patch", manual: false, tables: [] })).toBe("patch");
+    expect(nextCounterPeriod({ current: "patch", manual: true, tables: thin })).toBe("patch");
+    expect(nextCounterPeriod({ current: "7d", manual: false, tables: thin })).toBe("7d");
+    expect(nextCounterPeriod({ current: "7d", manual: true, tables: full })).toBe("7d");
   });
 });

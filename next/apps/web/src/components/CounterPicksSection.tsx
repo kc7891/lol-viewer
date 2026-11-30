@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FAVORITES_PER_LANE_MAX, getChampion, type FavoritePicks, type Workspace } from "@lol-viewer/core";
-import { LANES, type Lane } from "@lol-viewer/protocol";
+import type { CounterPeriod, Lane } from "@lol-viewer/protocol";
 import { useBridge } from "../bridge/context.tsx";
-import { useCounterPicks, type CounterEnemy, type CounterLaneRow, type CounterPicksModel } from "../state/counters.ts";
+import { useCounterPicks, type CounterLaneRow, type CounterPicksModel } from "../state/counters.ts";
 import { useSettings } from "../state/settings.tsx";
 import type { ToastKind } from "../state/toasts.tsx";
 import { IconRefresh, IconStar, IconWarn } from "../ui/icons.tsx";
@@ -14,9 +14,6 @@ const fmtScore = (score: number | null): string => (score === null ? "—" : `${
 
 export type CounterPicksViewProps = {
   model: CounterPicksModel;
-  /** The lane choice is "Auto" (no manual override). */
-  auto: boolean;
-  onLane: (lane: Lane | null) => void;
   /** Open a Build viewer for `championId` in the row's lane against the row's opponent. */
   onOpen: (championId: number, lane: Lane, opponentId: number | null) => void;
   /** Add / remove a favorite pick of the row's lane. */
@@ -26,6 +23,10 @@ export type CounterPicksViewProps = {
 };
 
 type Ranked = CounterLaneRow["ranking"]["top"][number] | CounterLaneRow["ranking"]["favoritesOutside"][number];
+const PERIOD_TIP: Record<CounterPeriod, string> = {
+  patch: "Patch: this patch only (LoLalytics default)",
+  "7d": "7d: the last 7 days (more games right after a new patch)",
+};
 const HEAD_TIP = "Each row: the champions that win most against the enemies, played in that lane (LoLalytics).\nThe number is the win-rate edge in % points. The enemy in that lane counts double.";
 
 /**
@@ -71,35 +72,44 @@ function Strip({ children, label }: { children: React.ReactNode; label: string }
   );
 }
 
-/** One enemy of the `vs` strip: dim while loading, dim with a warning when it failed (click: fetch only that enemy again). */
-function EnemyChip({ e, name }: { e: CounterEnemy; name: string }) {
-  const body = (
-    <>
-      <ChampionIcon id={e.enemyId} size={18} />
-      {e.state === "failed" && (
-        <span className="cp-warn" aria-hidden>
-          <IconWarn size={9} />
+/** The lane opponent's icon at the left of a row: dim while their page loads, dim with a warning when it failed (click: fetch only that enemy again). */
+function Opponent({ r, name }: { r: CounterLaneRow; name: string }) {
+  const e = r.opponent;
+  if (r.opponentId === null || !e) {
+    if (r.opponentId === null) {
+      return (
+        <span className="cp-enemy cp-enemy-none" title={`No enemy ${LANE_LABEL[r.lane]} yet`} aria-label="No enemy in this lane">
+          <span aria-hidden>—</span>
         </span>
-      )}
-    </>
-  );
+      );
+    }
+    return (
+      <span className="cp-enemy" title={`${name} — the enemy ${LANE_LABEL[r.lane]} (counts double)`}>
+        <ChampionIcon id={r.opponentId} size={22} />
+      </span>
+    );
+  }
   if (e.state === "failed") {
     return (
-      <button type="button" className="cp-enemy cp-vs-chip" data-status="failed" data-enemy={e.enemyId} title={`${name} — could not load. Click to try again.`} aria-label={`Could not load ${name}: retry`} onClick={e.refresh}>
-        {body}
+      <button type="button" className="cp-enemy cp-enemy-btn" data-status="failed" data-enemy={e.enemyId} title={`Could not load counters for ${name}. Click to retry.`} aria-label={`Could not load counters for ${name}. Click to retry.`} onClick={e.refresh}>
+        <ChampionIcon id={e.enemyId} size={22} />
+        <span className="cp-warn" aria-hidden>
+          <IconWarn size={10} />
+        </span>
       </button>
     );
   }
   return (
-    <span className="cp-enemy cp-vs-chip" data-status={e.state} data-enemy={e.enemyId} title={e.state === "loading" ? `${name} — loading…` : name}>
-      {body}
+    <span className="cp-enemy" data-status={e.state === "loading" ? "loading" : undefined} data-enemy={e.enemyId} title={e.state === "loading" ? `${name} — loading counters…` : `${name} — the enemy ${LANE_LABEL[r.lane]} (counts double)`}>
+      <ChampionIcon id={e.enemyId} size={22} />
+      {e.state === "loading" && <span className="cp-mini-spin" aria-hidden />}
     </span>
   );
 }
 
 /** The sidebar's Counter picks (M-047, design 11.4): one row per lane, the best counters to the enemies in that lane. */
-export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite, noFavorites = false }: CounterPicksViewProps) {
-  const { lane, enemies, rows, loading, pending, allFailed } = model;
+export function CounterPicksView({ model, onOpen, onToggleFavorite, noFavorites = false }: CounterPicksViewProps) {
+  const { rows, loading, pending, allFailed, period, setPeriod, autoSwitched } = model;
   const name = (id: number) => getChampion(id)?.name ?? "?";
 
   const tip = (c: Ranked, r: CounterLaneRow) => {
@@ -162,43 +172,32 @@ export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite
   };
 
   return (
-    <section className="side-section counter-picks" aria-label="Counter picks" data-loading={loading || undefined}>
+    <section className="side-section counter-picks" aria-label="Counter" data-loading={loading || undefined}>
       <header className="section-head">
         <h2 title={HEAD_TIP}>
-          Counter picks
+          Counter
           {loading && <span className="cp-spinner" role="status" aria-label="Loading counters" />}
         </h2>
         <div className="head-actions">
-          {lane === null && (
-            <span className="cp-lane-unknown" title="Your lane is not known yet: choose one to mark your row.">
-              Lane?
-            </span>
-          )}
-          <select
-            className="cp-lane"
-            aria-label="Lane for counter picks"
-            value={auto ? "auto" : (lane ?? "auto")}
-            onChange={(e) => onLane(e.target.value === "auto" ? null : (e.target.value as Lane))}
-          >
-            <option value="auto">{auto && lane ? `Auto (${LANE_LABEL[lane]})` : "Auto"}</option>
-            {LANES.map((l) => (
-              <option key={l} value={l}>
-                {LANE_LABEL[l]}
-              </option>
-            ))}
-          </select>
+          <div className="cp-period" role="group" aria-label="Counter data period">
+            <button type="button" className="cp-period-btn" aria-pressed={period === "patch"} title={PERIOD_TIP.patch} onClick={() => setPeriod("patch")}>
+              Patch
+            </button>
+            <button type="button" className="cp-period-btn" aria-pressed={period === "7d"} title={PERIOD_TIP["7d"]} onClick={() => setPeriod("7d")}>
+              7d
+            </button>
+          </div>
           <button type="button" className="icon-btn" aria-label="Refresh counter picks" title="Fetch the counters again" disabled={loading} onClick={model.refresh}>
             <IconRefresh size={14} />
           </button>
         </div>
       </header>
 
-      <div className="cp-vs" data-testid="cp-vs" aria-label="Enemies the counters are for">
-        <span className="cp-vs-label">vs</span>
-        {enemies.map((e) => (
-          <EnemyChip key={`${e.enemyId}|${e.lane}`} e={e} name={name(e.enemyId)} />
-        ))}
-      </div>
+      {autoSwitched && !allFailed && (
+        <p className="hint cp-thin" data-testid="cp-thin">
+          Showing 7 days: few games on this patch yet.
+        </p>
+      )}
 
       {allFailed ? (
         <p className="hint cp-error" role="alert">
@@ -216,15 +215,7 @@ export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite
                   {LANE_SHORT[r.lane]}
                   {r.mine && <span className="you">YOU</span>}
                 </span>
-                {r.opponentId !== null ? (
-                  <span className="cp-enemy" title={`${name(r.opponentId)} — the enemy ${LANE_LABEL[r.lane]} (counts double)`}>
-                    <ChampionIcon id={r.opponentId} size={22} />
-                  </span>
-                ) : (
-                  <span className="cp-enemy cp-enemy-none" title={`No enemy ${LANE_LABEL[r.lane]} yet`} aria-label="No enemy in this lane">
-                    <span aria-hidden>—</span>
-                  </span>
-                )}
+                <Opponent r={r} name={r.opponentId !== null ? name(r.opponentId) : ""} />
                 <div className="cp-body">{rowBody(r)}</div>
               </div>
             ))}
@@ -249,15 +240,7 @@ export function CounterPicksSection({
 }) {
   const bridge = useBridge();
   const { settings, update } = useSettings();
-  const [override, setOverride] = useState<Lane | null>(null);
-  // A new match (the seen enemies are gone) goes back to Auto.
-  const seen = useRef(ws.seenEnemies.length);
-  useEffect(() => {
-    if (seen.current > 0 && ws.seenEnemies.length === 0) setOverride(null);
-    seen.current = ws.seenEnemies.length;
-  }, [ws.seenEnemies.length]);
-
-  const model = useCounterPicks(ws, settings.counterPicks, settings.favoritePicks, override, bridge.counters);
+  const model = useCounterPicks(ws, settings.counterPicks, settings.favoritePicks, bridge.counters);
   if (!model) return null;
 
   const toggleFavorite = (id: number, lane: Lane) => {
@@ -276,8 +259,6 @@ export function CounterPicksSection({
   return (
     <CounterPicksView
       model={model}
-      auto={override === null}
-      onLane={setOverride}
       onOpen={onOpen}
       onToggleFavorite={toggleFavorite}
       noFavorites={model.lane !== null && settings.favoritePicks[model.lane].length === 0}

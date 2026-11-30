@@ -4,7 +4,7 @@
  * It has no `views` (ExternalViewSlot shows a placeholder) and no `app` (Settings shows "dev").
  */
 import { CHAMPIONS, formatProbeReport, initialDetectorState, initialMatchState, parseScenario, reduce, toLcuEvent, type DetectorState, type ScenarioLine } from "@lol-viewer/core";
-import { LANES, type CounterRequest, type CounterResult, type CounterTable, type CountersApi } from "@lol-viewer/protocol";
+import { LANES, type CounterPeriod, type CounterRequest, type CounterResult, type CounterTable, type CountersApi } from "@lol-viewer/protocol";
 import type { AppApi, LcuControlApi, LcuProbeProgress, LcuProbeReport, LcuProbeResult, LiveClientControlApi, LolViewerBridge, MatchState, OverlayControlApi, RuneApplyResult, RunesApi, RunesStatus, TeamsApi, UpdateStatus, UpdatesApi } from "@lol-viewer/protocol";
 import scenarioText from "../../../../scenarios/ranked-two-matches.jsonl?raw";
 
@@ -78,7 +78,7 @@ export function mockRunes(status: RunesStatus = MOCK_RUNES_STATUS, result: RuneA
  * A synthetic enemy table for the mock bridges (M-047): in every lane every champion has a row, with win rates and game counts
  * made from a fixed formula of the ids (no data from anywhere), so stories and screenshots are the same every time.
  */
-export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane">): CounterTable {
+export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane"> & { period?: CounterPeriod }, opts: { thin?: boolean } = {}): CounterTable {
   const rows = {} as CounterTable["rows"];
   for (const lane of LANES) {
     const seed = req.championId * 31 + LANES.indexOf(req.lane) * 7 + LANES.indexOf(lane) * 13;
@@ -86,25 +86,25 @@ export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane"
       .map((c) => {
         const h = (c.id * 2654435761 + seed * 40503) >>> 0;
         const vsWr = 44 + ((h >>> 3) % 1900) / 100; // 44.00 - 62.99
-        const n = 60 + ((h >>> 11) % 1500); // a few under the 100-game floor, most above
+        const n = Math.round((60 + ((h >>> 11) % 1500)) / (opts.thin ? 100 : req.period === "7d" ? 2 : 1)); // a few under the 100-game floor, most above (thin: a new patch)
         return { championId: c.id, vsWr, n };
       })
       .slice(0, 300);
   }
-  return { championId: req.championId, lane: req.lane, patch: "16.23", rows };
+  return { championId: req.championId, lane: req.lane, patch: req.period === "7d" ? "7" : "16.23", rows };
 }
 
 /**
  * A CountersApi that answers with mockCounterTable after `delayMs`. `fail` lists enemy champion ids that fail (an unreachable page).
  * `calls` records every request, for the stories' tests.
  */
-export function mockCounters(opts: { delayMs?: number; fail?: readonly number[]; calls?: CounterRequest[] } = {}): CountersApi {
+export function mockCounters(opts: { delayMs?: number; fail?: readonly number[]; thinPatch?: boolean; calls?: CounterRequest[] } = {}): CountersApi {
   return {
     setEnabled() {},
     get: (req) =>
       new Promise<CounterResult>((resolve) => {
         opts.calls?.push(req);
-        setTimeout(() => resolve(opts.fail?.includes(req.championId) ? { ok: false, reason: "timeout" } : { ok: true, table: mockCounterTable(req) }), opts.delayMs ?? 200);
+        setTimeout(() => resolve(opts.fail?.includes(req.championId) ? { ok: false, reason: "timeout" } : { ok: true, table: mockCounterTable(req, { thin: opts.thinPatch && req.period !== "7d" }) }), opts.delayMs ?? 200);
       }),
   };
 }

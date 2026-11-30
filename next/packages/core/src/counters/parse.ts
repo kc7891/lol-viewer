@@ -6,14 +6,14 @@
  * The state has one object with `enemy_h` (the column names: id, wr, d1, d2, pr, n) and `enemy` (per lane, rows in that column order).
  * `wr` is the PAGE champion's (the enemy's) win rate against champion `id` in that lane, so `id` wins `100 - wr` against the enemy.
  */
-import type { CounterFailure, CounterRow, CounterTable, Lane } from "@lol-viewer/protocol";
+import type { CounterFailure, CounterPeriod, CounterRow, CounterTable, Lane } from "@lol-viewer/protocol";
 import { COUNTER_ROWS_MAX, LANES } from "@lol-viewer/protocol";
 import { getChampion } from "../champions.ts";
 import { extractQwikJson, LOLALYTICS_LIMITS } from "../runes/lolalytics-state.ts";
 
 export const COUNTER_LIMITS = { documentChars: LOLALYTICS_LIMITS.htmlChars, objs: LOLALYTICS_LIMITS.objs, members: LOLALYTICS_LIMITS.members, rowsPerLane: 400 } as const;
 
-export type CounterExpect = { championId: number; lane: Lane };
+export type CounterExpect = { championId: number; lane: Lane; period?: CounterPeriod };
 export type CounterReadReason = Extract<CounterFailure, "too-large" | "no-script" | "bad-json" | "bad-shape" | "header-mismatch">;
 export type CounterRead = { ok: true; table: CounterTable } | { ok: false; reason: CounterReadReason };
 
@@ -70,6 +70,9 @@ export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead
   if (num(header.cid) !== expect.championId || deref(header.lane) !== expect.lane) return bad("header-mismatch");
   const patchRaw = Object.hasOwn(header, "patch") ? deref(header.patch) : null;
   const patch = typeof patchRaw === "string" && /^[0-9][0-9.]{0,15}$/.test(patchRaw) ? patchRaw : null;
+
+  // The page's period must be the one asked for: "7" is the last 7 days, anything else (a patch number, or none) is this patch.
+  if ((patch === "7") !== (expect.period === "7d")) return bad("header-mismatch");
 
   // The columns: names (inline or behind a reference), unique; id, wr and n must be among them. Rows are read by these positions.
   const cols = deref(state.enemy_h);

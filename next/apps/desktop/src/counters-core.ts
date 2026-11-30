@@ -6,7 +6,7 @@
  * Nothing here fetches anything: a table can only come from the document the hidden view itself received.
  */
 import { counterKey, enemyPageUrl, getChampion, parseEnemyPage } from "@lol-viewer/core";
-import type { CounterFailure, CounterRequest, CounterResult } from "@lol-viewer/protocol";
+import type { CounterFailure, CounterPeriod, CounterRequest, CounterResult } from "@lol-viewer/protocol";
 import { CounterRequestSchema } from "@lol-viewer/protocol";
 
 export const COUNTER_CACHE_MS = 30 * 60_000;
@@ -35,7 +35,7 @@ export type CountersDeps = {
 
 type Job = {
   key: string;
-  req: { championId: number; lane: CounterRequest["lane"] };
+  req: { championId: number; lane: CounterRequest["lane"]; period: CounterPeriod };
   slug: string;
   url: string;
   resolve: (r: CounterResult) => void;
@@ -103,8 +103,8 @@ export class CountersController {
     const parsed = CounterRequestSchema.safeParse(raw);
     const champion = parsed.success ? getChampion(parsed.data.championId) : undefined;
     if (!parsed.success || !champion) return Promise.resolve({ ok: false, reason: "invalid" });
-    const { lane, force } = parsed.data;
-    const key = counterKey(champion.id, lane);
+    const { lane, period, force } = parsed.data;
+    const key = counterKey(champion.id, lane, period);
     const joined = this.#inflight.get(key);
     if (joined) return joined.promise; // a fetch for this key is already coming (force included: it is fresh anyway)
     if (!force) {
@@ -116,7 +116,7 @@ export class CountersController {
     }
     let resolve!: (r: CounterResult) => void;
     const promise = new Promise<CounterResult>((r) => (resolve = r));
-    const job: Job = { key, req: { championId: champion.id, lane }, slug: champion.slug, url: enemyPageUrl(champion.slug, lane), resolve, promise };
+    const job: Job = { key, req: { championId: champion.id, lane, period }, slug: champion.slug, url: enemyPageUrl(champion.slug, lane, period), resolve, promise };
     this.#inflight.set(key, job);
     this.#queue.push(job);
     while (this.#queue.length > COUNTER_QUEUE_MAX) {
@@ -211,7 +211,7 @@ export class CountersController {
   #fail(c: Current, reason: CounterFailure): void {
     if (c.resultDone) return;
     this.stats.failures++;
-    this.#deps.log(`counters: failed ${reason} ${c.job.slug} ${c.job.req.lane}`);
+    this.#deps.log(`counters: failed ${reason} ${c.job.slug} ${c.job.req.lane} ${c.job.req.period}`);
     this.#done(c, { ok: false, reason });
   }
 

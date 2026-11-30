@@ -60,6 +60,33 @@ describe("CountersController", () => {
     expect(t.opened).toEqual(["https://lolalytics.com/lol/ahri/build/?lane=middle", "https://lolalytics.com/lol/ahri/build/?lane=top"]);
   });
 
+  it("the period is part of the key: 7d opens its own page (&patch=7), going back to patch uses the cache, a page of the wrong period is refused", async () => {
+    const t = setup();
+    const rows = { top: [{ id: 9, wr: 40, n: 100 }] };
+    const patch = t.c.get(req(AHRI));
+    await t.serve(AHRI);
+    expect((await patch).ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
+    const seven = t.c.get(req(AHRI, { period: "7d" }));
+    await vi.advanceTimersByTimeAsync(0);
+    t.c.onDocument(enemyPageUrl("ahri", "middle", "7d"), Promise.resolve(enemyStateHtml({ championId: AHRI, lane: "middle", rows, patch: "7" })));
+    await vi.advanceTimersByTimeAsync(0);
+    t.c.onFinished();
+    expect(await seven).toMatchObject({ ok: true, table: { patch: "7" } });
+    await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
+    expect((await t.c.get(req(AHRI, { period: "patch" }))).ok).toBe(true);
+    expect((await t.c.get(req(AHRI, { period: "7d" }))).ok).toBe(true);
+    expect(t.opened).toEqual(["https://lolalytics.com/lol/ahri/build/?lane=middle", "https://lolalytics.com/lol/ahri/build/?lane=middle&patch=7"]);
+    expect(t.c.stats.hits).toBe(2);
+    // A page whose header says "16.23" for a 7d request (or "7" for a patch one) is the wrong page.
+    await vi.advanceTimersByTimeAsync(COUNTER_CACHE_MS);
+    const wrong = t.c.get(req(ZED, { period: "7d" }));
+    await vi.advanceTimersByTimeAsync(0);
+    t.c.onDocument(enemyPageUrl("zed", "middle", "7d"), Promise.resolve(enemyStateHtml({ championId: ZED, lane: "middle", rows })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await wrong).toEqual({ ok: false, reason: "header-mismatch" });
+  });
+
   it("caches for 30 minutes without opening again, then asks again", async () => {
     const t = setup();
     const p = t.c.get(req(AHRI));
@@ -134,7 +161,7 @@ describe("CountersController", () => {
     const a = t.c.get(req(AHRI));
     await t.serve(AHRI, "middle", "<html>no state</html>");
     expect(await a).toEqual({ ok: false, reason: "no-script" });
-    expect(t.logs).toEqual(["counters: failed no-script ahri middle"]);
+    expect(t.logs).toEqual(["counters: failed no-script ahri middle patch"]);
     await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
     const b = t.c.get(req(AHRI));
     await t.serve(AHRI);
