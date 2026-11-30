@@ -4,8 +4,10 @@
  *  - no enemy in the table: no section, no hidden view, no page requested
  *  - Debug > Add enemy: the hidden view opens that enemy's BUILD page in the enemy's lane (one page per enemy, never a counters
  *    page, never q-data.json); the sidebar shows five lane rows; a second enemy opens a second page; nothing known is asked again
- *  - a lane change moves the YOU emphasis and requests nothing; moving an enemy to another row asks again with the new lane
- *  - a failed page dims that enemy in the `vs` strip (retry asks for that enemy only) and the rows stay; Refresh asks for all
+ *  - moving an enemy to another row asks again with the new lane
+ *  - a failed page dims that enemy's icon in its row (retry asks for that enemy only) and the rows stay; Refresh asks for all
+ *  - a page of this patch with few games switches to 7 days by itself (`&patch=7` for every enemy, a note), a manual choice sticks, and a
+ *    period that was loaded is not asked for again (design 12)
  *  - clicking a counter opens a Build viewer; right-click makes it a favorite (frame), kept in Settings
  *  - setting off: the hidden view and its debugger are gone, the section is gone, counters:get is refused
  */
@@ -17,7 +19,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseScenario } from "../packages/core/src/index.ts";
 import { startFakeLcu, type FakeLcu } from "../tools/fake-lcu/src/server.ts";
-import { startLolalyticsServer, TEST_CERT_FINGERPRINT, type LolalyticsServer } from "./lolalytics-server.ts";
+import { LANE_COUNTER, startLolalyticsServer, TEST_CERT_FINGERPRINT, type LolalyticsServer } from "./lolalytics-server.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shots = fileURLToPath(new URL("./screenshots/electron/", import.meta.url));
@@ -42,7 +44,7 @@ type Diag = { enabled: boolean; hasView: boolean; debugger: boolean; opened: num
 const diag = () => app.evaluate(() => (globalThis as any).__lolViewer.counters.diagnostics() as Diag);
 const windowViews = () => app.evaluate(() => (globalThis as any).__lolViewer.views.describe().map((v: { viewId: string }) => v.viewId) as string[]);
 const tab = (name: string) => page.getByRole("button", { name, exact: true });
-const section = () => page.getByRole("region", { name: "Counter picks" });
+const section = () => page.getByRole("region", { name: "Counter", exact: true });
 const debugAddEnemy = async (name: string) => {
   await tab("Settings").click();
   const debug = page.getByRole("region", { name: "Debug" });
@@ -52,7 +54,9 @@ const debugAddEnemy = async (name: string) => {
   await tab("Viewers").click();
 };
 const row = (lane: string) => section().locator(`.cp-row[data-lane="${lane}"]`);
-const chip = (status: string) => section().locator(`.cp-vs-chip[data-status="${status}"]`);
+/** The lane opponents' icons (at the left of each row): failed ones are dim with a warning (and a button); loaded ones have no status. */
+const enemyIcons = (status: "failed" | "loading" | "ok") => section().locator(status === "ok" ? ".cp-row .cp-enemy[data-enemy]:not([data-status])" : `.cp-row .cp-enemy[data-status="${status}"]`);
+const periodBtn = (name: "Patch" | "7d") => section().getByRole("button", { name, exact: true });
 
 test.describe.configure({ mode: "serial" });
 
@@ -101,23 +105,25 @@ test("a Debug enemy: the hidden view opens that enemy's build page in the enemy'
   expect(d.viewUrl).toBe("https://lolalytics.com/lol/ahri/build/?lane=top");
   // The hidden view is not one of the window's views.
   expect(await windowViews()).not.toContain("counters-bg");
-  // Five rows, TOP to SUP, my predicted lane emphasized; Fiddlesticks (9) is the best counter in every lane of the synthetic data.
+  // Five rows, TOP to SUP, my predicted lane emphasized; the synthetic best counter of each lane (LANE_COUNTER: a champion that plays the lane) leads its row.
   await expect(section().locator(".cp-row")).toHaveCount(5);
   await expect(section().locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "top");
   await expect(row("top").locator(".you")).toHaveText("YOU");
-  for (const lane of ["top", "jungle", "middle", "bottom", "support"]) await expect(row(lane).locator(".cp-icon").first()).toHaveAttribute("data-cp-id", "9");
+  for (const lane of ["top", "jungle", "middle", "bottom", "support"] as const) await expect(row(lane).locator(".cp-icon").first()).toHaveAttribute("data-cp-id", String(LANE_COUNTER[lane]));
+  await expect(section().getByRole("heading", { name: "Counter", exact: true })).toBeVisible();
+  await expect(section().getByTestId("cp-vs")).toHaveCount(0); // no VS strip
+  await expect(periodBtn("Patch")).toHaveAttribute("aria-pressed", "true");
+  await expect(section().getByTestId("cp-thin")).toHaveCount(0);
   await expect(row("jungle").locator(".cp-enemy-none")).toHaveCount(1); // no enemy there yet
-  await expect(section().locator(".cp-vs-chip")).toHaveCount(1);
-  await expect(section().getByLabel("Lane for counter picks")).toHaveValue("auto");
-  await expect(section().getByLabel("Lane for counter picks").locator("option").first()).toHaveText("Auto (Top)");
+  await expect(enemyIcons("ok")).toHaveCount(1);
+  await expect(section().getByLabel("Lane for counter picks")).toHaveCount(0); // my lane is only the prediction
 });
 
 test("a second enemy opens a second page; nothing already known is requested again; no q-data.json and no counters page is ever requested", async () => {
   await debugAddEnemy("zed"); // Jungle row
-  await expect(section().locator(".cp-vs-chip")).toHaveCount(2);
   await expect.poll(() => site.counterHits.length, { timeout: 20_000 }).toBe(2);
   expect(site.counterHits[1]).toBe("/lol/zed/build/?lane=jungle");
-  await expect(chip("ok")).toHaveCount(2, { timeout: 20_000 });
+  await expect(enemyIcons("ok")).toHaveCount(2, { timeout: 20_000 });
   await expect(row("jungle").locator(".cp-icon").first()).toBeVisible();
   await page.waitForTimeout(2500);
   expect(site.counterHits).toHaveLength(2); // ahri was served from the renderer's results / main's cache
@@ -126,38 +132,25 @@ test("a second enemy opens a second page; nothing already known is requested aga
   grabScreen("counter-picks-two-enemies");
 });
 
-test("a failed page dims that enemy in the vs strip and the rows stay; its retry asks for that enemy only; Refresh asks for every enemy", async () => {
+test("a failed page dims that enemy's icon in its row and the rows stay; its retry asks for that enemy only; Refresh asks for every enemy", async () => {
   site.counterFail.add("jinx");
   await debugAddEnemy("jinx"); // Mid row
-  await expect(chip("failed")).toHaveCount(1, { timeout: 25_000 });
-  await expect(chip("failed")).toHaveAttribute("title", /Jinx/);
+  await expect(enemyIcons("failed")).toHaveCount(1, { timeout: 25_000 });
+  await expect(row("middle").locator('.cp-enemy[data-status="failed"]')).toHaveAttribute("title", "Could not load counters for Jinx. Click to retry.");
   await expect(row("top").locator(".cp-icon").first()).toBeVisible();
   await expect(section().locator(".cp-row")).toHaveCount(5);
   expect((await diag()).failures).toBeGreaterThanOrEqual(1);
   await page.screenshot({ path: `${shots}counter-picks-one-failed.png` });
   const one = site.counterHits.length;
-  await chip("failed").click();
+  await enemyIcons("failed").click();
   await expect.poll(() => site.counterHits.length, { timeout: 30_000 }).toBe(one + 1);
   expect(site.counterHits[one]).toBe("/lol/jinx/build/?lane=middle");
-  await expect(chip("failed")).toHaveCount(1, { timeout: 25_000 });
+  await expect(enemyIcons("failed")).toHaveCount(1, { timeout: 25_000 });
   site.counterFail.delete("jinx");
   const before = site.counterHits.length;
   await section().getByRole("button", { name: "Refresh counter picks" }).click();
   await expect.poll(() => site.counterHits.length, { timeout: 30_000 }).toBe(before + 3); // forced: all three enemies
-  await expect(chip("ok")).toHaveCount(3, { timeout: 25_000 });
-});
-
-test("choosing another lane moves the YOU emphasis and requests nothing", async () => {
-  const before = site.counterHits.length;
-  await section().getByLabel("Lane for counter picks").selectOption("middle");
-  await expect(section().locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "middle");
-  await expect(section().locator(".cp-row .you")).toHaveCount(1);
-  await page.waitForTimeout(2500);
-  expect(site.counterHits).toHaveLength(before);
-  await section().getByLabel("Lane for counter picks").selectOption("auto");
-  await expect(section().locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "top");
-  await page.waitForTimeout(1000);
-  expect(site.counterHits).toHaveLength(before);
+  await expect(enemyIcons("ok")).toHaveCount(3, { timeout: 25_000 });
 });
 
 test("an enemy moved to another row is asked for again with the new lane", async () => {
@@ -166,8 +159,40 @@ test("an enemy moved to another row is asked for again with the new lane", async
   await expect.poll(() => site.counterHits.length, { timeout: 30_000 }).toBe(before + 1);
   expect(site.counterHits[before]).toBe("/lol/ahri/build/?lane=bottom");
   await expect(row("bottom").locator(".cp-enemy")).toHaveAttribute("title", /Ahri/);
-  await expect(chip("ok")).toHaveCount(3, { timeout: 25_000 });
+  await expect(enemyIcons("ok")).toHaveCount(3, { timeout: 25_000 });
   expect(site.oldCounterHits).toEqual([]);
+});
+
+test("few games on this patch: it switches to 7 days by itself (&patch=7 for every enemy) with a note; a manual choice sticks; a loaded period is never asked for again", async () => {
+  site.counterThin.add("ashe");
+  const before = site.counterHits.length;
+  await debugAddEnemy("ashe"); // the first empty enemy row (Top, Ahri moved away)
+  // Ashe's page of this patch is thin: the 7-day pages of all four enemies follow, with no pause in between.
+  await expect.poll(() => site.counterHits.length, { timeout: 60_000 }).toBe(before + 5);
+  const added = site.counterHits.slice(before);
+  expect(added[0]).toBe("/lol/ashe/build/?lane=top");
+  expect(added.slice(1).sort()).toEqual(["/lol/ahri/build/?lane=bottom&patch=7", "/lol/ashe/build/?lane=top&patch=7", "/lol/jinx/build/?lane=middle&patch=7", "/lol/zed/build/?lane=jungle&patch=7"]);
+  await expect(periodBtn("7d")).toHaveAttribute("aria-pressed", "true");
+  await expect(section().getByTestId("cp-thin")).toHaveText("Showing 7 days: few games on this patch yet.");
+  await expect(enemyIcons("ok")).toHaveCount(4, { timeout: 25_000 });
+  await expect(section().locator(".cp-row")).toHaveCount(5);
+  await expect(row("top").locator(".cp-icon").first()).toBeVisible();
+  await page.screenshot({ path: `${shots}counter-picks-auto-7d.png` });
+  // The user chooses Patch: that wins for the rest of the match (still thin, nothing switches), and the note is gone.
+  await periodBtn("Patch").click();
+  await expect(periodBtn("Patch")).toHaveAttribute("aria-pressed", "true");
+  await expect(section().getByTestId("cp-thin")).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  await expect(periodBtn("Patch")).toHaveAttribute("aria-pressed", "true");
+  // Both periods are held: going back and forth asks for nothing.
+  await periodBtn("7d").click();
+  await expect(periodBtn("7d")).toHaveAttribute("aria-pressed", "true");
+  await expect(section().getByTestId("cp-thin")).toHaveCount(0); // chosen by hand: no note
+  await periodBtn("Patch").click();
+  await page.waitForTimeout(2500);
+  expect(site.counterHits).toHaveLength(before + 5);
+  expect([...site.hits.keys()].filter((k) => k.includes("q-data"))).toEqual([]);
+  site.counterThin.delete("ashe");
 });
 
 test("click opens a Build viewer; right-click makes a favorite (frame) that is kept in Settings", async () => {
