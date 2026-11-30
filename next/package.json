@@ -2,7 +2,7 @@
   "name": "lol-viewer-next",
   "private": true,
   "version": "0.0.0",
-  "description": "PoC: Electron + Web UI rewrite of LoL Viewer (see ../docs/design/next-architecture.md)",
+  "description": "LoL Viewer Next: the Electron + Web UI rewrite of LoL Viewer",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22"

@@ -51,7 +51,7 @@ apps/desktop        🔴 Electron main / preload / ExternalViewManager / electro
 e2e/                Playwright（Storybook スクショ、Electron E2E）
 ```
 
-## PoC で確認できたこと
+## 初期の検証（PoC）で確認したこと
 
 1. **1 ウィンドウに複数の外部 WebView を並べられる**（iframe なし）
    - `WebContentsView` を 1〜3 枚、UI 側のスロットにぴったり重ねられる。レイアウト変更・ウィンドウのリサイズ・新しい試合のあとも追従する（E2E で座標を突き合わせて検証）。

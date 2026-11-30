@@ -1,4 +1,4 @@
-name: Next (Electron PoC)
+name: Next CI
 
 # CI for next/ only; it runs for next/** changes.
 # This workflow never publishes anything: no releases, no tags, read-only token.
