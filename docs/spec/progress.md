@@ -62,7 +62,7 @@
 | ログ（デバッグ時のファイル出力） | ✅ | `--debug` / `LOL_VIEWER_DEBUG=1` / 実行ファイル名に debug。起動ごとに 1 ファイル、最新 10 個を残す |
 | 多重起動の防止 | ✅ | 2 つ目の起動は既存のウィンドウを前面に出して終了する |
 | メニューバー | ✅ | 出さない（旧版と同じ。既定メニューの Reload で UI が再読み込みされるのを防ぐ） |
-| commit-msg フック、Dependabot、Actions の SHA 固定 | ✅ | リポジトリ共通のものを使う。Dependabot は `next/` の npm もセキュリティ更新だけ対象（通常の更新は手動）。`next/` 向けの定期的な脆弱性監査は無い |
+| commit-msg フック、Dependabot、Actions の SHA 固定 | ✅ | リポジトリ共通のものを使う。Dependabot は `next/` の npm もセキュリティ更新だけ対象。通常の更新は週次の PR（`next-deps-refresh.yml`、M-047。メジャーは手動）。`next/` 向けの定期的な脆弱性監査は無い |
 
 ## 3. 実機で確認が必要なこと
 
