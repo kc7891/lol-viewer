@@ -165,15 +165,15 @@ describe("CountersController", () => {
     expect(await b).toEqual({ ok: false, reason: "intercept-unavailable" });
   });
 
-  it("keeps at most 10 waiting: the oldest are dropped as superseded", async () => {
+  it("keeps at most 15 waiting: the oldest are dropped as superseded", async () => {
     const t = setup();
-    const ids = [AHRI, ZED, 266, 9, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11];
+    const ids = [AHRI, ZED, 266, 9, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17];
     const ps = ids.map((id) => t.c.get(req(id)));
     await vi.advanceTimersByTimeAsync(0);
     expect(t.c.queued).toBe(COUNTER_QUEUE_MAX);
     const results = await Promise.all(ps.slice(1, 4));
     expect(results).toEqual([{ ok: false, reason: "superseded" }, { ok: false, reason: "superseded" }, { ok: false, reason: "superseded" }]);
-    expect(t.c.queued).toBe(10);
+    expect(t.c.queued).toBe(15);
   });
 
   it("disabled: refuses, answers what was waiting, closes the view and forgets the cache", async () => {
