@@ -178,6 +178,8 @@ export function App({
                 onRefresh={refresh}
               />
               <CooldownPanel championId={cooldownChampion} />
+              {/* Above Viewers / Enemy picks so it stays in view during champ select (5 enemy rows would push it below the fold). */}
+              <CounterPicksSection ws={ws} onOpen={openCounterPick} notify={notify} />
               <ViewersSection
                 ws={ws}
                 onAdd={add}
@@ -188,7 +190,6 @@ export function App({
                 onOpenPending={openPending}
                 onRemovePending={(championId) => dispatch({ type: "removePending", championId })}
               />
-              <CounterPicksSection ws={ws} onOpen={openCounterPick} notify={notify} />
             </Sidebar>
             <main className="main">
               <PaneStrip

@@ -2898,8 +2898,24 @@ code {
 }
 .cp-lane {
   max-width: 7rem;
-  padding: 0.1rem 0.3rem;
+  height: 1.5rem;
+  padding: 0 0.3rem;
   font-size: 0.72rem;
+  background: var(--bg-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.cp-lane:hover {
+  background: var(--bg-4);
+}
+.cp-lane option {
+  background: var(--bg-2);
+  color: var(--text-1);
+}
+.cp-fav-hint {
+  margin-top: 0.4rem;
+  font-size: 0.7rem;
 }
 .cp-vs {
   display: flex;

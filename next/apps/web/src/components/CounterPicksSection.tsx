@@ -19,10 +19,12 @@ export type CounterPicksViewProps = {
   onLane: (lane: Lane | null) => void;
   onOpen: (championId: number) => void;
   onToggleFavorite: (championId: number) => void;
+  /** No favorite picks registered for this lane yet: show how to add one. */
+  noFavorites?: boolean;
 };
 
 /** The sidebar's Counter picks (M-047, design 3.7): the best counters to the enemies in the table, for the lane I am predicted to play. */
-export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite }: CounterPicksViewProps) {
+export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite, noFavorites = false }: CounterPicksViewProps) {
   const { lane, enemies, ranking, loading, allFailed, anyOk } = model;
   const name = (id: number) => getChampion(id)?.name ?? "?";
 
@@ -65,7 +67,7 @@ export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite
   return (
     <section className="side-section counter-picks" aria-label="Counter picks" data-loading={loading || undefined}>
       <header className="section-head">
-        <h2>
+        <h2 title={"Champions that win most against the enemies, for your lane (LoLalytics).\nThe number is the average win-rate edge in % points; your lane opponent counts double."}>
           Counter picks
           {loading && <span className="cp-spinner" role="status" aria-label="Loading counters" />}
         </h2>
@@ -128,6 +130,7 @@ export function CounterPicksView({ model, auto, onLane, onOpen, onToggleFavorite
           ) : anyOk ? (
             <p className="hint">No counters found for these enemies.</p>
           ) : null}
+          {noFavorites && ranking.top.length > 0 && <p className="hint cp-fav-hint">Right-click a champion to mark it as your pick.</p>}
           {ranking.favoritesOutside.length > 0 && (
             <div className="cp-yours">
               <span className="cp-yours-label">Your picks</span>
@@ -186,6 +189,7 @@ export function CounterPicksSection({
       onLane={setOverride}
       onOpen={(id) => model.lane && onOpen(id, model.lane, model.laneOpponentId)}
       onToggleFavorite={toggleFavorite}
+      noFavorites={model.lane !== null && settings.favoritePicks[model.lane].length === 0}
     />
   );
 }

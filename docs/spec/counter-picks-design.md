@@ -189,4 +189,8 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 - **表示**: `Auto` の選択肢は、予想できているとき `Auto (Mid)`、できていないとき `Auto`。表に敵がいればレーンが決まらなくてもセクションを出す（`Pick a lane to see counters.`）。`--fav`（金）はこの機能のために CSS の変数を足した。
 - **ログ**: 失敗だけ `[counters] failed <reason> <slug> <lane>/<vsLane>`（warn）。オン / オフは info。E2E の診断（`__lolViewer.counters.diagnostics()`）は裏のビューの有無・debugger・開いた数・キャッシュの命中数・失敗数・URL。
 - **テスト**: core `counters.test.ts`（解析、ヘッダー不一致、行の検査、点数、`predictedLane`、`classifyPaused`、設定、`openCounterPick`）、desktop `counters-core.test.ts` と `lolalytics-intercept.test.ts`（scope とパターン）、Storybook の e2e（15 個・枠・Your picks・クリックでビューア・右クリックで切り替え・レーン変更・一部失敗・Settings の登録）、Electron の e2e `electron-counters.spec.ts`（`rune-import.jsonl` と、`lolalytics-server.ts` の合成の counters 文書。Debug で敵を足す → 要求の URL と数、キャッシュ、`q-data.json` が 0、レーン変更、`⟳`、失敗した敵、設定 OFF）。実データはコミットしていない。
+- **UX の確認での修正（2026-11-30）**:
+  - 場所: Enemy picks の直下だと、チャンピオンセレクトで Enemy picks が 5 行あると画面（高さ 800px）の外に出たので、**Cooldowns の直下（Viewers の上）**に移した。
+  - レーンの選択: ブラウザの素の `<select>` が明るい灰色で浮いていたので、アプリの色（`--bg-3`、`--line-strong` の枠）に合わせた。
+  - 分かりにくさ: そのレーンの得意ピックがまだ無いとき、リストの下に `Right-click a champion to mark it as your pick.` を出す。見出しのホバーで、数字の意味（敵への勝率の差の平均、% ポイント、対面は 2 倍）を説明する。
 - **未確認**: 本物の LoLalytics のページの `qwik/json` の形（設計の調査 2026-11-30 のとおりと想定）、裏のビューでのページの読み込み（広告、Cloudflare、サービスワーカー）、本物の League Client の champ select での予想レーン。
