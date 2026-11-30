@@ -28,11 +28,11 @@
     "make-teams-scenario": "tsx tools/fake-lcu/src/make-teams-scenario.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
-    "@types/node": "26.6.6",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "type": "module"
 }
