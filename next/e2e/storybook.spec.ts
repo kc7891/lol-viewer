@@ -28,7 +28,7 @@ for (const story of stories) {
     await page.locator("#storybook-root > *").first().waitFor();
     await page.waitForLoadState("networkidle");
     // Counter picks stories that load tables from the mock bridge: wait for the lists (the spinner goes away).
-    if (/^components-counterpicks--(results|results-narrow|no-favorites|one-enemy-failed)$/.test(story.id)) await page.locator(".counter-picks:not([data-loading])").waitFor();
+    if (/^components-counterpicks--(results|results-narrow|results-wide|no-favorites|two-enemies|one-enemy-failed)$/.test(story.id)) await page.locator(".counter-picks:not([data-loading])").waitFor();
     await page.screenshot({ path: `${shotDir}${story.id}.png`, fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -1621,52 +1621,111 @@ test("Settings: Rune import is off by default, says what it does, and the switch
   await expect(page.getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" })).toBeChecked();
 });
 
-test("Counter picks: 15 counters, favorites framed, one under Your picks; click opens a Build viewer; right-click toggles a favorite", async ({ page }) => {
+test("Counter picks: one row per enemy, my lane opponent emphasized, favorites framed; right-click toggles a favorite", async ({ page }) => {
   await open(page, "screens-app--champ-select-counter-picks");
   const section = page.getByRole("region", { name: "Counter picks" });
-  await expect(section.locator(".cp-grid .cp-icon")).toHaveCount(15);
-  await expect(section.locator(".cp-grid .cp-icon[data-fav]")).toHaveCount(2);
-  await expect(section.locator(".cp-yours .cp-icon[data-fav]")).toHaveCount(1);
-  await expect(section.locator(".cp-grid .cp-icon[data-fav] .cp-star")).toHaveCount(2);
-  await expect(section.locator(".cp-vs .cp-enemy")).toHaveCount(5);
+  const rows = section.getByTestId("cp-row");
+  await expect(rows).toHaveCount(5);
+  expect(await section.locator(".cp-row .cp-lane-label").allTextContents()).toEqual(["TOP", "JG", "MIDLANE", "BOT", "SUP"]);
+  await expect(section.locator(".cp-row[data-mine]")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "middle");
+  await expect(section.locator(".cp-row .cp-enemy")).toHaveCount(5);
+  // Every row is one strip of at most 15 counters (+ my favorites that did not make it, after the divider).
+  for (const lane of ["top", "jungle", "middle", "bottom", "support"]) {
+    const n = await section.locator(`.cp-row[data-lane="${lane}"] .cp-strip .cp-icon`).count();
+    expect(n).toBeGreaterThanOrEqual(15);
+    expect(n).toBeLessThanOrEqual(18);
+  }
+  await expect(section.locator(".cp-row .cp-divider")).not.toHaveCount(0);
+  await expect(section.locator(".cp-yours")).toHaveCount(0);
   await expect(section.getByLabel("Lane for counter picks")).toHaveValue("auto");
   await section.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shotDir}counter-picks-in-sidebar.png` });
+  // The sidebar section fits in the 1280x800 window next to Cooldowns.
+  const box = await section.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(800);
   // The favorite's frame is a gold ring around the icon.
-  const ring = await section.locator(".cp-grid .cp-icon[data-fav] .champ-icon").first().evaluate((el) => getComputedStyle(el).boxShadow);
+  const ring = await section.locator(".cp-icon[data-fav] .champ-icon").first().evaluate((el) => getComputedStyle(el).boxShadow);
   expect(ring).toContain("rgb(255, 200, 61)");
-  // Click: a Build viewer for that champion, in my lane, against the enemy in my row (Zed).
+  await expect(section.locator(".cp-icon[data-fav] .cp-star").first()).toBeVisible();
+  // Right-click: add to favorites (frames appear in every row that shows it), again: remove.
+  const target = section.locator(".cp-row[data-lane='top'] .cp-icon:not([data-fav])").first();
+  const id = await target.getAttribute("data-cp-id");
+  await target.click({ button: "right" });
+  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`).first()).toBeVisible();
+  await section.locator(`.cp-row[data-lane='top'] .cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
+  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
+});
+
+test("Counter picks: a strip scrolls sideways and a click opens a Build viewer against that row's enemy", async ({ page }) => {
+  await open(page, "screens-app--champ-select-counter-picks");
+  const section = page.getByRole("region", { name: "Counter picks" });
+  const row = section.locator(".cp-row[data-lane='jungle']");
+  const strip = row.getByTestId("cp-strip");
+  const dims = await strip.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  expect(dims.sw).toBeGreaterThan(dims.cw);
+  // The vertical wheel moves the strip, and the left edge then fades.
+  await expect(row.locator(".cp-strip-wrap[data-right]")).toHaveCount(1);
+  await strip.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(row.locator(".cp-strip-wrap[data-left]")).toHaveCount(1);
+  // A click on an icon at the end of the strip (after scrolling) opens a Build viewer: Jungle enemy as the opponent.
+  const enemy = await row.locator(".cp-enemy").getAttribute("title");
+  const last = strip.locator(".cp-icon").last();
+  await last.scrollIntoViewIfNeeded();
   const viewers = page.locator(".viewer-pane");
   const before = await viewers.count();
-  const target = section.locator(".cp-grid .cp-icon:not([data-fav])").first();
-  const id = await target.getAttribute("data-cp-id");
-  await target.click();
+  await last.click();
   await expect(viewers).toHaveCount(before + 1);
-  await expect(page.locator(".viewers .row").filter({ hasText: "Build" })).not.toHaveCount(0);
-  // Right-click: add to favorites (frame appears), again: remove.
-  await section.locator(`.cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
-  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(1);
-  await section.locator(`.cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
-  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
+  await expect(viewers.last().getByRole("button", { name: "Opponent" })).toContainText(enemy!);
 });
 
 test("Counter picks: choosing a lane fetches that lane's tables; Refresh asks again", async ({ page }) => {
   await open(page, "screens-app--champ-select-counter-picks");
   const section = page.getByRole("region", { name: "Counter picks" });
-  await expect(section.locator(".cp-grid .cp-icon")).toHaveCount(15);
-  const firstTop = await section.locator(".cp-grid .cp-icon").first().getAttribute("data-cp-id");
+  const top = section.locator(".cp-row[data-lane='top'] .cp-icon");
+  await expect(top.first()).toBeVisible();
+  const first = await top.first().getAttribute("data-cp-id");
   await section.getByLabel("Lane for counter picks").selectOption("top");
-  await expect(section.locator(".cp-grid .cp-icon")).toHaveCount(15);
-  await expect(section.locator(".cp-grid .cp-icon").first()).not.toHaveAttribute("data-cp-id", firstTop!);
+  await expect(section.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "top");
+  await expect(section.locator(".counter-picks:not([data-loading])").or(section.locator(".cp-row .cp-icon").first())).toBeVisible();
+  await expect.poll(() => section.locator(".cp-row[data-lane='top'] .cp-icon").first().getAttribute("data-cp-id")).not.toBe(first);
   await section.getByRole("button", { name: "Refresh counter picks" }).click();
-  await expect(section.locator(".counter-picks[data-loading]").or(section.locator(".cp-grid"))).toBeVisible();
+  await expect(section.locator(".cp-row .cp-icon").first()).toBeVisible();
 });
 
-test("Counter picks: one failed enemy is dim with a warning, the list stays", async ({ page }) => {
+test("Counter picks: one failed enemy's row says so and retries on its own; the other rows stay", async ({ page }) => {
   await open(page, "components-counterpicks--one-enemy-failed");
   const section = page.getByRole("region", { name: "Counter picks" });
-  await expect(section.locator(".cp-enemy[data-status='failed']")).toHaveCount(1);
-  await expect(section.locator(".cp-grid .cp-icon").first()).toBeVisible();
+  await expect(section.locator(".cp-row[data-state='failed']")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-state='failed']")).toHaveAttribute("data-lane", "middle");
+  await expect(section.locator(".cp-row[data-state='failed']").getByText("Could not load")).toBeVisible();
+  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(4);
+  await expect(section.getByText("Could not load LoLalytics counters.")).toHaveCount(0);
+  await expect(section.getByRole("button", { name: /Retry counters to/ })).toBeVisible();
+});
+
+test("Counter picks: one loading row, one failed row, two enemies, and a narrow sidebar", async ({ page }) => {
+  await open(page, "components-counterpicks--one-row-loading");
+  await expect(page.locator(".cp-row[data-state='loading'] .cp-skeleton")).toHaveCount(6);
+  await expect(page.locator(".cp-row[data-state='ok']")).toHaveCount(4);
+  await open(page, "components-counterpicks--one-row-failed");
+  await expect(page.locator(".cp-row[data-state='failed']")).toHaveCount(1);
+  await open(page, "components-counterpicks--all-failed");
+  await expect(page.getByText("Could not load LoLalytics counters.")).toBeVisible();
+  await open(page, "components-counterpicks--two-enemies");
+  await expect(page.getByTestId("cp-row")).toHaveCount(2);
+  for (const id of ["results-narrow", "results", "results-wide"]) {
+    await open(page, `components-counterpicks--${id}`);
+    for (const strip of await page.getByTestId("cp-strip").all()) {
+      const h = await strip.evaluate((el) => el.getBoundingClientRect().height);
+      expect(h).toBeLessThan(60); // never wraps to a second line
+    }
+  }
+  await open(page, "components-counterpicks--no-lane");
+  await expect(page.getByText("Pick a lane to see counters.")).toBeVisible();
+  await expect(page.getByTestId("cp-row")).toHaveCount(0);
 });
 
 test("Settings: favorite picks are added by search and removed with a click, and the switch is on by default", async ({ page }) => {

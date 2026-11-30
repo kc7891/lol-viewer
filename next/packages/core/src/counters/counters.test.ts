@@ -249,6 +249,21 @@ describe("rankCounterPicks", () => {
     expect(r.favoritesOutside[0]!.score).toBeGreaterThan(0);
     expect(r.favoritesOutside[1]!.score).toBeNull();
   });
+  it("per enemy row (one table each): its own 15, favorites in the row or after it, the others' enemies never offered", () => {
+    const many: [number, number, number][] = Array.from({ length: 30 }, (_, i) => [100 + i, 70 - i, 200]);
+    const a = table(1, many);
+    const b = table(2, [[100, 40, 200], [120, 66, 200], [2, 80, 200], [101, 62, 200]]);
+    const o = { favorites: [100, 115], enemyIds: [1, 2], laneOpponentId: 1 };
+    const ra = rank([a], o);
+    expect(ra.top.map((x) => x.championId)).toEqual(many.slice(0, 15).map((r) => r[0]));
+    expect(ra.top[0]!.favorite).toBe(true);
+    expect(ra.favoritesOutside.map((x) => x.championId)).toEqual([115]); // beyond the 15, with its score against this enemy
+    expect(ra.favoritesOutside[0]!.score).toBeGreaterThan(0);
+    const rb = rank([b], { ...o, laneOpponentId: 2 });
+    expect(rb.top.map((x) => x.championId)).toEqual([120, 101]); // the enemy 2 is not offered against 1's row either way
+    expect(rb.favoritesOutside.map((x) => [x.championId, x.score !== null && x.score < 0])).toEqual([[100, true], [115, false]]); // 115 has no data here: null
+    expect(rb.favoritesOutside[1]!.score).toBeNull();
+  });
   it("a favorite whose score is <= 0 is still shown outside, but not an excluded one", () => {
     const t = table(1, [[9, 40, 300]]);
     const r = rank([t], { favorites: [9, 2], allyIds: [2] });

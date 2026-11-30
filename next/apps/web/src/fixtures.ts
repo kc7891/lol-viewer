@@ -27,6 +27,7 @@ import {
 } from "@lol-viewer/core";
 import type { Lane, LcuEvent, MatchState, RunesPageStatus, RunesStatus, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
 import { mockCounterTable } from "./bridge/mock.ts";
+import type { CounterPicksModel, CounterRow, RowState } from "./state/counters.ts";
 import stateHtml from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build.state.html?raw";
 import scenarioText from "../../../scenarios/ranked-two-matches.jsonl?raw";
 import liveText from "../../../scenarios/live-ingame.jsonl?raw";
@@ -285,16 +286,48 @@ export const viewStatusOf = (viewId: string, url: string, state: ViewStatus["sta
   canGoForward: false,
 });
 
+const counterIds = (scene: Scene) => ({
+  enemyIds: scene.ws.rows.flatMap((r) => (r.enemy != null ? [r.enemy] : [])),
+  allyIds: scene.ws.rows.flatMap((r) => (r.ally != null ? [r.ally] : [])),
+});
+
 /**
- * Favorite picks for the Counter picks stories (M-047): from the mock bridge's tables for this scene, the 2nd and 5th counters
- * (in the list) and one champion that is not in the top 15 (shown under "Your picks"). Same every time.
+ * Favorite picks for the Counter picks stories (M-047): from the mock table of my lane opponent, the 2nd and 5th counters (framed
+ * in that row) and one champion beyond the top 15 (after the divider at the end of that row). Same every time.
  */
 export function counterFavorites(scene: Scene, lane: Lane): { inTop: number[]; outside: number[]; all: number[] } {
-  const tables = counterRequests(scene.ws, lane).map((r) => mockCounterTable({ championId: r.enemyId, lane: r.enemyLane, vsLane: lane }));
-  const enemyIds = scene.ws.rows.flatMap((r) => (r.enemy != null ? [r.enemy] : []));
-  const allyIds = scene.ws.rows.flatMap((r) => (r.ally != null ? [r.ally] : []));
-  const full = rankCounterPicks({ tables, laneOpponentId: null, favorites: [], enemyIds, allyIds, max: 60 }).top;
+  const opp = counterRequests(scene.ws, lane).find((r) => r.enemyLane === lane)!;
+  const tables = [mockCounterTable({ championId: opp.enemyId, lane: opp.enemyLane, vsLane: lane })];
+  const full = rankCounterPicks({ tables, laneOpponentId: opp.enemyId, favorites: [], ...counterIds(scene), max: 60 }).top;
   const inTop = [full[1]!.championId, full[4]!.championId];
   const outside = [full[20]!.championId];
   return { inTop, outside, all: [...inTop, ...outside] };
+}
+
+/**
+ * A Counter picks model for the stories, from the mock tables with the real ranking. `states` overrides a row's state by the
+ * enemy's lane (loading / failed); `favorites` are my lane's.
+ */
+export function counterModel(scene: Scene, myLane: Lane | null, opts: { favorites?: number[]; states?: Partial<Record<Lane, RowState>> } = {}): CounterPicksModel {
+  const rows = myLane
+    ? counterRequests(scene.ws, myLane).map((r): CounterRow => {
+        const state: RowState = opts.states?.[r.enemyLane] ?? "ok";
+        const tables = state === "ok" ? [mockCounterTable({ championId: r.enemyId, lane: r.enemyLane, vsLane: myLane })] : [];
+        return {
+          enemyId: r.enemyId,
+          lane: r.enemyLane,
+          mine: r.enemyLane === myLane,
+          state,
+          ranking: rankCounterPicks({ tables, laneOpponentId: r.enemyId, favorites: opts.favorites ?? [], ...counterIds(scene) }),
+          refresh: () => {},
+        };
+      })
+    : [];
+  return {
+    lane: myLane,
+    rows,
+    loading: rows.some((r) => r.state === "loading"),
+    allFailed: rows.length > 0 && rows.every((r) => r.state === "failed"),
+    refresh: () => {},
+  };
 }

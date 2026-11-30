@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { DEFAULT_SETTINGS, rankCounterPicks, counterRequests, type CounterRanking } from "@lol-viewer/core";
-import { mockCounterTable, mockCounters } from "../bridge/mock.ts";
+import { DEFAULT_SETTINGS } from "@lol-viewer/core";
+import { LANES, type Lane } from "@lol-viewer/protocol";
+import { mockCounters } from "../bridge/mock.ts";
 import { CounterPicksSection, CounterPicksView, type CounterPicksViewProps } from "./CounterPicksSection.tsx";
-import { champ, counterFavorites, scenes } from "../fixtures.ts";
+import { champ, counterFavorites, counterModel, scenes, type Scene } from "../fixtures.ts";
 import { Harness } from "../storyHelpers.tsx";
 import type { CounterPicksModel } from "../state/counters.ts";
 
@@ -16,38 +17,27 @@ const Frame = ({ children, width = 300 }: { children: React.ReactNode; width?: n
 );
 
 /** The connected section: the real hook, the mock bridge's synthetic tables. */
-const Connected = ({ failing = [], width, favorites = fav.all }: { failing?: number[]; width?: number; favorites?: number[] }) => (
+const Connected = ({ failing = [], width, favorites = fav.all, sc = scene }: { failing?: number[]; width?: number; favorites?: number[]; sc?: Scene }) => (
   <Harness
-    match={scene.match}
+    match={sc.match}
     settings={{ ...DEFAULT_SETTINGS, favoritePicks: { ...DEFAULT_SETTINGS.favoritePicks, middle: favorites } }}
     bridgeOptions={{ counters: mockCounters({ delayMs: 100, fail: failing }) }}
     height="auto"
     width={width ?? 300}
   >
     <Frame width={width}>
-      <CounterPicksSection ws={scene.ws} onOpen={() => {}} notify={() => {}} />
+      <CounterPicksSection ws={sc.ws} onOpen={() => {}} notify={() => {}} />
     </Frame>
   </Harness>
 );
 
-const tables = counterRequests(scene.ws, "middle").map((r) => mockCounterTable({ championId: r.enemyId, lane: r.enemyLane, vsLane: "middle" }));
-const enemyIds = scene.ws.rows.flatMap((r) => (r.enemy != null ? [r.enemy] : []));
-const allyIds = scene.ws.rows.flatMap((r) => (r.ally != null ? [r.ally] : []));
-const rank = (favorites: number[], max?: number): CounterRanking => rankCounterPicks({ tables, laneOpponentId: null, favorites, enemyIds, allyIds, ...(max ? { max } : {}) });
-const enemies = (status: "ok" | "loading" | "failed", failedIds: number[] = []) =>
-  counterRequests(scene.ws, "middle").map((r) => ({ id: r.enemyId, lane: r.enemyLane, status: failedIds.includes(r.enemyId) ? ("failed" as const) : status }));
+/** Only the first `n` enemies (TOP, JG, ...) are known. */
+const fewEnemies = (n: number): Scene => ({ ...scene, ws: { ...scene.ws, rows: scene.ws.rows.map((r, i) => (i < n ? r : { ...r, enemy: null })) } });
 
-const view = (over: Partial<CounterPicksModel>, props: Partial<CounterPicksViewProps> = {}) => (
-  <Harness match={scene.match} height="auto" width={300}>
-    <Frame>
-      <CounterPicksView
-        model={{ lane: "middle", enemies: enemies("ok"), ranking: rank(fav.all), loading: false, allFailed: false, anyOk: true, laneOpponentId: null, refresh: () => {}, ...over }}
-        auto
-        onLane={() => {}}
-        onOpen={() => {}}
-        onToggleFavorite={() => {}}
-        {...props}
-      />
+const view = (model: CounterPicksModel, props: Partial<CounterPicksViewProps> = {}, width = 300) => (
+  <Harness match={scene.match} height="auto" width={width}>
+    <Frame width={width}>
+      <CounterPicksView model={model} auto onLane={() => {}} onOpen={() => {}} onToggleFavorite={() => {}} {...props} />
     </Frame>
   </Harness>
 );
@@ -56,26 +46,31 @@ const meta = { title: "Components/CounterPicks", parameters: { layout: "centered
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The five enemies' tables are loaded: 15 counters, my favorites framed in gold with a star, one favorite outside the top under Your picks. */
+/** One row per enemy; I am Mid, so the Mid opponent's row is emphasized (LANE). Favorites are framed in gold; one is after the divider at the end of each row. Each strip scrolls sideways. */
 export const Results: Story = { render: () => <Connected /> };
-/** The smallest sidebar (240px). */
+/** The smallest sidebar (240px): every row stays one line. */
 export const ResultsNarrow: Story = { render: () => <Connected width={240} /> };
-/** No favorites registered yet. */
+/** The widest sidebar (480px). */
+export const ResultsWide: Story = { render: () => <Connected width={480} /> };
+/** No favorites registered yet: the hint under the rows. */
 export const NoFavorites: Story = { render: () => <Connected favorites={[]} /> };
-/** One enemy's page could not be read: the list uses the others; that enemy's icon is dim with a warning. */
+/** Only two enemies are known: two rows. */
+export const TwoEnemies: Story = { render: () => <Connected sc={fewEnemies(2)} /> };
+/** One enemy's page could not be read (Zed, my Mid opponent): that row says so and has its own retry; the others stay. */
 export const OneEnemyFailed: Story = { render: () => <Connected failing={[champ("Zed")]} /> };
-/** First load: skeletons, a spinner next to the title, the enemies dim. */
+/** First load: every row shows six skeletons, a spinner next to the title. */
 export const Loading: Story = {
-  render: () => view({ loading: true, anyOk: false, enemies: enemies("loading"), ranking: { top: [], favoritesOutside: [] } }),
+  render: () => view(counterModel(scene, "middle", { states: { top: "loading", jungle: "loading", middle: "loading", bottom: "loading", support: "loading" } })),
 };
-/** A refresh: the previous list stays, dimmed by the spinner only. */
-export const Refreshing: Story = { render: () => view({ loading: true }) };
+/** Only the Bot row is still loading. */
+export const OneRowLoading: Story = { render: () => view(counterModel(scene, "middle", { favorites: fav.all, states: { bottom: "loading" } })) };
+/** Only the Jungle row failed: text and a small retry button on that row. */
+export const OneRowFailed: Story = { render: () => view(counterModel(scene, "middle", { favorites: fav.all, states: { jungle: "failed" } })) };
+/** Every row failed: the message under the rows. */
 export const AllFailed: Story = {
-  render: () => view({ allFailed: true, anyOk: false, enemies: enemies("failed"), ranking: { top: [], favoritesOutside: [] } }),
+  render: () => view(counterModel(scene, "middle", { states: Object.fromEntries(LANES.map((l) => [l, "failed"])) as Record<Lane, "failed"> })),
 };
 /** No lane is known (no assigned position, I am not in the table): only the lane choice. */
-export const NoLane: Story = { render: () => view({ lane: null, enemies: [], ranking: { top: [], favoritesOutside: [] }, anyOk: false }) };
-/** Little data: only six counters. */
-export const FewResults: Story = { render: () => view({ ranking: rank(fav.inTop, 6) }) };
-/** A manual lane choice (Jungle) instead of Auto. */
-export const ManualLane: Story = { render: () => view({ lane: "jungle" }, { auto: false }) };
+export const NoLane: Story = { render: () => view(counterModel(scene, null)) };
+/** A manual lane choice (Jungle) instead of Auto: the Jungle opponent's row is emphasized. */
+export const ManualLane: Story = { render: () => view(counterModel(scene, "jungle", { favorites: fav.all }), { auto: false }) };

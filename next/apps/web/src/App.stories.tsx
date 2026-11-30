@@ -36,7 +36,7 @@ export const ChampSelectStarted: Story = story({ scene: scenes.champSelectStart 
 export const ChampSelectPartial: Story = story({ scene: scenes.champSelectPartial });
 /** 10 champions placed, picked viewers for my pick, every enemy waiting under Enemy picks. */
 export const ChampSelectComplete: Story = story({ scene: scenes.champSelectComplete });
-/** Champ select with the desktop Counter picks API: the sidebar lists the counters to the five enemies for my lane (Mid), with two favorite picks framed and one under Your picks. */
+/** Champ select with the desktop Counter picks API: the sidebar has one row per enemy with the counters to them for my lane (Mid); the Mid opponent's row is emphasized, favorite picks are framed (one is after the divider at the end of the row). */
 export const ChampSelectCounterPicks: Story = story({
   scene: scenes.champSelectComplete,
   counters: true,
