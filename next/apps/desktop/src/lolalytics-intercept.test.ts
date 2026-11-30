@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./log.ts", () => ({ log: { info: () => {}, warn: () => {}, error: () => {} } }));
-const { LolalyticsInterceptor, ALLOWED_COMMANDS } = await import("./lolalytics-intercept.ts");
+const { LolalyticsInterceptor, ALLOWED_COMMANDS, COUNTERS_PATTERNS, INTERCEPT_PATTERNS } = await import("./lolalytics-intercept.ts");
 
 type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void };
 const deferred = <T>(): Deferred<T> => {
@@ -18,6 +18,7 @@ const tick = async () => {
 function fakeWc() {
   const ee = new EventEmitter();
   const sent: string[] = [];
+  const enableParams: unknown[] = [];
   const holds = new Map<string, Deferred<unknown>>();
   let attached = false;
   let destroyed = false;
@@ -35,6 +36,7 @@ function fakeWc() {
     off: (e: string, f: (...a: any[]) => void) => ee.off(e, f),
     sendCommand: async (method: string, params?: Record<string, unknown>) => {
       sent.push(method);
+      if (method === "Fetch.enable") enableParams.push(params);
       const h = holds.get(method);
       if (h) await h.promise;
       if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "MAIN" } };
@@ -47,6 +49,7 @@ function fakeWc() {
     wc,
     ee,
     sent,
+    enableParams,
     isAttached: () => attached,
     hold: (m: string) => {
       const d = deferred<unknown>();
@@ -172,5 +175,34 @@ describe("LolalyticsInterceptor", () => {
     expect(bodies).toHaveLength(0);
     expect(f.sent.at(-1)).toBe("Fetch.continueRequest");
     expect(f.sent).not.toContain("Fetch.getResponseBody");
+  });
+
+  it("a view watched for counters gets only the counters document patterns, and reads only that", async () => {
+    const f = fakeWc();
+    const docs: string[] = [];
+    const bodies: Promise<string | null>[] = [];
+    const i = new LolalyticsInterceptor(() => bodies.push(Promise.resolve("build")), () => {}, () => {}, (_v, url, b) => void (docs.push(url), bodies.push(b)));
+    expect(await i.ensure("counters-bg", f.wc, "counters")).toBe(true);
+    expect(f.enableParams).toEqual([{ patterns: COUNTERS_PATTERNS }]);
+    expect(JSON.stringify(COUNTERS_PATTERNS)).not.toContain("build");
+    expect(JSON.stringify(COUNTERS_PATTERNS)).not.toContain("q-data");
+    f.paused({ request: { url: "https://lolalytics.com/lol/ahri/counters/?lane=middle&vslane=top" } });
+    await tick();
+    expect(docs).toEqual(["https://lolalytics.com/lol/ahri/counters/?lane=middle&vslane=top"]);
+    expect(await bodies[0]).toBe("hello");
+    // a build page that reached a counters view anyway is continued unread
+    f.paused({ requestId: "r2" });
+    await tick();
+    expect(bodies).toHaveLength(1);
+    expect(f.sent.filter((m) => m === "Fetch.getResponseBody")).toHaveLength(1);
+    expect(f.sent.filter((m) => m === "Fetch.continueRequest")).toHaveLength(2);
+  });
+
+  it("a normal view keeps the build patterns (no counters)", async () => {
+    const f = fakeWc();
+    const { i } = make();
+    await i.ensure("viewer-1", f.wc);
+    expect(f.enableParams).toEqual([{ patterns: INTERCEPT_PATTERNS }]);
+    expect(JSON.stringify(INTERCEPT_PATTERNS)).not.toContain("counters");
   });
 });

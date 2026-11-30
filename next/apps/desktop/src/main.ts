@@ -31,6 +31,7 @@ import { RecordingController } from "./recording.ts";
 import { createUpdater } from "./updater.ts";
 import { LOBBY_URI } from "./teams-core.ts";
 import { e2eLiveClientGateUrl } from "./e2e-env.ts";
+import { setupCounters } from "./counters.ts";
 import { setupRunes } from "./runes.ts";
 import { setupTeams } from "./teams.ts";
 import { attachRendererLogging, initLogging, installProcessHandlers, log } from "./log.ts";
@@ -170,6 +171,8 @@ if (gotLock) void app.whenReady().then(async () => {
       if (!win.isDestroyed()) win.webContents.send("runes:status", s);
     },
   });
+  // M-047: Counter picks (setting counterPicks, default on): a hidden view that opens LoLalytics counters pages, on request only.
+  const counters = setupCounters({ fromApp, partition: "persist:external" });
   hub.subscribe((s) => runes.matchChanged(s));
   win.on("restore", () => runes.windowShown());
   win.on("show", () => runes.windowShown());
@@ -352,7 +355,7 @@ if (gotLock) void app.whenReady().then(async () => {
   }
 
   if (process.env.LOL_VIEWER_E2E === "1") {
-    (globalThis as Record<string, unknown>).__lolViewer = { hub, views, recording: rec, live, overlay, teams: teamsCtl, runes, overlayWindow: () => overlayWin, createKeySource };
+    (globalThis as Record<string, unknown>).__lolViewer = { hub, views, recording: rec, live, overlay, teams: teamsCtl, runes, counters, overlayWindow: () => overlayWin, createKeySource };
   }
 
   // Finish (flush and close) an active recording before quitting.
@@ -366,6 +369,7 @@ if (gotLock) void app.whenReady().then(async () => {
     }
     live.dispose();
     runes.dispose();
+    counters.dispose();
     overlay.dispose();
     connector.stop();
     void hubServer?.close();
