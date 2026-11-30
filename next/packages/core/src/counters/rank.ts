@@ -93,6 +93,8 @@ export function rankCounterPicks(input: {
   /** All enemies and all allies in the table: never offered. */
   enemyIds: readonly number[];
   allyIds: readonly number[];
+  /** The per-row games floor of an enemy's table when it is not COUNTER_MIN_GAMES (a thin table used alone: design 12.2), by enemy id. */
+  minGames?: Readonly<Record<number, number>>;
   max?: number;
 }): CounterRanking {
   const max = input.max ?? COUNTER_TOP_MAX;
@@ -101,17 +103,17 @@ export function rankCounterPicks(input: {
   const weight = (t: CounterTable) => (t.championId === input.laneOpponentId ? COUNTER_LANE_WEIGHT : 1);
   const total = input.tables.reduce((s, t) => s + weight(t), 0);
 
-  type Acc = { sum: number; games: number; maxN: number; per: RankedCounter["perEnemy"] };
+  type Acc = { sum: number; games: number; enough: boolean; per: RankedCounter["perEnemy"] };
   const acc = new Map<number, Acc>();
   for (const t of input.tables) {
     const baseline = laneBaseline(t.rows[input.lane]);
     if (baseline === null) continue;
     for (const r of t.rows[input.lane]) {
       if (excluded.has(r.championId)) continue;
-      const a = acc.get(r.championId) ?? { sum: 0, games: 0, maxN: 0, per: [] };
+      const a = acc.get(r.championId) ?? { sum: 0, games: 0, enough: false, per: [] };
       a.sum += weight(t) * counterEdge(r.vsWr, r.n, baseline);
       a.games += r.n;
-      a.maxN = Math.max(a.maxN, r.n);
+      if (r.n >= (input.minGames?.[t.championId] ?? COUNTER_MIN_GAMES)) a.enough = true;
       a.per.push({ enemyId: t.championId, vsWr: r.vsWr, n: r.n });
       acc.set(r.championId, a);
     }
@@ -127,7 +129,7 @@ export function rankCounterPicks(input: {
   // Orianna / Katarina / Azir with 35-219 games.
   const playsLane = (id: number) => (getChampion(id)?.lanes[input.lane] ?? 0) >= COUNTER_MIN_LANE_SCORE;
   const ranked = [...acc.entries()]
-    .filter(([id, a]) => a.maxN >= COUNTER_MIN_GAMES && playsLane(id))
+    .filter(([id, a]) => a.enough && playsLane(id))
     .map(([id, a]) => ({ e: entry(id, a), games: a.games }))
     .filter((x) => (x.e.score ?? 0) > 0)
     .sort((a, b) => b.e.score! - a.e.score! || b.games - a.games || a.e.championId - b.e.championId);
