@@ -895,30 +895,36 @@ export type SpellData = z.infer<typeof SpellDataSchema>;
 
 // ── Counter picks (M-047) ──
 
-/** One row of a LoLalytics counters table: `championId` wins `vsWr` % (over `n` games) against the page's champion. */
+/** One row of an enemy's table: `championId` (played in the table's lane) wins `vsWr` % (over `n` games) against the enemy. */
 export const CounterRowSchema = z.strictObject({
   championId: z.number().int().positive(),
   vsWr: z.number().min(0).max(100),
   n: z.number().int().min(0),
-  allWr: z.number().min(0).max(100),
 });
 export type CounterRow = z.infer<typeof CounterRowSchema>;
 export const COUNTER_ROWS_MAX = 300;
-/** What main hands to the renderer for one (enemy champion, enemy lane, my lane): never the page's own text. */
+/**
+ * What main hands to the renderer for one enemy (enemy champion + the lane they are in): the rows of every lane of the enemy's
+ * LoLalytics build page (its "Weak Against" data), never the page's own text.
+ */
 export const CounterTableSchema = z.strictObject({
   championId: z.number().int().positive(),
   lane: LaneSchema,
-  vsLane: LaneSchema,
   patch: z.string().max(32).nullable(),
-  rows: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+  rows: z.strictObject({
+    top: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    jungle: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    middle: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    bottom: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    support: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+  }),
 });
 export type CounterTable = z.infer<typeof CounterTableSchema>;
 
-/** `lane` is the page champion's lane (the enemy's), `vsLane` is the lane of the counter champions (mine). */
+/** `lane` is the enemy's lane (the row of the table they are in). */
 export const CounterRequestSchema = z.strictObject({
   championId: z.number().int().positive(),
   lane: LaneSchema,
-  vsLane: LaneSchema,
   force: z.boolean().optional(),
 });
 export type CounterRequest = z.infer<typeof CounterRequestSchema>;
@@ -932,7 +938,7 @@ export const CounterResultSchema = z.union([
 ]);
 
 export interface CountersApi {
-  /** One counters table. Main opens the page in a hidden view and reads what that view received (no direct fetch); cached 30 min. */
+  /** One enemy's table (all lanes). Main opens the enemy's build page in a hidden view and reads what that view received (no direct fetch); cached 30 min. */
   get(req: CounterRequest): Promise<CounterResult>;
   /** Setting counterPicks. While false main refuses `get` and holds no hidden view. */
   setEnabled(enabled: boolean): void;

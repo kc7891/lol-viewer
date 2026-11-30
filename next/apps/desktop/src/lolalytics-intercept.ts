@@ -24,19 +24,19 @@ export const INTERCEPT_PATTERNS = [
 ] as const;
 
 /**
- * What the hidden Counter picks view gets (M-047): only the counters document, at the response stage. Nothing of the build
- * page, and no q-data.json (the page is opened as a whole; no JSON is asked for).
+ * What the hidden Counter picks view gets (M-047): only the main-frame build-page Document, at the response stage (its body goes
+ * to the counters parser, never to rune parsing). No q-data.json (the page is opened as a whole; no JSON is asked for).
  */
 export const COUNTERS_PATTERNS = [
-  { urlPattern: "https://lolalytics.com/lol/*/counters/*", resourceType: "Document", requestStage: "Response" },
-  { urlPattern: "https://www.lolalytics.com/lol/*/counters/*", resourceType: "Document", requestStage: "Response" },
+  { urlPattern: "https://lolalytics.com/lol/*/build/*", resourceType: "Document", requestStage: "Response" },
+  { urlPattern: "https://www.lolalytics.com/lol/*/build/*", resourceType: "Document", requestStage: "Response" },
 ] as const;
 
 const ATTACH_TIMEOUT_MS = 1000;
 const BODY_TIMEOUT_MS = 5000;
 
 export type OnBody = (viewId: string, kind: "document" | "q-data", pageUrl: string, body: Promise<string | null>) => void;
-/** The body of the counters document a hidden Counter picks view received (M-047). */
+/** The body of the enemy build-page document a hidden Counter picks view received (M-047). */
 export type OnCounters = (viewId: string, pageUrl: string, body: Promise<string | null>) => void;
 export type OnStatus = (viewId: string, pageUrl: string, http: number) => void;
 export type OnLost = (viewId: string, reason: string) => void;
@@ -94,7 +94,7 @@ export class LolalyticsInterceptor {
   /**
    * Attach and enable the Fetch patterns (once per view; gives up after 1 s). false: not available (logged once per view).
    * `scope` is fixed per view: "build" (a normal view: the build page and its q-data.json) or "counters" (the hidden Counter
-   * picks view: only the counters document).
+   * picks view: only the main-frame build-page document, read for counters).
    */
   ensure(viewId: string, wc: Electron.WebContents, scope: PausedScope = "build"): Promise<boolean> {
     if (this.#disposed) return Promise.resolve(false);

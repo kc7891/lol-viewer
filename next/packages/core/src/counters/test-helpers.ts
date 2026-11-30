@@ -1,16 +1,16 @@
 /**
- * Synthetic LoLalytics counters pages for the unit tests and the Electron E2E (M-047). The numbers are made up; the shape is
+ * Synthetic LoLalytics enemy build pages for the unit tests and the Electron E2E (M-047). The numbers are made up; the shape is
  * the real one (Qwik state: members of objects / arrays are base-36 references into `objs`). NOT exported from the package index.
  */
-import type { Lane } from "@lol-viewer/protocol";
+import { LANES, type Lane } from "@lol-viewer/protocol";
 
-export type CounterRowSpec = { cid: number; vsWr: number; n: number; allWr?: number; defaultLane?: string };
-export type CounterPageOpts = {
+/** `[id, wr, n]` per row: `wr` is the page champion's win rate against `id` (so `id` wins 100 - wr). */
+export type EnemyRowSpec = { id: number; wr: number; n: number };
+export type EnemyPageOpts = {
   /** header.cid: the champion of the page */
   championId: number;
   lane: Lane;
-  vsLane: Lane;
-  rows: CounterRowSpec[];
+  rows: Partial<Record<Lane, EnemyRowSpec[]>>;
   patch?: string;
   /** Write numbers inline instead of behind a reference (both occur). */
   inlineNumbers?: boolean;
@@ -18,8 +18,8 @@ export type CounterPageOpts = {
   mutate?: (objs: unknown[]) => void;
 };
 
-/** The `objs` array of a counters state. */
-export function counterObjs(o: CounterPageOpts): unknown[] {
+/** The `objs` array of an enemy page state. */
+export function enemyObjs(o: EnemyPageOpts): unknown[] {
   const objs: unknown[] = [];
   const ref = (v: unknown): string => {
     objs.push(v);
@@ -27,20 +27,19 @@ export function counterObjs(o: CounterPageOpts): unknown[] {
   };
   const val = (n: number): number | string => (o.inlineNumbers ? n : ref(n));
   objs.push({}); // index 0: a root placeholder
-  const rows = o.rows.map((r) => ref({ cid: val(r.cid), vsWr: val(r.vsWr), n: val(r.n), d1: val(Math.round((r.vsWr - (r.allWr ?? 50)) * 100) / 100), d2: val(1.5), allWr: val(r.allWr ?? 50), defaultLane: ref(r.defaultLane ?? "middle") }));
-  const list = ref(rows);
-  objs[0] = { header: ref({ cid: val(o.championId), lane: ref(o.lane), vsLane: ref(o.vsLane), patch: ref(o.patch ?? "16.23"), counters: list }), other: ref({ name: ref("x") }) };
+  const enemy: Record<string, string> = {};
+  for (const lane of LANES) {
+    enemy[lane] = ref((o.rows[lane] ?? []).map((r) => ref([val(r.id), val(r.wr), val(0), val(0), val(5), val(r.n)])));
+  }
+  const enemyH = ref(["id", "wr", "d1", "d2", "pr"].map((c) => ref(c)));
+  const header = ref({ cid: val(o.championId), lane: ref(o.lane), defaultLane: ref(o.lane), patch: ref(o.patch ?? "16.23"), counters: ref({ strong: ref([]), weak: ref([]) }) });
+  objs[0] = { header, other: ref({ name: ref("x") }), state: ref({ enemy_h: enemyH, enemy: ref(enemy), runes: ref({}), summary: ref({}) }) };
   o.mutate?.(objs);
   return objs;
 }
 
-/** A counters page: HTML with the qwik/json state (and some unrelated script, like the real page). */
-export function counterStateHtml(o: CounterPageOpts): string {
-  const json = JSON.stringify({ objs: counterObjs(o) });
-  return `<!doctype html><html><head><title>Counters</title><script>var a=1;</script><script type="qwik/json">${json}</script></head><body><h1>Counters</h1></body></html>`;
-}
-
-/** The q-data.json body of the same page. */
-export function counterQData(o: CounterPageOpts): string {
-  return JSON.stringify({ _entry: "0", _objs: counterObjs(o) });
+/** An enemy's build page: HTML with the qwik/json state (and some unrelated script, like the real page). */
+export function enemyStateHtml(o: EnemyPageOpts): string {
+  const json = JSON.stringify({ objs: enemyObjs(o) });
+  return `<!doctype html><html><head><title>Build</title><script>var a=1;</script><script type="qwik/json">${json}</script></head><body><h1>Build</h1></body></html>`;
 }

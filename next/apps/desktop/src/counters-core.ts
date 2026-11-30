@@ -1,11 +1,11 @@
 /**
- * Counter picks, the part of main that does not touch Electron (M-047, design counter-picks-design.md 3.3): the cache (30 min,
+ * Counter picks, the part of main that does not touch Electron (M-047, design counter-picks-design.md 3.3 and 11.2): the cache (30 min,
  * failures never cached), joining of identical requests, the one-at-a-time queue (cap 10, the oldest is dropped as `superseded`),
  * the pacing (the next page is opened 1.5 s after the previous one finished loading, or 15 s after it was opened), the timeouts
  * and the switch-off. The view itself (open a URL, close it, what it received) is injected: see counters.ts.
  * Nothing here fetches anything: a table can only come from the document the hidden view itself received.
  */
-import { counterKey, counterPageUrl, getChampion, parseCounterPage } from "@lol-viewer/core";
+import { counterKey, enemyPageUrl, getChampion, parseEnemyPage } from "@lol-viewer/core";
 import type { CounterFailure, CounterRequest, CounterResult } from "@lol-viewer/protocol";
 import { CounterRequestSchema } from "@lol-viewer/protocol";
 
@@ -35,7 +35,7 @@ export type CountersDeps = {
 
 type Job = {
   key: string;
-  req: { championId: number; lane: CounterRequest["lane"]; vsLane: CounterRequest["vsLane"] };
+  req: { championId: number; lane: CounterRequest["lane"] };
   slug: string;
   url: string;
   resolve: (r: CounterResult) => void;
@@ -103,8 +103,8 @@ export class CountersController {
     const parsed = CounterRequestSchema.safeParse(raw);
     const champion = parsed.success ? getChampion(parsed.data.championId) : undefined;
     if (!parsed.success || !champion) return Promise.resolve({ ok: false, reason: "invalid" });
-    const { lane, vsLane, force } = parsed.data;
-    const key = counterKey(champion.id, lane, vsLane);
+    const { lane, force } = parsed.data;
+    const key = counterKey(champion.id, lane);
     const joined = this.#inflight.get(key);
     if (joined) return joined.promise; // a fetch for this key is already coming (force included: it is fresh anyway)
     if (!force) {
@@ -116,7 +116,7 @@ export class CountersController {
     }
     let resolve!: (r: CounterResult) => void;
     const promise = new Promise<CounterResult>((r) => (resolve = r));
-    const job: Job = { key, req: { championId: champion.id, lane, vsLane }, slug: champion.slug, url: counterPageUrl(champion.slug, lane, vsLane), resolve, promise };
+    const job: Job = { key, req: { championId: champion.id, lane }, slug: champion.slug, url: enemyPageUrl(champion.slug, lane), resolve, promise };
     this.#inflight.set(key, job);
     this.#queue.push(job);
     while (this.#queue.length > COUNTER_QUEUE_MAX) {
@@ -131,7 +131,7 @@ export class CountersController {
 
   // ── what the hidden view reports ──
 
-  /** The view received the counters document of `pageUrl`; `body` is its text (null: could not be read). */
+  /** The view received the enemy's build-page document of `pageUrl`; `body` is its text (null: could not be read). */
   onDocument(pageUrl: string, body: Promise<string | null>): void {
     const c = this.#cur;
     if (!c || c.resultDone || pageUrl !== c.job.url) return;
@@ -140,13 +140,13 @@ export class CountersController {
     void body.then((text) => {
       if (this.#cur?.id !== id || this.#cur.resultDone) return;
       if (text === null) return this.#fail(c, "timeout");
-      const r = parseCounterPage(text, "document", c.job.req);
+      const r = parseEnemyPage(text, c.job.req);
       if (!r.ok) return this.#fail(c, r.reason);
       this.#succeed(c, { ok: true, table: r.table });
     });
   }
 
-  /** The counters document came back with an HTTP status other than 200. */
+  /** The enemy's build-page document came back with an HTTP status other than 200. */
   onStatus(pageUrl: string, _http: number): void {
     const c = this.#cur;
     if (!c || c.resultDone || pageUrl !== c.job.url) return;
@@ -211,7 +211,7 @@ export class CountersController {
   #fail(c: Current, reason: CounterFailure): void {
     if (c.resultDone) return;
     this.stats.failures++;
-    this.#deps.log(`counters: failed ${reason} ${c.job.slug} ${c.job.req.lane}/${c.job.req.vsLane}`);
+    this.#deps.log(`counters: failed ${reason} ${c.job.slug} ${c.job.req.lane}`);
     this.#done(c, { ok: false, reason });
   }
 

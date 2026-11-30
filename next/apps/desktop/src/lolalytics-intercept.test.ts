@@ -177,25 +177,43 @@ describe("LolalyticsInterceptor", () => {
     expect(f.sent).not.toContain("Fetch.getResponseBody");
   });
 
-  it("a view watched for counters gets only the counters document patterns, and reads only that", async () => {
+  it("a view watched for counters gets only the main-frame build-page document patterns, and reads only enemy pages", async () => {
     const f = fakeWc();
     const docs: string[] = [];
     const bodies: Promise<string | null>[] = [];
-    const i = new LolalyticsInterceptor(() => bodies.push(Promise.resolve("build")), () => {}, () => {}, (_v, url, b) => void (docs.push(url), bodies.push(b)));
+    const builds: string[] = [];
+    const i = new LolalyticsInterceptor((_v, kind, url) => void builds.push(`${kind} ${url}`), () => {}, () => {}, (_v, url, b) => void (docs.push(url), bodies.push(b)));
     expect(await i.ensure("counters-bg", f.wc, "counters")).toBe(true);
     expect(f.enableParams).toEqual([{ patterns: COUNTERS_PATTERNS }]);
-    expect(JSON.stringify(COUNTERS_PATTERNS)).not.toContain("build");
+    expect(JSON.stringify(COUNTERS_PATTERNS)).toContain("/build/");
+    expect(JSON.stringify(COUNTERS_PATTERNS)).not.toContain("counters/");
     expect(JSON.stringify(COUNTERS_PATTERNS)).not.toContain("q-data");
-    f.paused({ request: { url: "https://lolalytics.com/lol/ahri/counters/?lane=middle&vslane=top" } });
+    expect(COUNTERS_PATTERNS.every((p) => p.resourceType === "Document")).toBe(true);
+    f.paused({ request: { url: "https://lolalytics.com/lol/ahri/build/?lane=middle" } });
     await tick();
-    expect(docs).toEqual(["https://lolalytics.com/lol/ahri/counters/?lane=middle&vslane=top"]);
+    expect(docs).toEqual(["https://lolalytics.com/lol/ahri/build/?lane=middle"]);
     expect(await bodies[0]).toBe("hello");
-    // a build page that reached a counters view anyway is continued unread
-    f.paused({ requestId: "r2" });
-    await tick();
+    // a build page without a lane (not one this feature opens), a q-data.json and a counters page are continued unread
+    for (const [n, url] of [["r2", "https://lolalytics.com/lol/ahri/build/"], ["r3", "https://lolalytics.com/lol/ahri/build/q-data.json?lane=middle"], ["r4", "https://lolalytics.com/lol/ahri/counters/?lane=middle&vslane=top"]] as const) {
+      f.paused({ requestId: n, request: { url } });
+      await tick();
+    }
     expect(bodies).toHaveLength(1);
+    expect(builds).toEqual([]); // never to the rune parsing
     expect(f.sent.filter((m) => m === "Fetch.getResponseBody")).toHaveLength(1);
-    expect(f.sent.filter((m) => m === "Fetch.continueRequest")).toHaveLength(2);
+    expect(f.sent.filter((m) => m === "Fetch.continueRequest")).toHaveLength(4);
+  });
+
+  it("a normal view keeps reading builds for runes and never routes them to the counters parser", async () => {
+    const f = fakeWc();
+    const counters: string[] = [];
+    const builds: string[] = [];
+    const i = new LolalyticsInterceptor((_v, kind, url) => void builds.push(`${kind} ${url}`), () => {}, () => {}, (_v, url) => void counters.push(url));
+    await i.ensure("viewer-1", f.wc);
+    f.paused({ request: { url: "https://lolalytics.com/lol/ahri/build/?lane=middle" } });
+    await tick();
+    expect(builds).toEqual(["document https://lolalytics.com/lol/ahri/build/?lane=middle"]);
+    expect(counters).toEqual([]);
   });
 
   it("a normal view keeps the build patterns (no counters)", async () => {

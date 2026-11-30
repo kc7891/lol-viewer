@@ -1,13 +1,13 @@
 /**
- * Counter picks in the main process (🔴 zone, M-047, design counter-picks-design.md 3.3 and 6). The tables come from LoLalytics'
- * counters pages, opened one at a time in ONE hidden background view (not attached to any window, the same partition and the
+ * Counter picks in the main process (🔴 zone, M-047, design counter-picks-design.md 3.3 and 6). The tables come from the
+ * enemies' LoLalytics build pages (`/lol/{slug}/build/?lane=..`), opened one at a time in ONE hidden background view (not attached to any window, the same partition and the
  * same locked-down webPreferences as the external views: no preload, no Node, sandboxed, muted). What that view receives is read
- * through the same LolalyticsInterceptor (CDP Fetch domain only, the counters document only). Nothing is fetched directly: no
+ * through the same LolalyticsInterceptor (CDP Fetch domain only, the build-page document only, read for counters and never for runes). Nothing is fetched directly: no
  * session.fetch, no net.fetch, no q-data.json. While the setting counterPicks is off there is no view and no debugger, and
  * counters:get answers "disabled". Every IPC call comes from our own window only and is checked with the protocol's schemas.
  */
 import { ipcMain, shell, WebContentsView } from "electron";
-import { parseCounterPageUrl } from "@lol-viewer/core";
+import { parseEnemyPageUrl } from "@lol-viewer/core";
 import type { CounterResult } from "@lol-viewer/protocol";
 import { CountersController } from "./counters-core.ts";
 import { log } from "./log.ts";
@@ -68,8 +68,8 @@ export function setupCounters({ fromApp, partition }: CountersSetup) {
       return watcher.ensure(VIEW_ID, view.webContents, "counters");
     },
     open(url) {
-      // Only the fixed counters URL shape is ever loaded (re-checked here, whatever the controller says).
-      if (!view || view.webContents.isDestroyed() || !parseCounterPageUrl(url)) return;
+      // Only the fixed enemy build-page URL shape is ever loaded (re-checked here, whatever the controller says).
+      if (!view || view.webContents.isDestroyed() || !parseEnemyPageUrl(url)) return;
       void view.webContents.loadURL(url).catch(() => {
         /* reported through did-fail-load */
       });

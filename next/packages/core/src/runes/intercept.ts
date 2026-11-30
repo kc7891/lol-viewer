@@ -4,7 +4,7 @@
  * is continued at once, unread.
  */
 import { COUNTER_LIMITS } from "../counters/parse.ts";
-import { normalizeCounterPageUrl } from "../counters/url.ts";
+import { normalizeEnemyPageUrl } from "../counters/url.ts";
 import { LOLALYTICS_LIMITS } from "./lolalytics-state.ts";
 import { normalizeLolalyticsUrl, pageUrlOfQData } from "./url.ts";
 
@@ -21,11 +21,11 @@ export type PausedAction =
   | { action: "continue" } // not ours: continue at once, read nothing
   | { action: "status"; kind: "document"; pageUrl: string; http: number } // our main-frame document, not 200: record it, read nothing
   | { action: "read"; kind: "document" | "q-data"; pageUrl: string; maxChars: number }
-  // Counter picks' hidden view (M-047): only a counters document of the main frame, never anything else.
+  // Counter picks' hidden view (M-047): only an enemy's build-page document of the main frame (read for counters, never for runes).
   | { action: "status"; kind: "counters"; pageUrl: string; http: number }
   | { action: "read"; kind: "counters"; pageUrl: string; maxChars: number };
 
-/** Which pages a view may have read: a normal view the build page and its q-data.json; the hidden Counter picks view the counters document. */
+/** Which pages a view may have read: a normal view the build page (for runes) and its q-data.json; the hidden Counter picks view only the build-page document (for counters). */
 export type PausedScope = "build" | "counters";
 
 const header = (p: PausedInfo, name: string): string | undefined => p.headers?.find((h) => h.name.toLowerCase() === name)?.value;
@@ -37,7 +37,7 @@ export function classifyPaused(p: PausedInfo, mainFrameId: string, scope: Paused
   const length = Number(header(p, "content-length"));
   if (scope === "counters") {
     if (p.resourceType !== "Document" || p.frameId !== mainFrameId) return CONTINUE;
-    const pageUrl = normalizeCounterPageUrl(p.url);
+    const pageUrl = normalizeEnemyPageUrl(p.url);
     if (!pageUrl) return CONTINUE;
     if (p.status !== 200) return { action: "status", kind: "counters", pageUrl, http: p.status };
     if (!type.startsWith("text/html")) return CONTINUE;

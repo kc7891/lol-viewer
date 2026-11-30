@@ -1,48 +1,44 @@
 /**
- * Reading a LoLalytics counters table out of the page's own Qwik state (M-047, design counter-picks-design.md 2 and 4). Pure.
- * The text is what a hidden view received (an HTML document: `<script type="qwik/json">` -> `objs`; or the q-data.json body:
- * `_objs`). It is untrusted: parsed with JSON.parse only, walked within fixed limits, every value checked.
+ * Reading an enemy's counters out of its LoLalytics build page's own Qwik state (M-047, design counter-picks-design.md 11.1).
+ * Pure. The text is what a hidden view received (an HTML document: `<script type="qwik/json">` -> `objs`). It is untrusted:
+ * parsed with JSON.parse only, walked within fixed limits, every value checked.
+ *
+ * The state has one object with `enemy_h` (the columns: id, wr, d1, d2, pr) and `enemy` (per lane, rows `[id, wr, d1, d2, pr, n]`).
+ * `wr` is the PAGE champion's (the enemy's) win rate against champion `id` in that lane, so `id` wins `100 - wr` against the enemy.
  */
 import type { CounterFailure, CounterRow, CounterTable, Lane } from "@lol-viewer/protocol";
-import { COUNTER_ROWS_MAX } from "@lol-viewer/protocol";
+import { COUNTER_ROWS_MAX, LANES } from "@lol-viewer/protocol";
 import { getChampion } from "../champions.ts";
-import { extractQwikJson } from "../runes/lolalytics-state.ts";
+import { extractQwikJson, LOLALYTICS_LIMITS } from "../runes/lolalytics-state.ts";
 
-export const COUNTER_LIMITS = { documentChars: 4_000_000, qDataChars: 1_000_000, documentObjs: 100_000, qDataObjs: 50_000, members: 1_000_000 } as const;
+export const COUNTER_LIMITS = { documentChars: LOLALYTICS_LIMITS.htmlChars, objs: LOLALYTICS_LIMITS.objs, members: LOLALYTICS_LIMITS.members, rowsPerLane: 400 } as const;
 
-export type CounterExpect = { championId: number; lane: Lane; vsLane: Lane };
+export type CounterExpect = { championId: number; lane: Lane };
 export type CounterReadReason = Extract<CounterFailure, "too-large" | "no-script" | "bad-json" | "bad-shape" | "header-mismatch">;
 export type CounterRead = { ok: true; table: CounterTable } | { ok: false; reason: CounterReadReason };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const REF_RE = /^[0-9a-z]{1,6}$/;
-const ROW_KEYS = ["cid", "vsWr", "n", "d1", "d2", "allWr", "defaultLane"];
-const HEADER_KEYS = ["counters", "lane", "vsLane", "cid"];
+const HEADER_KEYS = ["counters", "lane", "cid"];
+const COLUMNS = ["id", "wr", "d1", "d2", "pr"];
+const ROW_LEN = 6;
 
-const isRow = (o: Obj): boolean => {
-  const keys = Object.keys(o);
-  return keys.length === ROW_KEYS.length && ROW_KEYS.every((k) => Object.hasOwn(o, k));
-};
-const isHeader = (o: Obj): boolean => HEADER_KEYS.every((k) => Object.hasOwn(o, k));
+const bad = (reason: CounterReadReason): CounterRead => ({ ok: false, reason });
 
-export function parseCounterPage(text: string, kind: "document" | "q-data", expect: CounterExpect): CounterRead {
-  let json: string;
-  if (kind === "document") {
-    if (text.length > COUNTER_LIMITS.documentChars) return { ok: false, reason: "too-large" };
-    const x = extractQwikJson(text);
-    if (x === null) return { ok: false, reason: "no-script" };
-    json = x;
-  } else json = text;
-  if (json.length > (kind === "document" ? COUNTER_LIMITS.documentChars : COUNTER_LIMITS.qDataChars)) return { ok: false, reason: "too-large" };
+export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead {
+  if (text.length > COUNTER_LIMITS.documentChars) return bad("too-large");
+  const json = extractQwikJson(text);
+  if (json === null) return bad("no-script");
+  if (json.length > COUNTER_LIMITS.documentChars) return bad("too-large");
   let data: unknown;
   try {
     data = JSON.parse(json);
   } catch {
-    return { ok: false, reason: "bad-json" };
+    return bad("bad-json");
   }
-  const objs = isObj(data) ? data[kind === "document" ? "objs" : "_objs"] : undefined;
-  if (!Array.isArray(objs) || objs.length > (kind === "document" ? COUNTER_LIMITS.documentObjs : COUNTER_LIMITS.qDataObjs)) return { ok: false, reason: "bad-shape" };
+  const objs = isObj(data) ? data.objs : undefined;
+  if (!Array.isArray(objs) || objs.length > COUNTER_LIMITS.objs) return bad("bad-shape");
 
   /** A reference into objs (base-36 string) -> the value; anything else -> undefined. Never follows a chain. */
   const deref = (v: unknown): unknown => {
@@ -58,37 +54,51 @@ export function parseCounterPage(text: string, kind: "document" | "q-data", expe
 
   let members = 0;
   const headers: Obj[] = [];
-  const rowObjs: Obj[] = [];
+  const tables: Obj[] = [];
   for (const o of objs) {
     if (Array.isArray(o)) members += o.length;
     else if (isObj(o)) members += Object.keys(o).length;
-    if (members > COUNTER_LIMITS.members) return { ok: false, reason: "too-large" };
+    if (members > COUNTER_LIMITS.members) return bad("too-large");
     if (!isObj(o)) continue;
-    if (isRow(o)) rowObjs.push(o);
-    else if (isHeader(o)) headers.push(o);
+    if (Object.hasOwn(o, "enemy") && Object.hasOwn(o, "enemy_h")) tables.push(o);
+    else if (HEADER_KEYS.every((k) => Object.hasOwn(o, k))) headers.push(o);
   }
-  if (headers.length !== 1) return { ok: false, reason: "bad-shape" };
+  if (headers.length !== 1 || tables.length !== 1) return bad("bad-shape");
   const header = headers[0]!;
-  const cid = num(header.cid);
-  const lane = deref(header.lane);
-  const vsLane = deref(header.vsLane);
-  if (cid !== expect.championId || lane !== expect.lane || vsLane !== expect.vsLane) return { ok: false, reason: "header-mismatch" };
+  const state = tables[0]!;
+  if (num(header.cid) !== expect.championId || deref(header.lane) !== expect.lane) return bad("header-mismatch");
   const patchRaw = Object.hasOwn(header, "patch") ? deref(header.patch) : null;
   const patch = typeof patchRaw === "string" && /^[0-9][0-9.]{0,15}$/.test(patchRaw) ? patchRaw : null;
 
-  const rows: CounterRow[] = [];
-  const seen = new Set<number>();
-  for (const o of rowObjs) {
-    const championId = num(o.cid);
-    const vsWr = num(o.vsWr);
-    const n = num(o.n);
-    const allWr = num(o.allWr);
-    if (championId === undefined || !Number.isInteger(championId) || !getChampion(championId) || seen.has(championId)) continue;
-    if (vsWr === undefined || vsWr < 0 || vsWr > 100 || allWr === undefined || allWr < 0 || allWr > 100) continue;
-    if (n === undefined || !Number.isInteger(n) || n < 0) continue;
-    seen.add(championId);
-    rows.push({ championId, vsWr, n, allWr });
-    if (rows.length >= COUNTER_ROWS_MAX) break;
+  // The columns: the first two must be id and wr (the rest are ignored but must be there as the page lists them).
+  const cols = deref(state.enemy_h);
+  if (!Array.isArray(cols) || cols.length !== COLUMNS.length || !COLUMNS.every((c, i) => deref(cols[i]) === c)) return bad("bad-shape");
+
+  const enemy = deref(state.enemy);
+  if (!isObj(enemy)) return bad("bad-shape");
+  const keys = Object.keys(enemy);
+  if (keys.length !== LANES.length || !LANES.every((l) => Object.hasOwn(enemy, l))) return bad("bad-shape");
+
+  const rows = {} as Record<Lane, CounterRow[]>;
+  for (const lane of LANES) {
+    const list = deref(enemy[lane]);
+    if (!Array.isArray(list) || list.length > COUNTER_LIMITS.rowsPerLane) return bad("bad-shape");
+    const out: CounterRow[] = [];
+    const seen = new Set<number>();
+    for (const ref of list) {
+      const r = deref(ref);
+      if (!Array.isArray(r) || r.length !== ROW_LEN) continue;
+      const championId = num(r[0]);
+      const wr = num(r[1]);
+      const n = num(r[5]);
+      if (championId === undefined || !Number.isInteger(championId) || !getChampion(championId) || seen.has(championId)) continue;
+      if (wr === undefined || wr < 0 || wr > 100) continue;
+      if (n === undefined || !Number.isInteger(n) || n < 0) continue;
+      seen.add(championId);
+      out.push({ championId, vsWr: Math.round((100 - wr) * 100) / 100, n });
+      if (out.length >= COUNTER_ROWS_MAX) break;
+    }
+    rows[lane] = out;
   }
-  return { ok: true, table: { championId: expect.championId, lane: expect.lane, vsLane: expect.vsLane, patch, rows } };
+  return { ok: true, table: { championId: expect.championId, lane: expect.lane, patch, rows } };
 }

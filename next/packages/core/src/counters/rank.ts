@@ -3,8 +3,8 @@ import { IN_GAME_PHASES, LANES, type CounterTable, type Lane } from "@lol-viewer
 import { getChampion } from "../champions.ts";
 import { MAX_ENEMY_PICKS, type Workspace } from "../workspace.ts";
 
-/** The cache / dedupe key of one counters table (renderer and main use the same). */
-export const counterKey = (championId: number, lane: Lane, vsLane: Lane): string => `${championId}|${lane}|${vsLane}`;
+/** The cache / dedupe key of one enemy's table (renderer and main use the same). My own lane is not part of it. */
+export const counterKey = (championId: number, lane: Lane): string => `${championId}|${lane}`;
 
 export const FAVORITES_MAX = 10;
 export const COUNTER_TOP_MAX = 15;
@@ -36,18 +36,18 @@ export function counterPicksActive(ws: Workspace): boolean {
 export type CounterRequestSpec = { enemyId: number; enemyLane: Lane; key: string };
 
 /** The enemies in the table (at most 5, row order), each with their row's lane, and the key of the table to ask for. */
-export function counterRequests(ws: Workspace, myLane: Lane): CounterRequestSpec[] {
+export function counterRequests(ws: Workspace): CounterRequestSpec[] {
   const out: CounterRequestSpec[] = [];
   ws.rows.forEach((r, i) => {
     const id = r.enemy;
     if (id == null || out.length >= MAX_ENEMY_PICKS || out.some((o) => o.enemyId === id) || !getChampion(id)) return;
-    out.push({ enemyId: id, enemyLane: LANES[i]!, key: counterKey(id, LANES[i]!, myLane) });
+    out.push({ enemyId: id, enemyLane: LANES[i]!, key: counterKey(id, LANES[i]!) });
   });
   return out;
 }
 
-/** The enemy in my lane's row (the lane opponent), or null. */
-export const laneOpponentId = (ws: Workspace, myLane: Lane): number | null => ws.rows[LANES.indexOf(myLane)]?.enemy ?? null;
+/** The enemy in a lane's row (that lane's opponent), or null. */
+export const laneOpponentId = (ws: Workspace, lane: Lane): number | null => ws.rows[LANES.indexOf(lane)]?.enemy ?? null;
 
 export type RankedCounter = {
   championId: number;
@@ -62,11 +62,13 @@ export type CounterRanking = { top: (RankedCounter & { score: number })[]; favor
 export const shrunkWinRate = (vsWr: number, n: number): number => (vsWr * n + 50 * COUNTER_SHRINK_K) / (n + COUNTER_SHRINK_K);
 
 export function rankCounterPicks(input: {
-  /** The tables that could be read (one per enemy). */
+  /** The lane of this row: the candidates are the rows of this lane of every table. */
+  lane: Lane;
+  /** The enemy tables that could be read (one per enemy). */
   tables: readonly CounterTable[];
-  /** The enemy in my lane (weight 2), or null. */
+  /** The enemy in this lane (weight 2), or null. */
   laneOpponentId: number | null;
-  /** Favorites of my lane, in the user's order. */
+  /** Favorites of this lane, in the user's order. */
   favorites: readonly number[];
   /** All enemies and all allies in the table: never offered. */
   enemyIds: readonly number[];
@@ -82,7 +84,7 @@ export function rankCounterPicks(input: {
   type Acc = { sum: number; games: number; maxN: number; per: RankedCounter["perEnemy"] };
   const acc = new Map<number, Acc>();
   for (const t of input.tables) {
-    for (const r of t.rows) {
+    for (const r of t.rows[input.lane]) {
       if (excluded.has(r.championId)) continue;
       const a = acc.get(r.championId) ?? { sum: 0, games: 0, maxN: 0, per: [] };
       a.sum += weight(t) * (shrunkWinRate(r.vsWr, r.n) - 50);

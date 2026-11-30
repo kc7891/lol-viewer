@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { counterPageUrl } from "@lol-viewer/core";
-import { counterStateHtml } from "../../../packages/core/src/counters/test-helpers.ts";
+import { enemyPageUrl } from "@lol-viewer/core";
+import { enemyStateHtml } from "../../../packages/core/src/counters/test-helpers.ts";
 import { COUNTER_CACHE_MS, COUNTER_GAP_MS, COUNTER_IDLE_MS, COUNTER_LOAD_TIMEOUT_MS, COUNTER_QUEUE_MAX, CountersController } from "./counters-core.ts";
 
 const AHRI = 103;
@@ -22,29 +22,42 @@ function setup(opts: { ensure?: boolean } = {}) {
     log: (m) => void logs.push(m),
   });
   c.setEnabled(true);
-  const page = (championId: number, lane: "middle" | "top" = "middle", vsLane: "top" | "middle" = "top") =>
-    counterStateHtml({ championId, lane, vsLane, rows: [{ cid: 9, vsWr: 60, n: 100 }] });
+  const page = (championId: number, lane: "middle" | "top" = "middle") => enemyStateHtml({ championId, lane, rows: { top: [{ id: 9, wr: 40, n: 100 }], middle: [{ id: 9, wr: 41, n: 90 }] } });
   /** What the hidden view does for the page that was opened last. */
-  const serve = async (championId: number, lane: "middle" | "top" = "middle", vsLane: "top" | "middle" = "top", text: string | null = page(championId, lane, vsLane)) => {
+  const serve = async (championId: number, lane: "middle" | "top" = "middle", text: string | null = page(championId, lane)) => {
     await vi.advanceTimersByTimeAsync(0);
-    c.onDocument(counterPageUrl(SLUG[championId]!, lane, vsLane), Promise.resolve(text));
+    c.onDocument(enemyPageUrl(SLUG[championId]!, lane), Promise.resolve(text));
     await vi.advanceTimersByTimeAsync(0);
     c.onFinished();
   };
   return { c, opened, logs, closed: () => viewClosed, serve, setEnsure: (v: boolean) => (ensureOk = v) };
 }
-const req = (championId: number, extra: object = {}) => ({ championId, lane: "middle", vsLane: "top", ...extra });
+const req = (championId: number, extra: object = {}) => ({ championId, lane: "middle", ...extra });
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("CountersController", () => {
-  it("opens the fixed URL in the hidden view and returns the table read from its document", async () => {
+  it("opens the enemy's build page in the hidden view and returns the table (every lane) read from its document", async () => {
     const t = setup();
     const p = t.c.get(req(AHRI));
     await t.serve(AHRI);
-    expect(await p).toMatchObject({ ok: true, table: { championId: AHRI, lane: "middle", vsLane: "top", rows: [{ championId: 9, vsWr: 60, n: 100 }] } });
-    expect(t.opened).toEqual(["https://lolalytics.com/lol/ahri/counters/?lane=middle&vslane=top"]);
+    expect(await p).toMatchObject({ ok: true, table: { championId: AHRI, lane: "middle", rows: { top: [{ championId: 9, vsWr: 60, n: 100 }], middle: [{ championId: 9, vsWr: 59, n: 90 }], jungle: [] } } });
+    expect(t.opened).toEqual(["https://lolalytics.com/lol/ahri/build/?lane=middle"]);
+  });
+
+  it("the key is the enemy and the enemy's lane: another lane of the same enemy asks again, nothing else does", async () => {
+    const t = setup();
+    const a = t.c.get(req(AHRI));
+    await t.serve(AHRI);
+    await a;
+    await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
+    expect((await t.c.get(req(AHRI))).ok).toBe(true); // cached: my own lane is not part of the request at all
+    expect(t.opened).toHaveLength(1);
+    const moved = t.c.get(req(AHRI, { lane: "top" })); // the enemy moved to another row
+    await t.serve(AHRI, "top");
+    expect((await moved).ok).toBe(true);
+    expect(t.opened).toEqual(["https://lolalytics.com/lol/ahri/build/?lane=middle", "https://lolalytics.com/lol/ahri/build/?lane=top"]);
   });
 
   it("caches for 30 minutes without opening again, then asks again", async () => {
@@ -107,7 +120,7 @@ describe("CountersController", () => {
     const a = t.c.get(req(AHRI));
     const b = t.c.get(req(ZED));
     await vi.advanceTimersByTimeAsync(0);
-    t.c.onDocument(counterPageUrl("ahri", "middle", "top"), Promise.resolve(counterStateHtml({ championId: AHRI, lane: "middle", vsLane: "top", rows: [] })));
+    t.c.onDocument(enemyPageUrl("ahri", "middle"), Promise.resolve(enemyStateHtml({ championId: AHRI, lane: "middle", rows: {} })));
     expect((await a).ok).toBe(true);
     await vi.advanceTimersByTimeAsync(COUNTER_LOAD_TIMEOUT_MS - 1000);
     expect(t.opened).toHaveLength(1);
@@ -119,9 +132,9 @@ describe("CountersController", () => {
   it("does not cache a failure: the next request opens the page again", async () => {
     const t = setup();
     const a = t.c.get(req(AHRI));
-    await t.serve(AHRI, "middle", "top", "<html>no state</html>");
+    await t.serve(AHRI, "middle", "<html>no state</html>");
     expect(await a).toEqual({ ok: false, reason: "no-script" });
-    expect(t.logs).toEqual(["counters: failed no-script ahri middle/top"]);
+    expect(t.logs).toEqual(["counters: failed no-script ahri middle"]);
     await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
     const b = t.c.get(req(AHRI));
     await t.serve(AHRI);
@@ -132,7 +145,7 @@ describe("CountersController", () => {
   it("a header that is for another page is refused", async () => {
     const t = setup();
     const a = t.c.get(req(AHRI));
-    await t.serve(AHRI, "middle", "top", counterStateHtml({ championId: ZED, lane: "middle", vsLane: "top", rows: [] }));
+    await t.serve(AHRI, "middle", enemyStateHtml({ championId: ZED, lane: "middle", rows: {} }));
     expect(await a).toEqual({ ok: false, reason: "header-mismatch" });
   });
 
@@ -143,12 +156,12 @@ describe("CountersController", () => {
     expect(await a).toEqual({ ok: false, reason: "timeout" });
     await vi.advanceTimersByTimeAsync(COUNTER_LOAD_TIMEOUT_MS);
     const b = t.c.get(req(ZED));
-    await t.serve(ZED, "middle", "top", null);
+    await t.serve(ZED, "middle", null);
     expect(await b).toEqual({ ok: false, reason: "timeout" });
     await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
-    const c3 = t.c.get(req(AHRI, { lane: "top", vsLane: "middle" }));
+    const c3 = t.c.get(req(AHRI, { lane: "top" }));
     await vi.advanceTimersByTimeAsync(0);
-    t.c.onStatus(counterPageUrl("ahri", "top", "middle"), 503);
+    t.c.onStatus(enemyPageUrl("ahri", "top"), 503);
     expect(await c3).toEqual({ ok: false, reason: "http" });
   });
 
@@ -195,7 +208,7 @@ describe("CountersController", () => {
 
   it("refuses a bad request without opening anything", async () => {
     const t = setup();
-    for (const bad of [null, {}, { championId: 999999, lane: "top", vsLane: "top" }, { championId: AHRI, lane: "mid", vsLane: "top" }, { ...req(AHRI), extra: 1 }]) {
+    for (const bad of [null, {}, { championId: 999999, lane: "top" }, { championId: AHRI, lane: "mid" }, { championId: AHRI, lane: "top", vsLane: "top" }, { ...req(AHRI), extra: 1 }]) {
       expect(await t.c.get(bad)).toEqual({ ok: false, reason: "invalid" });
     }
     expect(t.opened).toEqual([]);
@@ -217,9 +230,9 @@ describe("CountersController", () => {
     const t = setup();
     const a = t.c.get(req(AHRI));
     await vi.advanceTimersByTimeAsync(0);
-    t.c.onDocument(counterPageUrl("zed", "middle", "top"), Promise.resolve(counterStateHtml({ championId: ZED, lane: "middle", vsLane: "top", rows: [] })));
+    t.c.onDocument(enemyPageUrl("zed", "middle"), Promise.resolve(enemyStateHtml({ championId: ZED, lane: "middle", rows: {} })));
     await vi.advanceTimersByTimeAsync(0);
-    t.c.onDocument(counterPageUrl("ahri", "middle", "top"), Promise.resolve(counterStateHtml({ championId: AHRI, lane: "middle", vsLane: "top", rows: [] })));
+    t.c.onDocument(enemyPageUrl("ahri", "middle"), Promise.resolve(enemyStateHtml({ championId: AHRI, lane: "middle", rows: {} })));
     expect((await a).ok).toBe(true);
   });
 });
