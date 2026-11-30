@@ -277,42 +277,43 @@ SUP —          [i][i]…                       ← 対面がまだいない
 - Storybook: 5 行（YOU の行、得意ピックが 2 つのレーン、末尾の得意ピック）、対面がいない行、1 体だけ失敗、全部読み込み中、自分のレーン未定、幅 240px。e2e: 横スクロール、クリックで行のレーンと対面のビューア、右クリックで行のレーンの得意ピック、レーンの選択で強調が動き要求が増えないこと。
 - Electron: `lolalytics-server.ts` に合成のビルドページ（`enemy` 入り）を足す。敵 2 体 → ビルドページの要求が 2 つだけ、counters のページと `q-data.json` の要求は 0、レーンを変えても増えない、敵の入れ替えで取り直す、設定 OFF で裏のビューが消える。
 
-## 12. 改訂: 期間を「今のパッチ / 直近 7 日」から選ぶ、VS の段を消す、見出しは Counter（持ち主、2026-11-30）
+## 12. 改訂: 期間を「Patch / 7d」から選ぶ、薄いデータは自動で 7d、VS の段とレーンの選択を消す、見出しは Counter（持ち主、2026-11-30）
 
-**要望:** パッチが更新された直後は試合数が少なく、急に何も出なくなると困る。持ち主の案で、**データの期間を「今のパッチ」と「直近 7 日」から選べる**ようにする（パッチ直後の問題はこれで解ける）。あわせて、見出しの下の VS の段を消し、見出しは `Counter` だけにする。行の高さは今のまま。
+**要望:** パッチが更新された直後は試合数が少なく、急に何も出なくなると困る。持ち主の案で、**データの期間を「今のパッチ（`Patch`）」と「直近 7 日（`7d`）」から選べる**ようにし、パッチ直後（薄いデータ）は自動で 7d に切り替える。あわせて、見出しの下の VS の段と**レーンの選択（`Auto (Mid)`）を消し**、見出しは `Counter` だけにする。行の高さは今のまま。
 
-最初に考えた「読み込んだ結果を端末に保存して使う」案は**やめた**（7 日の切り替えで足りるため）。その途中のコミット（`chooseCounterTable` など、`bd05541`）は取り消す。
+最初に考えた「読み込んだ結果を端末に保存して使う」案は**やめた**（7d の切り替えで足りるため）。その途中のコミット（`chooseCounterTable` など、`bd05541`）は取り消した（revert）。期間を設定に保存する案（`counterPeriod`、Settings のラジオ）も、持ち主の指示で**やめた**（試合ごとの画面の状態にする）。
 
 ### 12.1 データ（確かめた、2026-11-30）
 
 - `https://lolalytics.com/lol/{slug}/build/?lane={敵のレーン}&patch=7` で直近 7 日の同じページになる。中の形は今のパッチのときと同じ（`enemy` / `enemy_h` / ヘッダー）。ヘッダーの `patch` が `"7"` になる（今のパッチのときは `"16.23"` のような番号）。
 - 例: Jinx Bot の全レーンの試合数の合計は、今のパッチ（16.23 の途中）で約 124 万、7 日で約 61 万。
 
-### 12.2 設定と取得
+### 12.2 期間と取得
 
-- 設定 `counterPeriod: "patch" | "7d"`（既定 `"patch"`。LoLalytics の既定と同じ）。壊れた値は既定に戻す。
-- `"7d"` のときだけ URL に `&patch=7` を付ける。URL の形はこの 2 つだけ（`parseEnemyPageUrl` / `normalizeEnemyPageUrl` も `patch=7` だけを受ける。ほかの `patch=` は受けない）。覗く対象（裏のビューのビルドページの文書）は変えない。
-- キャッシュと要求のキーに期間を入れる（`敵の id|敵のレーン|期間`）。期間を切り替えたら、その期間の分（敵の数、最大 5 ページ）を取る。前の期間の結果は 30 分キャッシュに残るので、戻すときは取り直さない。
-- 解析: ヘッダーの `patch` が、`"7d"` なら `"7"`、`"patch"` なら `"7"` でないことを確かめる（違うページを読まないため）。
+- 期間は `"patch" | "7d"`（`CounterPeriod`。protocol）。**設定には保存しない**。renderer の試合ごとの状態（`useCounterPicks`）。
+- `"7d"` のときだけ URL に `&patch=7` を付ける。URL の形はこの 2 つだけ（`enemyPageUrl(slug, lane, period)`。`parseEnemyPageUrl` / `normalizeEnemyPageUrl` は `patch` が無いか `7` ちょうどのときだけ受け、ほかの `patch=`・複数の `patch` は断る。結果に `period` が入る）。覗く対象（裏のビューのビルドページの文書）は変えない。
+- キャッシュと要求のキーに期間を入れる（`counterKey(敵の id, 敵のレーン, 期間)` = `id|lane|period`）。`CounterRequest` は `period`（既定 `"patch"`）を持つ。期間を切り替えたら、その期間の分（敵の数、最大 5 ページ）を取る。前の期間の結果は 30 分キャッシュ（main も renderer も）に残るので、戻すときは取り直さない。
+- 解析: `parseEnemyPage(text, { championId, lane, period })` が、ヘッダーの `patch` が `"7d"` なら `"7"`、`"patch"` なら `"7"` でないことを確かめる（違うページを読まないため。違えば `header-mismatch`）。
+- **自動の切り替え（純関数）**: `nextCounterPeriod({ current, manual, tables })`（core）。`manual` か `current` が `"7d"` なら `current` のまま。`current` が `"patch"` で、`tables`（読めた `Patch` の表）のどれかが `isThinTable`（全レーンの試合数の合計が `COUNTER_THIN_GAMES` = 20,000 未満）なら `"7d"`。それ以外は `"patch"`。
+- **試合ごとの状態**: 試合は自動の `Patch` で始まる。自動のとき、薄い `Patch` の表が来たら一度だけ `7d` に切り替える（7d のページを取る。**取れるまでは `Patch` の行をそのまま見せる**。敵ごとに、その期間の表が読み込み中の間だけ、もう一方の期間の表を使う。空にちらつかない）。利用者がトグルを押したら `manual` になり、その試合の間はもう自動で切り替えない。新しい試合（`ws.seenEnemies` が空でなくなった後に空に戻る。今までの「新しい試合」の検出と同じ）で、自動の `Patch` に戻る。
 
 ### 12.3 表示
 
-- 見出しの行: `Counter`、期間の切り替え（小さな 2 つのボタン `Patch` / `7 days`。選ばれている方を強調。`aria-pressed`）、レーンの選択、⟳。幅 240px でも 1 行に収める（収まらなければ、期間のボタンを `P` / `7d` に縮める）。ホバー: `Patch: this patch only (LoLalytics default)` / `7 days: the last 7 days (more games right after a new patch)`。
-- **試合数が少ないときの案内**: `Patch` のとき、取れた敵の表のどれかが**薄い**（全レーンの試合数の合計が 20,000 未満。定数）なら、見出しの下に 1 行だけ小さく `Few games on this patch yet.` と、押すと `7 days` に切り替わるボタン `Use 7 days` を出す。`7 days` のときは出さない。パニックにならないよう、行は薄いデータのままでも出す（最低の試合数 100 で空になった行は、今までどおり `No counters found`）。
-- **VS の段を消す。** 敵ごとの状態は、各行の左の**対面の敵のアイコン**に出す（敵はどれか 1 つの行にいる）:
+- 見出しの行: `Counter`（`aria-label` も）、期間の切り替え（小さな 2 つのボタン `Patch` / `7d`。選ばれている方を強調。`aria-pressed`）、`⟳`。**レーンの選択は無い**。幅 240px でも 1 行に収める。ホバー: `Patch: this patch only (LoLalytics default)` / `7d: the last 7 days (more games right after a new patch)`。見出しのホバーの説明はそのまま。
+- **自分のレーン（YOU の行）は常に自動の予想**（`predictedLane(ws)`。手動の上書きは無い）。予想できないときは、どの行も強調せず、ほかには何も出さない（`Lane?` の表示は無い）。
+- **自動で 7d にしたときの案内**: 見出しの下に 1 行だけ小さく `Showing 7 days: few games on this patch yet.`（ボタンは無い。トグルがすぐ上にある）。利用者が選んだ後は出さない。パニックにならないよう、行は薄いデータのままでも出す（最低の試合数 100 で空になった行は、今までどおり `No counters found`）。
+- **VS の段を消す。** 敵ごとの状態は、各行の左の**対面の敵のアイコン**（22px）に出す（敵はどれか 1 つの行にいる）:
   - 読み込み中: アイコンを薄く + 小さなスピナー。
   - 失敗: 薄く + ⚠。クリックでその敵だけ取り直す。ホバー `Could not load counters for X. Click to retry.`
-- 見出しは `Counter`（`aria-label` も）。見出しのホバーの説明はそのまま。
 - 全部の敵が失敗したときだけ、今の `Could not load LoLalytics counters.` と ⟳。
-- 行の高さは変えない。
-- Settings の Counter picks カードにも、同じ期間の選択（ラジオ 2 つ）を置く（サイドバーと同じ設定）。
+- 行の高さは変えない。Settings の Counter picks カードに期間の選択は置かない（保存しないため）。
 
 ### 12.4 テスト
 
-- core: URL（`patch=7` の有無、ほかの `patch=` は受けない）、ヘッダーの `patch` と期間の照合、薄い表の判定（`isThinTable`、20,000）、設定 `counterPeriod` の読み方。
-- desktop: キャッシュのキーに期間が入る（期間を変えると要求が増え、戻すと増えない）。
-- Storybook: 期間の切り替え（`7 days` を選ぶと要求の期間が変わる）、薄いときの案内とボタン、行の敵のアイコンの状態（読み込み中・失敗とクリックでの取り直し）、VS の段が無いこと、見出しが `Counter`、幅 240px で見出しが 1 行。
-- Electron: `lolalytics-server.ts` が `patch=7` の要求に `patch: "7"` のページを返す。`7 days` に切り替える → `&patch=7` の要求が敵の数だけ、戻すと増えない。
+- core: URL（`patch=7` の有無、ほかの `patch=` は受けない）、ヘッダーの `patch` と期間の照合、`isThinTable`（20,000）、`nextCounterPeriod`（薄い表で 7d、手動は変えない、7d のまま）、`predictedLane`（手動なし）。
+- desktop: キャッシュのキーに期間が入る（`&patch=7` の別ページを開く、戻すと開かない、違う期間のページは `header-mismatch`）。
+- Storybook: 期間の切り替え（`7d` を押すと要求の期間が変わり、戻すと増えない）、薄いデータの自動の切り替えと案内、手動の `Patch` が続く、新しい試合で自動に戻る、行の敵のアイコンの状態（読み込み中・失敗とクリックでの取り直し）、VS の段とレーンの選択が無いこと、見出しが `Counter`、幅 240px / 300px で見出しと案内が 1 行。
+- Electron: `lolalytics-server.ts` が `patch=7` の要求に `patch: "7"` のページを返し、薄い `Patch` のページ（`counterThin`）も返す。薄い敵を足す → `&patch=7` の要求が敵の数だけ自動で続く（案内が出る）。手動で `Patch` に戻すと自動では切り替わらず、戻したり進めたりしても要求は増えない。
 
 ## 実装メモ（2026-11-30）
 
@@ -349,3 +350,10 @@ SUP —          [i][i]…                       ← 対面がまだいない
   - `classifyPaused` の counters scope は、main frame のビルドページの Document（`?lane=` あり、`/vs/` でない）だけを `counters` として読む。普通のビューの scope は同じページをルーン用に読む（counters には回さない）。`COUNTERS_PATTERNS` はビルドページの Document だけ。
   - renderer: `useCounterPicks` は `enemies`（`vs` の並び。loading / failed / ok と、その敵だけの `refresh`）と、5 行の `rows`（`opponentId`、`mine`、`ranking`）を返す。`pending`（取れた表が 0 で読み込み中がある）のときだけ行がスケルトン。`vs` の並びは見出しの下、行の左は `cp-lane-label`（`YOU` の札）と対面のアイコン。
   - テスト: core（`parseEnemyPage` の検査、レーンごとの点数、`classifyPaused` の両 scope）、desktop（`counters-core.test.ts` のキーと要求、`lolalytics-intercept.test.ts` の scope 分離）、Storybook の 5 行・1 体失敗・全部読み込み中・全部失敗・自分のレーン未定・240px、e2e、Electron（合成のビルドページ。敵 2 体で要求 2 件、counters ページと `q-data.json` は 0、レーン変更で増えない、敵の入れ替えで取り直す、設定 OFF）。
+
+- **改訂 3 の実装（§12、2026-11-30）**:
+  - 取り消し: `bd05541`（保存した表の選択）は `git revert` した。期間を設定に持つ案（`counterPeriod`）は一度実装したが、持ち主の指示（保存しない、試合ごと、薄いと自動で 7d）で外した。
+  - 期間: protocol に `CounterPeriod`（`COUNTER_PERIODS`）、`CounterRequest.period`（既定 `patch`）。core に `enemyPageUrl(slug, lane, period)`、`counterKey(id, lane, period)`、`counterRequests(ws, period)`、`COUNTER_THIN_GAMES` / `isThinTable` / `nextCounterPeriod`、`parseEnemyPage` の `expect.period`。`predictedLane(ws)` は手動の引数を消した。main（`counters-core.ts`）は要求の `period` で URL とキーを作る。ログは `failed <reason> <slug> <lane> <period>`。
+  - renderer: `useCounterPicks(ws, enabled, favorites, api)` が期間（`period`、`setPeriod` = 手動、`autoSwitched`）を持つ。レーンの手動の選択（`override`）と `Lane?`、`cp-vs` の段（`EnemyChip`）、`cp-lane` の選択は消した。行は `opponent`（対面の敵の状態と取り直し）を持ち、アイコンが状態を出す（`Opponent`）。見出し `Counter`、トグル `Patch` / `7d`（`.cp-period`）。
+  - 切り替えの途中: 敵の表が読み込み中の間だけ、もう一方の期間の表を使うので、7d の行が来るまで `Patch` の行が残る。
+  - テスト: core `counters.test.ts`（URL、キー、ヘッダー照合、`isThinTable`、`nextCounterPeriod`）、desktop `counters-core.test.ts`、Storybook（`AutoSwitched` / `AutoSwitchedNarrow` / `NewMatchResets` ほか）と e2e、Electron は合成サーバーの行を**そのレーンに適性のあるチャンピオン**（`lanes[lane] >= 1`）だけ・100 試合以上にした（`LANE_COUNTER` が各レーンの先頭）。薄いページは 1 レーン 30 行 × 100 試合。

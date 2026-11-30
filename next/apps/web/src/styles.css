@@ -2954,12 +2954,13 @@ code {
   font-weight: 600;
 }
 .cp-thin {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem;
   margin: 0 0 0.3rem;
-  font-size: 0.7rem;
+  padding: 0 0.2rem;
+  font-size: 0.6rem;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cp-warn {
   position: absolute;

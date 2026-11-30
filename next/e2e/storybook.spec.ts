@@ -1739,7 +1739,7 @@ test("Counter picks: thin Patch data switches to 7d by itself with a note; a man
   expect((await calls()).length).toBe(10);
   // The match ends (the seen enemies are gone) and a new one starts: automatic again, so it switches to 7d by itself.
   await page.getByRole("button", { name: "End match" }).click();
-  await expect(patchBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(section).toHaveCount(0); // no enemies: no section
   await page.getByRole("button", { name: "New match" }).click();
   await expect(sevenBtn).toHaveAttribute("aria-pressed", "true");
   await expect(section.getByTestId("cp-thin")).toBeVisible();
@@ -1754,7 +1754,8 @@ test("Counter picks: the thin-data note fits one calm line at 240px and 300px, a
     const head = await section.locator(".section-head").boundingBox();
     expect(head!.height, `${w}px header`).toBeLessThan(40);
     const note = await section.getByTestId("cp-thin").boundingBox();
-    expect(note!.height, `${w}px note`).toBeLessThan(24);
+    expect(note!.height, `${w}px note`).toBeLessThan(32); // one line
+    expect(await section.getByTestId("cp-thin").evaluate((el) => el.scrollWidth <= el.clientWidth), `${w}px note is not cut off`).toBe(true);
     await page.screenshot({ path: `${shotDir}counter-picks-thin-${w}.png` });
   }
 });
