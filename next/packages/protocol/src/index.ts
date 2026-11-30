@@ -310,6 +310,8 @@ export interface LolViewerBridge {
   readonly teams?: TeamsApi;
   /** Present only in the desktop app (and the mock bridges for stories): Rune import, M-044. */
   readonly runes?: RunesApi;
+  /** Present only in the desktop app (and the mock bridges for stories): Counter picks, M-047. */
+  readonly counters?: CountersApi;
 }
 
 /** Matchup rows the in-game overlay draws: champion ids in lane order (top, jungle, middle, bottom, support). */
@@ -890,3 +892,48 @@ export const SpellDataSchema = z.object({
   spells: z.record(z.string().regex(/^\d+$/), z.string().min(1)),
 });
 export type SpellData = z.infer<typeof SpellDataSchema>;
+
+// ── Counter picks (M-047) ──
+
+/** One row of a LoLalytics counters table: `championId` wins `vsWr` % (over `n` games) against the page's champion. */
+export const CounterRowSchema = z.strictObject({
+  championId: z.number().int().positive(),
+  vsWr: z.number().min(0).max(100),
+  n: z.number().int().min(0),
+  allWr: z.number().min(0).max(100),
+});
+export type CounterRow = z.infer<typeof CounterRowSchema>;
+export const COUNTER_ROWS_MAX = 300;
+/** What main hands to the renderer for one (enemy champion, enemy lane, my lane): never the page's own text. */
+export const CounterTableSchema = z.strictObject({
+  championId: z.number().int().positive(),
+  lane: LaneSchema,
+  vsLane: LaneSchema,
+  patch: z.string().max(32).nullable(),
+  rows: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+});
+export type CounterTable = z.infer<typeof CounterTableSchema>;
+
+/** `lane` is the page champion's lane (the enemy's), `vsLane` is the lane of the counter champions (mine). */
+export const CounterRequestSchema = z.strictObject({
+  championId: z.number().int().positive(),
+  lane: LaneSchema,
+  vsLane: LaneSchema,
+  force: z.boolean().optional(),
+});
+export type CounterRequest = z.infer<typeof CounterRequestSchema>;
+
+export const COUNTER_FAILURES = ["disabled", "invalid", "timeout", "http", "intercept-unavailable", "superseded", "too-large", "no-script", "bad-json", "bad-shape", "header-mismatch"] as const;
+export type CounterFailure = (typeof COUNTER_FAILURES)[number];
+export type CounterResult = { ok: true; table: CounterTable } | { ok: false; reason: CounterFailure };
+export const CounterResultSchema = z.union([
+  z.strictObject({ ok: z.literal(true), table: CounterTableSchema }),
+  z.strictObject({ ok: z.literal(false), reason: z.enum(COUNTER_FAILURES) }),
+]);
+
+export interface CountersApi {
+  /** One counters table. Main opens the page in a hidden view and reads what that view received (no direct fetch); cached 30 min. */
+  get(req: CounterRequest): Promise<CounterResult>;
+  /** Setting counterPicks. While false main refuses `get` and holds no hidden view. */
+  setEnabled(enabled: boolean): void;
+}

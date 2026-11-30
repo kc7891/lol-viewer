@@ -3,7 +3,8 @@
  * Stored by the renderer (localStorage, M-014); a broken value only resets that one item.
  */
 import { z } from "zod";
-import { isAllowedViewUrl, LaneSchema, OverlayPositionSchema, PROBE_PUUID_RE, type Lane, type OverlayPosition } from "@lol-viewer/protocol";
+import { getChampion } from "./champions.ts";
+import { isAllowedViewUrl, LANES, LaneSchema, OverlayPositionSchema, PROBE_PUUID_RE, type Lane, type OverlayPosition } from "@lol-viewer/protocol";
 
 /** Default URL templates (carried over from the legacy app's defaults). */
 export const DEFAULT_URL_TEMPLATES = {
@@ -99,6 +100,35 @@ export const SavedMatchupSchema = z.object({
 });
 export type SavedMatchup = z.infer<typeof SavedMatchupSchema>;
 
+/** Favorite picks (M-047): per lane, at most 10 champion ids, no duplicates. */
+export const FAVORITES_PER_LANE_MAX = 10;
+const FavoriteListSchema = z.array(z.number().int().positive()).max(FAVORITES_PER_LANE_MAX);
+export const FavoritePicksSchema = z.object({
+  top: FavoriteListSchema,
+  jungle: FavoriteListSchema,
+  middle: FavoriteListSchema,
+  bottom: FavoriteListSchema,
+  support: FavoriteListSchema,
+});
+export type FavoritePicks = Record<Lane, number[]>;
+export const emptyFavoritePicks = (): FavoritePicks => ({ top: [], jungle: [], middle: [], bottom: [], support: [] });
+
+/** Tolerant parse of `favoritePicks`: a broken lane is emptied on its own; unknown champions and duplicates are dropped; at most 10 a lane. */
+export function parseFavoritePicks(input: unknown): FavoritePicks {
+  const out = emptyFavoritePicks();
+  if (!isObject(input)) return out;
+  for (const lane of LANES) {
+    const v = input[lane];
+    if (!Array.isArray(v)) continue;
+    const ids: number[] = [];
+    for (const x of v) {
+      if (typeof x === "number" && Number.isInteger(x) && getChampion(x) && !ids.includes(x)) ids.push(x);
+    }
+    out[lane] = ids.slice(0, FAVORITES_PER_LANE_MAX);
+  }
+  return out;
+}
+
 export const SettingsSchema = z.object({
   urls: UrlTemplatesSchema.default({ ...DEFAULT_URL_TEMPLATES }),
   uiSize: UiSizeSchema.default("medium"),
@@ -109,6 +139,9 @@ export const SettingsSchema = z.object({
   overlayPosition: OverlayPositionSchema.default({ ...DEFAULT_OVERLAY_POSITION }),
   /** Rune import (M-044). Off by default: while off, main reads no LoLalytics page, writes nothing to the League Client and refuses runes:apply. */
   runeImport: z.boolean().default(false),
+  /** Counter picks (M-047). On by default; off: no hidden view, no page opened for it. */
+  counterPicks: z.boolean().default(true),
+  favoritePicks: FavoritePicksSchema.default(emptyFavoritePicks()),
   teamPlayers: z.record(z.string(), TeamPlayerPrefSchema).default({}),
   teams: TeamsSettingsSchema.default({ ...DEFAULT_TEAMS_SETTINGS }),
   teamRosters: z.array(SavedRosterSchema).max(ROSTERS_MAX).default([]),
@@ -124,6 +157,8 @@ export const DEFAULT_SETTINGS: Settings = {
   inGameOverlay: false,
   overlayPosition: { ...DEFAULT_OVERLAY_POSITION },
   runeImport: false,
+  counterPicks: true,
+  favoritePicks: emptyFavoritePicks(),
   teamPlayers: {},
   teams: { ...DEFAULT_TEAMS_SETTINGS },
   teamRosters: [],
@@ -310,6 +345,8 @@ export function parseSettings(input: unknown): Settings {
     inGameOverlay,
     overlayPosition,
     runeImport: typeof raw.runeImport === "boolean" ? raw.runeImport : DEFAULT_SETTINGS.runeImport,
+    counterPicks: typeof raw.counterPicks === "boolean" ? raw.counterPicks : DEFAULT_SETTINGS.counterPicks,
+    favoritePicks: parseFavoritePicks(raw.favoritePicks),
     teamPlayers: parseTeamPlayers(raw.teamPlayers),
     teams: parseTeamsSettings(raw.teams),
     teamRosters: parseTeamRosters(raw.teamRosters),

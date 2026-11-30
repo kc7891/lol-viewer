@@ -62,6 +62,7 @@ export type WorkspaceAction =
   | { type: "setMode"; id: number; mode: ViewerMode }
   | { type: "reopen"; id: number }
   | { type: "openPending"; championId: number }
+  | { type: "openCounterPick"; championId: number; lane: Lane; opponentId: number | null }
   | { type: "removePending"; championId: number }
   | { type: "swapRows"; side: Side; from: number; to: number }
   | { type: "openRow"; index: number }
@@ -311,6 +312,12 @@ export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Worksp
       const at = ws.viewers.some((v) => v.picked) ? 1 : 0;
       const viewers = [...ws.viewers.slice(0, at), viewer, ...ws.viewers.slice(at)];
       return { ...ws, viewers, nextId, pending: ws.pending.filter((id) => id !== action.championId) };
+    }
+    case "openCounterPick": {
+      if (!getChampion(action.championId) || !canAddViewer(ws)) return ws;
+      const { viewer, nextId } = newViewer(ws, { championId: action.championId, opponentId: action.opponentId, lane: action.lane, mode: "build", nav: 1 });
+      const at = ws.viewers.some((v) => v.picked) ? 1 : 0;
+      return { ...ws, viewers: [...ws.viewers.slice(0, at), viewer, ...ws.viewers.slice(at)], nextId };
     }
     case "removePending":
       return ws.pending.includes(action.championId)

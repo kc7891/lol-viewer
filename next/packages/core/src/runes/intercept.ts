@@ -3,6 +3,8 @@
  * event says, this decides. Everything that is not the main frame's LoLalytics build document, or a LoLalytics q-data.json,
  * is continued at once, unread.
  */
+import { COUNTER_LIMITS } from "../counters/parse.ts";
+import { normalizeCounterPageUrl } from "../counters/url.ts";
 import { LOLALYTICS_LIMITS } from "./lolalytics-state.ts";
 import { normalizeLolalyticsUrl, pageUrlOfQData } from "./url.ts";
 
@@ -18,15 +20,30 @@ export type PausedInfo = {
 export type PausedAction =
   | { action: "continue" } // not ours: continue at once, read nothing
   | { action: "status"; kind: "document"; pageUrl: string; http: number } // our main-frame document, not 200: record it, read nothing
-  | { action: "read"; kind: "document" | "q-data"; pageUrl: string; maxChars: number };
+  | { action: "read"; kind: "document" | "q-data"; pageUrl: string; maxChars: number }
+  // Counter picks' hidden view (M-047): only a counters document of the main frame, never anything else.
+  | { action: "status"; kind: "counters"; pageUrl: string; http: number }
+  | { action: "read"; kind: "counters"; pageUrl: string; maxChars: number };
+
+/** Which pages a view may have read: a normal view the build page and its q-data.json; the hidden Counter picks view the counters document. */
+export type PausedScope = "build" | "counters";
 
 const header = (p: PausedInfo, name: string): string | undefined => p.headers?.find((h) => h.name.toLowerCase() === name)?.value;
 
-export function classifyPaused(p: PausedInfo, mainFrameId: string): PausedAction {
+export function classifyPaused(p: PausedInfo, mainFrameId: string, scope: PausedScope = "build"): PausedAction {
   const CONTINUE: PausedAction = { action: "continue" };
   if (p.errorReason || p.status === undefined || (p.status >= 300 && p.status < 400)) return CONTINUE;
   const type = (header(p, "content-type") ?? "").toLowerCase();
   const length = Number(header(p, "content-length"));
+  if (scope === "counters") {
+    if (p.resourceType !== "Document" || p.frameId !== mainFrameId) return CONTINUE;
+    const pageUrl = normalizeCounterPageUrl(p.url);
+    if (!pageUrl) return CONTINUE;
+    if (p.status !== 200) return { action: "status", kind: "counters", pageUrl, http: p.status };
+    if (!type.startsWith("text/html")) return CONTINUE;
+    if (Number.isFinite(length) && length > COUNTER_LIMITS.documentChars * 4) return CONTINUE;
+    return { action: "read", kind: "counters", pageUrl, maxChars: COUNTER_LIMITS.documentChars };
+  }
   if (p.resourceType === "Document") {
     if (p.frameId !== mainFrameId) return CONTINUE;
     const pageUrl = normalizeLolalyticsUrl(p.url);
