@@ -1626,6 +1626,7 @@ test("Counter picks: one row per enemy, my lane opponent emphasized, favorites f
   const section = page.getByRole("region", { name: "Counter picks" });
   const rows = section.getByTestId("cp-row");
   await expect(rows).toHaveCount(5);
+  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(5);
   expect(await section.locator(".cp-row .cp-lane-label").allTextContents()).toEqual(["TOP", "JG", "MIDLANE", "BOT", "SUP"]);
   await expect(section.locator(".cp-row[data-mine]")).toHaveCount(1);
   await expect(section.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "middle");
@@ -1678,7 +1679,7 @@ test("Counter picks: a strip scrolls sideways and a click opens a Build viewer a
   const before = await viewers.count();
   await last.click();
   await expect(viewers).toHaveCount(before + 1);
-  await expect(viewers.last().getByRole("button", { name: "Opponent" })).toContainText(enemy!);
+  await expect(viewers.last().getByRole("button", { name: "Opponent", exact: true })).toContainText(enemy!);
 });
 
 test("Counter picks: choosing a lane fetches that lane's tables; Refresh asks again", async ({ page }) => {
