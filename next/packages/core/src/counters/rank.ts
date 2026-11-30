@@ -33,56 +33,17 @@ export function counterPicksActive(ws: Workspace): boolean {
   return !last.isAram && !(IN_GAME_PHASES as readonly string[]).includes(last.phase);
 }
 
-/** One page to ask for: the enemy `enemyId` playing `enemyLane`, with the win rates of its counters in lane `vsLane`. */
-export type CounterRequestSpec = { enemyId: number; enemyLane: Lane; vsLane: Lane; key: string };
+export type CounterRequestSpec = { enemyId: number; enemyLane: Lane; key: string };
 
-/** One lane's row in the section: that lane's enemy, and the pages its list is computed from. */
-export type CounterLanePlan = {
-  lane: Lane;
-  /** My predicted lane: the list uses every enemy (the lane opponent counts double). */
-  mine: boolean;
-  /** The enemy in this lane's row, or null (nobody yet: nothing to fetch). */
-  opponentId: number | null;
-  /** The keys of the tables this row's list is computed from (opponent first). Empty when there is no opponent. */
-  keys: string[];
-};
-export type CounterPlan = { lanes: CounterLanePlan[]; requests: CounterRequestSpec[] };
-
-/**
- * What to fetch for the all-lanes section (design 10.1), at most 9 pages. My lane: every enemy in the table against my lane
- * (the lane opponent first). Every other lane L: only that lane's enemy, `lane=L&vslane=L`. A lane with no enemy yet is skipped.
- * Order: my lane's opponent, my lane's other enemies, the other lanes' opponents in LANES order; no key twice.
- * `myLane` null: five opponent-only rows.
- */
-export function counterRequestsAllLanes(ws: Workspace, myLane: Lane | null): CounterPlan {
-  const requests: CounterRequestSpec[] = [];
-  const add = (enemyId: number, enemyLane: Lane, vsLane: Lane): string => {
-    const key = counterKey(enemyId, enemyLane, vsLane);
-    if (!requests.some((r) => r.key === key)) requests.push({ enemyId, enemyLane, vsLane, key });
-    return key;
-  };
-  const opponent = (lane: Lane): number | null => {
-    const id = ws.rows[LANES.indexOf(lane)]?.enemy ?? null;
-    return id != null && getChampion(id) ? id : null;
-  };
-  const mineKeys: string[] = [];
-  if (myLane) {
-    const opp = opponent(myLane);
-    if (opp != null) mineKeys.push(add(opp, myLane, myLane));
-    const seen = new Set<number>(opp != null ? [opp] : []);
-    ws.rows.forEach((r, i) => {
-      const id = r.enemy;
-      if (id == null || seen.has(id) || seen.size >= MAX_ENEMY_PICKS || !getChampion(id)) return;
-      seen.add(id);
-      mineKeys.push(add(id, LANES[i]!, myLane));
-    });
-  }
-  const lanes = LANES.map((lane): CounterLanePlan => {
-    const opponentId = opponent(lane);
-    if (lane === myLane) return { lane, mine: true, opponentId, keys: mineKeys };
-    return { lane, mine: false, opponentId, keys: opponentId != null ? [add(opponentId, lane, lane)] : [] };
+/** The enemies in the table (at most 5, row order), each with their row's lane, and the key of the table to ask for. */
+export function counterRequests(ws: Workspace, myLane: Lane): CounterRequestSpec[] {
+  const out: CounterRequestSpec[] = [];
+  ws.rows.forEach((r, i) => {
+    const id = r.enemy;
+    if (id == null || out.length >= MAX_ENEMY_PICKS || out.some((o) => o.enemyId === id) || !getChampion(id)) return;
+    out.push({ enemyId: id, enemyLane: LANES[i]!, key: counterKey(id, LANES[i]!, myLane) });
   });
-  return { lanes, requests };
+  return out;
 }
 
 /** The enemy in my lane's row (the lane opponent), or null. */

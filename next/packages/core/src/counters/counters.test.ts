@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { LANES, type CounterTable, type Lane, type MatchState } from "@lol-viewer/protocol";
+import { LANES, type CounterTable, type MatchState } from "@lol-viewer/protocol";
 import { initialWorkspace, workspaceReducer, type Workspace } from "../workspace.ts";
 import { classifyPaused, type PausedInfo } from "../runes/intercept.ts";
 import { parseSettings } from "../settings.ts";
-import { counterKey, counterPicksActive, counterRequestsAllLanes, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
+import { counterKey, counterPicksActive, counterRequests, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
 import { COUNTER_LIMITS, parseCounterPage } from "./parse.ts";
 import { counterObjs, counterQData, counterStateHtml, type CounterPageOpts } from "./test-helpers.ts";
 import { counterPageUrl, normalizeCounterPageUrl, parseCounterPageUrl } from "./url.ts";
@@ -167,38 +167,17 @@ describe("predictedLane", () => {
   });
 });
 
-describe("counterRequestsAllLanes / laneOpponentId / counterPicksActive", () => {
-  const specs = (ws: Workspace, lane: Lane | null) => counterRequestsAllLanes(ws, lane).requests.map((r) => [r.enemyId, r.enemyLane, r.vsLane]);
-  it("my lane: every enemy against my lane, the opponent first; the other lanes: only their opponent, in lane order", () => {
+describe("counterRequests / laneOpponentId / counterPicksActive", () => {
+  it("one request per enemy in the table, with the lane of its row", () => {
     const ws = withRows([{ enemy: 266 }, {}, { enemy: AHRI }, {}, { enemy: 9 }]);
-    const plan = counterRequestsAllLanes(ws, "middle");
-    expect(plan.requests.map((r) => r.key)).toEqual(["103|middle|middle", "266|top|middle", "9|support|middle", "266|top|top", "9|support|support"]);
-    expect(plan.lanes.map((l) => [l.lane, l.mine, l.opponentId, l.keys.length])).toEqual([
-      ["top", false, 266, 1],
-      ["jungle", false, null, 0],
-      ["middle", true, AHRI, 3],
-      ["bottom", false, null, 0],
-      ["support", false, 9, 1],
+    expect(counterRequests(ws, "middle")).toEqual([
+      { enemyId: 266, enemyLane: "top", key: counterKey(266, "top", "middle") },
+      { enemyId: AHRI, enemyLane: "middle", key: "103|middle|middle" },
+      { enemyId: 9, enemyLane: "support", key: "9|support|middle" },
     ]);
-    expect(plan.lanes[2]!.keys).toEqual(["103|middle|middle", "266|top|middle", "9|support|middle"]);
     expect(laneOpponentId(ws, "middle")).toBe(AHRI);
     expect(laneOpponentId(ws, "jungle")).toBeNull();
-    expect(counterRequestsAllLanes(withRows([]), "top")).toEqual({ lanes: expect.any(Array), requests: [] });
-  });
-  it("the lane opponent's table is shared between my row and its own lane, and a full table is at most 9 pages", () => {
-    const ws = withRows([{ enemy: 266 }, { enemy: 9 }, { enemy: AHRI }, { enemy: 1 }, { enemy: 2 }]);
-    const r = specs(ws, "top");
-    expect(r[0]).toEqual([266, "top", "top"]);
-    expect(r).toHaveLength(9);
-    expect(new Set(counterRequestsAllLanes(ws, "top").requests.map((x) => x.key)).size).toBe(9);
-    // Two enemies on Top and Mid, me on Top: three pages.
-    expect(specs(withRows([{ enemy: 266 }, {}, { enemy: AHRI }, {}, {}]), "top")).toEqual([[266, "top", "top"], [AHRI, "middle", "top"], [AHRI, "middle", "middle"]]);
-  });
-  it("no lane for me: opponent-only rows, each its own lane against itself", () => {
-    const ws = withRows([{ enemy: 266 }, {}, { enemy: AHRI }, {}, {}]);
-    const plan = counterRequestsAllLanes(ws, null);
-    expect(plan.requests.map((r) => r.key)).toEqual(["266|top|top", "103|middle|middle"]);
-    expect(plan.lanes.some((l) => l.mine)).toBe(false);
+    expect(counterRequests(withRows([]), "top")).toEqual([]);
   });
   it("is off in game and in ARAM", () => {
     expect(counterPicksActive(withRows([]))).toBe(true);
