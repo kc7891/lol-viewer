@@ -296,3 +296,11 @@ SUP —          [i][i]…                       ← 対面がまだいない
   - 帯（`Strip`）は、横スクロールで縦のホイールを横に送る（端まで行ったらページへ）、端のグラデーションは `data-left` / `data-right`。得意ピックの区切りは `.cp-divider`。背景色は `--cp-bg`（対面の行は薄い強調色）に合わせてグラデーションを描く。
   - 見出しのホバーは行ごとの意味に変えた。`Your picks` の行と、`counterFavorites` の「上位外」の使い方（今は帯の末尾）を変えた。
   - テスト: core に敵ごとの順位（15 件、除外、得意ピックの末尾・データ無しは null）、Storybook は Results / 240px / 480px / 敵 2 体 / 1 行だけ読み込み中・失敗 / 全部失敗 / レーン不明、e2e は帯が横にスクロールできること、スクロール後のクリックでその行の敵を対面にした Build ビューアが開くこと、右クリックで得意ピックが切り替わること、1280×800 で Cooldowns の下に収まること。
+
+- **改訂 2 の実装（§11、2026-11-30）**:
+  - 取得は敵ごとのビルドページ 1 枚。`counterRequests(ws)` は自分のレーンを取らず、キーは `counterKey(敵の id, 敵のレーン)`。protocol の `CounterRequest` から `vsLane` を消し、`CounterTable` は `rows: { top, jungle, middle, bottom, support }`（各 `{ championId, vsWr = 100 - wr, n }`、`allWr` は消した）。
+  - core: `parseCounterPage` / `counterPageUrl` / `parseCounterPageUrl` / `normalizeCounterPageUrl` と counters の Document パターンを消し、`parseEnemyPage`（`counters/parse.ts`）と `enemyPageUrl` / `parseEnemyPageUrl` / `normalizeEnemyPageUrl`（`counters/url.ts`。`/vs/` のページと `lane` 無しは断る）を足した。検査は、見出し（`cid`、`lane`、`counters` を持つ 1 つ）、`enemy` + `enemy_h` を持つ 1 つ、`enemy_h` が `id, wr, d1, d2, pr`、`enemy` のキーがちょうど 5 レーン、行は数 6 個、レーンごと 400 行まで（超えたら `bad-shape`）、出力は 1 レーン 300 行まで。行の不正は 1 行ずつ捨てる。文字数・`objs`・メンバーの上限は `LOLALYTICS_LIMITS` と同じ。文字列（列の名前）は `objs` への参照として読む（合成 fixture と同じ。本物で列の名前が参照でなく直に入っている形なら `bad-shape` になるので、本物での確認が要る）。
+  - `rankCounterPicks` は `lane` を取り、各表の `rows[lane]` を使う。分母は、取れた表の重みの合計（失敗・読み込み中の敵は入れない）。
+  - `classifyPaused` の counters scope は、main frame のビルドページの Document（`?lane=` あり、`/vs/` でない）だけを `counters` として読む。普通のビューの scope は同じページをルーン用に読む（counters には回さない）。`COUNTERS_PATTERNS` はビルドページの Document だけ。
+  - renderer: `useCounterPicks` は `enemies`（`vs` の並び。loading / failed / ok と、その敵だけの `refresh`）と、5 行の `rows`（`opponentId`、`mine`、`ranking`）を返す。`pending`（取れた表が 0 で読み込み中がある）のときだけ行がスケルトン。`vs` の並びは見出しの下、行の左は `cp-lane-label`（`YOU` の札）と対面のアイコン。
+  - テスト: core（`parseEnemyPage` の検査、レーンごとの点数、`classifyPaused` の両 scope）、desktop（`counters-core.test.ts` のキーと要求、`lolalytics-intercept.test.ts` の scope 分離）、Storybook の 5 行・1 体失敗・全部読み込み中・全部失敗・自分のレーン未定・240px、e2e、Electron（合成のビルドページ。敵 2 体で要求 2 件、counters ページと `q-data.json` は 0、レーン変更で増えない、敵の入れ替えで取り直す、設定 OFF）。

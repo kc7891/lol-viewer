@@ -1626,7 +1626,7 @@ test("Counter picks: five lane rows, my lane emphasized (YOU), favorites framed 
   const section = page.getByRole("region", { name: "Counter picks" });
   const rows = section.getByTestId("cp-row");
   await expect(rows).toHaveCount(5);
-  await expect(section.locator(".counter-picks:not([data-loading])")).toBeVisible();
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
   expect(await section.locator(".cp-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-lane")))).toEqual(["top", "jungle", "middle", "bottom", "support"]);
   expect(await section.locator(".cp-row .cp-lane-label").allTextContents()).toEqual(["TOP", "JG", "MIDYOU", "BOT", "SUP"]);
   await expect(section.locator(".cp-row[data-mine]")).toHaveCount(1);
