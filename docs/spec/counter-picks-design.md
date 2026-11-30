@@ -233,3 +233,10 @@ SUP [Leona] ⚠  Could not load ⟳
   - レーンの選択: ブラウザの素の `<select>` が明るい灰色で浮いていたので、アプリの色（`--bg-3`、`--line-strong` の枠）に合わせた。
   - 分かりにくさ: そのレーンの得意ピックがまだ無いとき、リストの下に `Right-click a champion to mark it as your pick.` を出す。見出しのホバーで、数字の意味（敵への勝率の差の平均、% ポイント、対面は 2 倍）を説明する。
 - **未確認**: 本物の LoLalytics のページの `qwik/json` の形（設計の調査 2026-11-30 のとおりと想定）、裏のビューでのページの読み込み（広告、Cloudflare、サービスワーカー）、本物の League Client の champ select での予想レーン。
+
+- **敵ごとに 1 行（§10 の実装、2026-11-30）**:
+  - 全レーン案のコミット（`2a58059`）は `git revert` で取り消し、取得は `counterRequests(ws, myLane)`、待ち行列の上限は 10 に戻した。`rankCounterPicks` の使い方だけ変えた（敵 1 体の表を 1 つ渡す。関数は変更なし。複数の表の平均もテストと一緒に残してある）。
+  - `useCounterPicks` は `rows: CounterRow[]`（`enemyId`、`lane`、`mine`、`state` loading / failed / ok、`ranking`、`refresh`）を返す。行の `⟳` はその敵のキーだけ `force` で取り直す。`allFailed` は行があり、取得中でなく、全部失敗のとき。レーンが決まらないときは行は空で `Pick a lane to see counters.`。
+  - 帯（`Strip`）は、横スクロールで縦のホイールを横に送る（端まで行ったらページへ）、端のグラデーションは `data-left` / `data-right`。得意ピックの区切りは `.cp-divider`。背景色は `--cp-bg`（対面の行は薄い強調色）に合わせてグラデーションを描く。
+  - 見出しのホバーは行ごとの意味に変えた。`Your picks` の行と、`counterFavorites` の「上位外」の使い方（今は帯の末尾）を変えた。
+  - テスト: core に敵ごとの順位（15 件、除外、得意ピックの末尾・データ無しは null）、Storybook は Results / 240px / 480px / 敵 2 体 / 1 行だけ読み込み中・失敗 / 全部失敗 / レーン不明、e2e は帯が横にスクロールできること、スクロール後のクリックでその行の敵を対面にした Build ビューアが開くこと、右クリックで得意ピックが切り替わること、1280×800 で Cooldowns の下に収まること。
