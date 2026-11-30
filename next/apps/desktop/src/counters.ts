@@ -6,8 +6,8 @@
  * session.fetch, no net.fetch, no q-data.json. While the setting counterPicks is off there is no view and no debugger, and
  * counters:get answers "disabled". Every IPC call comes from our own window only and is checked with the protocol's schemas.
  */
-import { ipcMain, shell, WebContentsView } from "electron";
-import { parseEnemyPageUrl } from "@lol-viewer/core";
+import { ipcMain, WebContentsView } from "electron";
+import { normalizeEnemyPageUrl } from "@lol-viewer/core";
 import type { CounterResult } from "@lol-viewer/protocol";
 import { CountersController } from "./counters-core.ts";
 import { log } from "./log.ts";
@@ -45,10 +45,8 @@ export function setupCounters({ fromApp, partition }: CountersSetup) {
     });
     const wc = v.webContents;
     wc.setAudioMuted(true);
-    wc.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith("https://")) void shell.openExternal(url);
-      return { action: "deny" };
-    });
+    // Nobody looks at this view: a popup it asks for (an ad, a script) is refused and NOT opened in the user's browser.
+    wc.setWindowOpenHandler(() => ({ action: "deny" }));
     // The hidden view only ever shows the page it was asked to open (and LoLalytics redirects of it).
     const guard = (ev: Electron.Event, url: string) => {
       if (!isLolalyticsUrl(url)) ev.preventDefault();
@@ -69,7 +67,7 @@ export function setupCounters({ fromApp, partition }: CountersSetup) {
     },
     open(url) {
       // Only the fixed enemy build-page URL shape is ever loaded (re-checked here, whatever the controller says).
-      if (!view || view.webContents.isDestroyed() || !parseEnemyPageUrl(url)) return;
+      if (!view || view.webContents.isDestroyed() || normalizeEnemyPageUrl(url) !== url) return; // canonical form only: no extra query
       void view.webContents.loadURL(url).catch(() => {
         /* reported through did-fail-load */
       });

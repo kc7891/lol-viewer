@@ -3072,12 +3072,15 @@ code {
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  /* No standard scrollbar-width / scrollbar-color here: in Chromium 121+ they override the ::-webkit-scrollbar rules below and
+     bring back the native bar with arrow buttons (it showed in Electron under every row). */
   padding-bottom: 0.15rem;
 }
 .cp-strip::-webkit-scrollbar {
-  height: 5px;
+  height: 4px;
+}
+.cp-strip::-webkit-scrollbar-button {
+  display: none;
 }
 .cp-strip::-webkit-scrollbar-thumb {
   background: var(--line-strong);
