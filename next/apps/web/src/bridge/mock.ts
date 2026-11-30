@@ -75,18 +75,23 @@ export function mockRunes(status: RunesStatus = MOCK_RUNES_STATUS, result: RuneA
 }
 
 /**
- * A synthetic counters table for the mock bridges (M-047): every champion has a row, with win rates and game counts made from a
- * fixed formula of the three ids (no data from anywhere), so stories and screenshots are the same every time.
+ * A synthetic enemy table for the mock bridges (M-047): in every lane every champion has a row, with win rates and game counts
+ * made from a fixed formula of the ids (no data from anywhere), so stories and screenshots are the same every time.
  */
-export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane" | "vsLane">): CounterTable {
-  const seed = req.championId * 31 + LANES.indexOf(req.lane) * 7 + LANES.indexOf(req.vsLane) * 13;
-  const rows = CHAMPIONS.filter((c) => c.id !== req.championId).map((c) => {
-    const h = (c.id * 2654435761 + seed * 40503) >>> 0;
-    const vsWr = 44 + ((h >>> 3) % 1900) / 100; // 44.00 - 62.99
-    const n = 20 + ((h >>> 11) % 600);
-    return { championId: c.id, vsWr, n, allWr: 50 };
-  });
-  return { championId: req.championId, lane: req.lane, vsLane: req.vsLane, patch: "16.23", rows: rows.slice(0, 300) };
+export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane">): CounterTable {
+  const rows = {} as CounterTable["rows"];
+  for (const lane of LANES) {
+    const seed = req.championId * 31 + LANES.indexOf(req.lane) * 7 + LANES.indexOf(lane) * 13;
+    rows[lane] = CHAMPIONS.filter((c) => c.id !== req.championId)
+      .map((c) => {
+        const h = (c.id * 2654435761 + seed * 40503) >>> 0;
+        const vsWr = 44 + ((h >>> 3) % 1900) / 100; // 44.00 - 62.99
+        const n = 20 + ((h >>> 11) % 600);
+        return { championId: c.id, vsWr, n };
+      })
+      .slice(0, 300);
+  }
+  return { championId: req.championId, lane: req.lane, patch: "16.23", rows };
 }
 
 /**

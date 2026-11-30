@@ -36,11 +36,11 @@ export const ChampSelectStarted: Story = story({ scene: scenes.champSelectStart 
 export const ChampSelectPartial: Story = story({ scene: scenes.champSelectPartial });
 /** 10 champions placed, picked viewers for my pick, every enemy waiting under Enemy picks. */
 export const ChampSelectComplete: Story = story({ scene: scenes.champSelectComplete });
-/** Champ select with the desktop Counter picks API: the sidebar has one row per enemy with the counters to them for my lane (Mid); the Mid opponent's row is emphasized, favorite picks are framed (one is after the divider at the end of the row). */
+/** Champ select with the desktop Counter picks API: the sidebar has five lane rows (TOP to SUP) with the counters to the enemies; my lane (Mid) is emphasized (YOU), favorite picks of Mid and Jungle are framed (one of each is after the divider at the end of its row). */
 export const ChampSelectCounterPicks: Story = story({
   scene: scenes.champSelectComplete,
   counters: true,
-  settings: { ...DEFAULT_SETTINGS, favoritePicks: { ...DEFAULT_SETTINGS.favoritePicks, middle: counterFavorites(scenes.champSelectComplete, "middle").all } },
+  settings: { ...DEFAULT_SETTINGS, favoritePicks: { ...DEFAULT_SETTINGS.favoritePicks, middle: counterFavorites(scenes.champSelectComplete, "middle").all, jungle: counterFavorites(scenes.champSelectComplete, "jungle").all } },
 });
 export const InGame: Story = story({ scene: scenes.inGame });
 /** Mid game: enemies on their real lanes, gold / level differences, cooldowns on my lane opponent. */

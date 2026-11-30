@@ -9,8 +9,8 @@ import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CHAMPIONS, getChampionBySlug } from "../packages/core/src/index.ts";
-import { counterStateHtml } from "../packages/core/src/counters/test-helpers.ts";
-import { LaneSchema } from "../packages/protocol/src/index.ts";
+import { enemyStateHtml, type EnemyRowSpec } from "../packages/core/src/counters/test-helpers.ts";
+import { LANES, LaneSchema, type Lane } from "../packages/protocol/src/index.ts";
 import { AD_FRAME_HTML, qData, stateHtml, withAdFrame, withoutState } from "../packages/core/src/runes/test-helpers.ts";
 
 const tls = (name: string) => readFileSync(fileURLToPath(new URL(`./fixtures/tls/${name}`, import.meta.url)));
@@ -26,26 +26,35 @@ export type LolalyticsServer = {
   pages: { aatrox: () => string; darius: () => string };
   /** How many times each path was requested (without the query). */
   hits: Map<string, number>;
-  /** Every counters document that was requested, as `/lol/<slug>/counters/?<query>` in order (M-047). */
+  /** Every enemy build page that was requested (any slug but aatrox / darius), as `/lol/<slug>/build/?<query>` in order (M-047). */
   counterHits: string[];
-  /** Slugs whose counters page answers 503 (M-047). */
+  /** Every counters page (the old `/counters/` path) that was requested: the app must never ask for one (M-047). */
+  oldCounterHits: string[];
+  /** Slugs whose enemy build page answers 503 (M-047). */
   counterFail: Set<string>;
   close(): Promise<void>;
 };
 
-/** The synthetic counters rows of the E2E: Fiddlesticks (9) is the best counter to everything, the rest follow from a fixed formula. */
-function counterRows(pageId: number) {
-  return CHAMPIONS.filter((c) => c.id !== pageId).map((c) => ({
-    cid: c.id,
-    vsWr: c.id === 9 ? 64 : 44 + ((c.id * 7 + pageId) % 16),
-    n: c.id === 9 ? 500 : 60 + ((c.id * 13) % 300),
-    allWr: 50,
-  }));
+/**
+ * The synthetic `enemy` rows of an enemy build page (M-047): `wr` is the PAGE champion's win rate against the row's champion.
+ * Fiddlesticks (9) beats every page champion in every lane (wr 36 = it wins 64); the rest follow from a fixed formula.
+ */
+function enemyRows(pageId: number): Partial<Record<Lane, EnemyRowSpec[]>> {
+  const rows: Partial<Record<Lane, EnemyRowSpec[]>> = {};
+  LANES.forEach((lane, li) => {
+    rows[lane] = CHAMPIONS.filter((c) => c.id !== pageId).map((c) => ({
+      id: c.id,
+      wr: c.id === 9 ? 36 : 100 - (44 + ((c.id * 7 + pageId + li * 3) % 16)),
+      n: c.id === 9 ? 500 : 60 + ((c.id * 13) % 300),
+    }));
+  });
+  return rows;
 }
 
 export async function startLolalyticsServer(): Promise<LolalyticsServer> {
   const hits = new Map<string, number>();
   const counterHits: string[] = [];
+  const oldCounterHits: string[] = [];
   const counterFail = new Set<string>();
   const pages = {
     /** With an ad iframe that reloads itself every second: it must not move the Runes row. */
@@ -68,15 +77,19 @@ export async function startLolalyticsServer(): Promise<LolalyticsServer> {
       const lane = u.searchParams.get("lane") ?? "jungle";
       return send("application/json", qData({ lane, mutate: (o) => void (o[Number.parseInt("k", 36)] = 12) }));
     }
-    const counters = /^\/lol\/([a-z0-9]+)\/counters\/$/.exec(u.pathname);
-    if (counters) {
+    if (/^\/lol\/[a-z0-9]+\/counters\/$/.test(u.pathname)) {
+      oldCounterHits.push(u.pathname + u.search);
+      return send("text/plain", "not found", 404);
+    }
+    // Any other champion's build page: the enemy build page of the Counter picks hidden view (and of a viewer opened for it).
+    const enemy = /^\/lol\/([a-z0-9]+)\/build\/$/.exec(u.pathname);
+    if (enemy) {
       counterHits.push(u.pathname + u.search);
-      const champion = getChampionBySlug(counters[1]!);
+      const champion = getChampionBySlug(enemy[1]!);
       const lane = LaneSchema.safeParse(u.searchParams.get("lane"));
-      const vsLane = LaneSchema.safeParse(u.searchParams.get("vslane"));
-      if (counterFail.has(counters[1]!)) return send("text/html; charset=utf-8", "unavailable", 503);
-      if (!champion || !lane.success || !vsLane.success) return send("text/plain", "not found", 404);
-      return send("text/html; charset=utf-8", counterStateHtml({ championId: champion.id, lane: lane.data, vsLane: vsLane.data, rows: counterRows(champion.id) }));
+      if (counterFail.has(enemy[1]!)) return send("text/html; charset=utf-8", "unavailable", 503);
+      if (!champion || !lane.success) return send("text/plain", "not found", 404);
+      return send("text/html; charset=utf-8", enemyStateHtml({ championId: champion.id, lane: lane.data, rows: enemyRows(champion.id) }));
     }
     return send("text/plain", "not found", 404);
   });
@@ -86,6 +99,7 @@ export async function startLolalyticsServer(): Promise<LolalyticsServer> {
     pages,
     hits,
     counterHits,
+    oldCounterHits,
     counterFail,
     close: () => new Promise((r) => srv.close(() => r())),
   };

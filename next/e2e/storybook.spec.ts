@@ -1621,23 +1621,33 @@ test("Settings: Rune import is off by default, says what it does, and the switch
   await expect(page.getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" })).toBeChecked();
 });
 
-test("Counter picks: one row per enemy, my lane opponent emphasized, favorites framed; right-click toggles a favorite", async ({ page }) => {
+test("Counter picks: five lane rows, my lane emphasized (YOU), favorites framed per lane; right-click toggles the row's lane favorite", async ({ page }) => {
   await open(page, "screens-app--champ-select-counter-picks");
   const section = page.getByRole("region", { name: "Counter picks" });
   const rows = section.getByTestId("cp-row");
   await expect(rows).toHaveCount(5);
-  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(5);
-  expect(await section.locator(".cp-row .cp-lane-label").allTextContents()).toEqual(["TOP", "JG", "MIDLANE", "BOT", "SUP"]);
+  await expect(section.locator(".counter-picks:not([data-loading])")).toBeVisible();
+  expect(await section.locator(".cp-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-lane")))).toEqual(["top", "jungle", "middle", "bottom", "support"]);
+  expect(await section.locator(".cp-row .cp-lane-label").allTextContents()).toEqual(["TOP", "JG", "MIDYOU", "BOT", "SUP"]);
   await expect(section.locator(".cp-row[data-mine]")).toHaveCount(1);
   await expect(section.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "middle");
-  await expect(section.locator(".cp-row .cp-enemy")).toHaveCount(5);
-  // Every row is one strip of at most 15 counters (+ my favorites that did not make it, after the divider).
+  await expect(section.locator(".cp-row .you")).toHaveCount(1);
+  await expect(section.locator(".cp-row .cp-enemy")).toHaveCount(5); // every lane has an enemy in this scene
+  await expect(section.locator(".cp-vs-chip")).toHaveCount(5);
+  // The emphasized row has a different background from the others.
+  const bg = (sel: string) => section.locator(sel).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg(".cp-row[data-lane='middle']")).not.toBe(await bg(".cp-row[data-lane='top']"));
+  // Every row is one strip of at most 15 counters (+ that lane's favorites that did not make it, after the divider).
   for (const lane of ["top", "jungle", "middle", "bottom", "support"]) {
     const n = await section.locator(`.cp-row[data-lane="${lane}"] .cp-strip .cp-icon`).count();
     expect(n).toBeGreaterThanOrEqual(15);
     expect(n).toBeLessThanOrEqual(18);
   }
-  await expect(section.locator(".cp-row .cp-divider")).not.toHaveCount(0);
+  await expect(section.locator(".cp-row[data-lane='middle'] .cp-divider")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-lane='jungle'] .cp-divider")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-lane='top'] .cp-divider")).toHaveCount(0);
+  await expect(section.locator(".cp-row[data-lane='top'] .cp-icon[data-fav]")).toHaveCount(0); // no Top favorites
+  await expect(section.locator(".cp-row[data-lane='middle'] .cp-icon[data-fav]")).toHaveCount(3);
   await expect(section.locator(".cp-yours")).toHaveCount(0);
   await expect(section.getByLabel("Lane for counter picks")).toHaveValue("auto");
   await section.scrollIntoViewIfNeeded();
@@ -1649,16 +1659,17 @@ test("Counter picks: one row per enemy, my lane opponent emphasized, favorites f
   const ring = await section.locator(".cp-icon[data-fav] .champ-icon").first().evaluate((el) => getComputedStyle(el).boxShadow);
   expect(ring).toContain("rgb(255, 200, 61)");
   await expect(section.locator(".cp-icon[data-fav] .cp-star").first()).toBeVisible();
-  // Right-click: add to favorites (frames appear in every row that shows it), again: remove.
+  // Right-click in the Top row: that lane's favorite (the frame shows in Top only), again: remove.
   const target = section.locator(".cp-row[data-lane='top'] .cp-icon:not([data-fav])").first();
   const id = await target.getAttribute("data-cp-id");
   await target.click({ button: "right" });
-  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`).first()).toBeVisible();
+  await expect(section.locator(`.cp-row[data-lane='top'] .cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(1);
+  await expect(section.locator(`.cp-row[data-lane='middle'] .cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
   await section.locator(`.cp-row[data-lane='top'] .cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
   await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
 });
 
-test("Counter picks: a strip scrolls sideways and a click opens a Build viewer against that row's enemy", async ({ page }) => {
+test("Counter picks: a strip scrolls sideways and a click opens a Build viewer in the row's lane against the row's enemy", async ({ page }) => {
   await open(page, "screens-app--champ-select-counter-picks");
   const section = page.getByRole("region", { name: "Counter picks" });
   const row = section.locator(".cp-row[data-lane='jungle']");
@@ -1671,18 +1682,19 @@ test("Counter picks: a strip scrolls sideways and a click opens a Build viewer a
   await page.mouse.wheel(0, 300);
   await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   await expect(row.locator(".cp-strip-wrap[data-left]")).toHaveCount(1);
-  // A click on an icon at the end of the strip (after scrolling) opens a Build viewer: Jungle enemy as the opponent.
-  const enemy = await row.locator(".cp-enemy").getAttribute("title");
+  // A click on an icon at the end of the strip (after scrolling): a Build viewer in Jungle, the Jungle enemy as the opponent (even though I am Mid).
+  const enemy = (await row.locator(".cp-enemy").getAttribute("title"))!.split(" — ")[0]!;
   const last = strip.locator(".cp-icon").last();
   await last.scrollIntoViewIfNeeded();
   const viewers = page.locator(".viewer-pane");
   const before = await viewers.count();
   await last.click();
   await expect(viewers).toHaveCount(before + 1);
-  await expect(viewers.last().getByRole("button", { name: "Opponent", exact: true })).toContainText(enemy!);
+  await expect(viewers.last().getByRole("button", { name: "Opponent", exact: true })).toContainText(enemy);
+  await expect(viewers.last().getByRole("button", { name: "Lane", exact: true })).toContainText("Jungle");
 });
 
-test("Counter picks: choosing a lane fetches that lane's tables; Refresh asks again", async ({ page }) => {
+test("Counter picks: choosing a lane only moves the YOU emphasis; Refresh asks again", async ({ page }) => {
   await open(page, "screens-app--champ-select-counter-picks");
   const section = page.getByRole("region", { name: "Counter picks" });
   const top = section.locator(".cp-row[data-lane='top'] .cp-icon");
@@ -1690,43 +1702,58 @@ test("Counter picks: choosing a lane fetches that lane's tables; Refresh asks ag
   const first = await top.first().getAttribute("data-cp-id");
   await section.getByLabel("Lane for counter picks").selectOption("top");
   await expect(section.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "top");
-  await expect(section.locator(".counter-picks:not([data-loading])").or(section.locator(".cp-row .cp-icon").first())).toBeVisible();
-  await expect.poll(() => section.locator(".cp-row[data-lane='top'] .cp-icon").first().getAttribute("data-cp-id")).not.toBe(first);
+  await expect(section.locator(".cp-row .you")).toHaveCount(1);
+  // Nothing was fetched: every row is still ready, the lists are the same.
+  await expect(section.locator(".counter-picks[data-loading]")).toHaveCount(0);
+  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(5);
+  expect(await top.first().getAttribute("data-cp-id")).toBe(first);
   await section.getByRole("button", { name: "Refresh counter picks" }).click();
   await expect(section.locator(".cp-row .cp-icon").first()).toBeVisible();
 });
 
-test("Counter picks: one failed enemy's row says so and retries on its own; the other rows stay", async ({ page }) => {
+test("Counter picks: a failed enemy is dimmed with a warning in the vs strip and retries on its own; the rows stay", async ({ page }) => {
   await open(page, "components-counterpicks--one-enemy-failed");
   const section = page.getByRole("region", { name: "Counter picks" });
-  await expect(section.locator(".cp-row[data-state='failed']")).toHaveCount(1);
-  await expect(section.locator(".cp-row[data-state='failed']")).toHaveAttribute("data-lane", "middle");
-  await expect(section.locator(".cp-row[data-state='failed']").getByText("Could not load")).toBeVisible();
-  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(4);
+  await expect(section.locator(".cp-vs-chip[data-status='failed']")).toHaveCount(1);
+  await expect(section.locator(".cp-vs-chip[data-status='failed'] .cp-warn")).toHaveCount(1);
+  await expect(section.locator(".cp-vs-chip[data-status='ok']")).toHaveCount(4);
+  await expect(section.getByTestId("cp-row")).toHaveCount(5);
   await expect(section.getByText("Could not load LoLalytics counters.")).toHaveCount(0);
-  await expect(section.getByRole("button", { name: /Retry counters to/ })).toBeVisible();
+  await expect(section.locator(".cp-row .cp-icon").first()).toBeVisible();
+  await expect(section.getByRole("button", { name: /Could not load Zed: retry/ })).toBeVisible();
 });
 
-test("Counter picks: one loading row, one failed row, two enemies, and a narrow sidebar", async ({ page }) => {
-  await open(page, "components-counterpicks--one-row-loading");
-  await expect(page.locator(".cp-row[data-state='loading'] .cp-skeleton")).toHaveCount(6);
-  await expect(page.locator(".cp-row[data-state='ok']")).toHaveCount(4);
-  await open(page, "components-counterpicks--one-row-failed");
-  await expect(page.locator(".cp-row[data-state='failed']")).toHaveCount(1);
+test("Counter picks: loading, one enemy loading, all failed, two enemies, no lane, and narrow / wide sidebars", async ({ page }) => {
+  await open(page, "components-counterpicks--loading");
+  await expect(page.locator(".cp-row[data-state='loading'] .cp-skeleton")).toHaveCount(30);
+  await open(page, "components-counterpicks--one-enemy-loading");
+  await expect(page.locator(".cp-vs-chip[data-status='loading']")).toHaveCount(1);
+  await expect(page.locator(".cp-row .cp-skeleton")).toHaveCount(0);
+  await expect(page.locator(".cp-row .cp-icon").first()).toBeVisible();
+  await open(page, "components-counterpicks--one-enemy-failed-model");
+  await expect(page.locator(".cp-vs-chip[data-status='failed']")).toHaveCount(1);
   await open(page, "components-counterpicks--all-failed");
   await expect(page.getByText("Could not load LoLalytics counters.")).toBeVisible();
+  await expect(page.getByTestId("cp-row")).toHaveCount(0);
+  await expect(page.locator(".cp-vs-chip[data-status='failed']")).toHaveCount(5);
   await open(page, "components-counterpicks--two-enemies");
-  await expect(page.getByTestId("cp-row")).toHaveCount(2);
+  await expect(page.getByTestId("cp-row")).toHaveCount(5);
+  await expect(page.locator(".cp-enemy-none")).toHaveCount(3);
+  await expect(page.locator(".cp-vs-chip")).toHaveCount(2);
   for (const id of ["results-narrow", "results", "results-wide"]) {
     await open(page, `components-counterpicks--${id}`);
+    await expect(page.getByTestId("cp-row")).toHaveCount(5);
     for (const strip of await page.getByTestId("cp-strip").all()) {
       const h = await strip.evaluate((el) => el.getBoundingClientRect().height);
       expect(h).toBeLessThan(60); // never wraps to a second line
     }
   }
   await open(page, "components-counterpicks--no-lane");
-  await expect(page.getByText("Pick a lane to see counters.")).toBeVisible();
-  await expect(page.getByTestId("cp-row")).toHaveCount(0);
+  await expect(page.getByTestId("cp-row")).toHaveCount(5);
+  await expect(page.locator(".cp-row[data-mine]")).toHaveCount(0);
+  await expect(page.getByText("Lane?")).toBeVisible();
+  await open(page, "components-counterpicks--manual-lane");
+  await expect(page.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "jungle");
 });
 
 test("Settings: favorite picks are added by search and removed with a click, and the switch is on by default", async ({ page }) => {

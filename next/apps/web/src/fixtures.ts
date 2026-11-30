@@ -10,6 +10,7 @@ import {
   initialDetectorState,
   initialMatchState,
   initialWorkspace,
+  laneOpponentId,
   MAX_VIEWERS,
   normalizeLolalyticsUrl,
   rankCounterPicks,
@@ -25,9 +26,9 @@ import {
   type Workspace,
   type WorkspaceAction,
 } from "@lol-viewer/core";
-import type { Lane, LcuEvent, MatchState, RunesPageStatus, RunesStatus, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
+import { LANES, type CounterTable, type Lane, type LcuEvent, type MatchState, type RunesPageStatus, type RunesStatus, type RuneApplyResult, type UpdateStatus, type ViewStatus } from "@lol-viewer/protocol";
 import { mockCounterTable } from "./bridge/mock.ts";
-import type { CounterPicksModel, CounterRow, RowState } from "./state/counters.ts";
+import type { CounterEnemy, CounterLaneRow, CounterPicksModel, EnemyState } from "./state/counters.ts";
 import stateHtml from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build.state.html?raw";
 import scenarioText from "../../../scenarios/ranked-two-matches.jsonl?raw";
 import liveText from "../../../scenarios/live-ingame.jsonl?raw";
@@ -291,43 +292,40 @@ const counterIds = (scene: Scene) => ({
   allyIds: scene.ws.rows.flatMap((r) => (r.ally != null ? [r.ally] : [])),
 });
 
+/** The mock tables of the enemies in a scene (the real request list, the real ranking input). */
+const mockTables = (scene: Scene): CounterTable[] => counterRequests(scene.ws).map((r) => mockCounterTable({ championId: r.enemyId, lane: r.enemyLane }));
+
 /**
- * Favorite picks for the Counter picks stories (M-047): from the mock table of my lane opponent, the 2nd and 5th counters (framed
- * in that row) and one champion beyond the top 15 (after the divider at the end of that row). Same every time.
+ * Favorite picks of a lane for the Counter picks stories (M-047): from the mock tables, the 2nd and 5th counters (framed in that
+ * row) and one champion beyond the top 15 (after the divider at the end of that row). Same every time.
  */
 export function counterFavorites(scene: Scene, lane: Lane): { inTop: number[]; outside: number[]; all: number[] } {
-  const opp = counterRequests(scene.ws, lane).find((r) => r.enemyLane === lane)!;
-  const tables = [mockCounterTable({ championId: opp.enemyId, lane: opp.enemyLane, vsLane: lane })];
-  const full = rankCounterPicks({ tables, laneOpponentId: opp.enemyId, favorites: [], ...counterIds(scene), max: 60 }).top;
+  const full = rankCounterPicks({ lane, tables: mockTables(scene), laneOpponentId: laneOpponentId(scene.ws, lane), favorites: [], ...counterIds(scene), max: 60 }).top;
   const inTop = [full[1]!.championId, full[4]!.championId];
   const outside = [full[20]!.championId];
   return { inTop, outside, all: [...inTop, ...outside] };
 }
 
 /**
- * A Counter picks model for the stories, from the mock tables with the real ranking. `states` overrides a row's state by the
- * enemy's lane (loading / failed); `favorites` are my lane's.
+ * A Counter picks model for the stories, from the mock tables with the real ranking. `favorites` are per lane; `states` overrides
+ * an enemy's state by the enemy's lane (loading / failed).
  */
-export function counterModel(scene: Scene, myLane: Lane | null, opts: { favorites?: number[]; states?: Partial<Record<Lane, RowState>> } = {}): CounterPicksModel {
-  const rows = myLane
-    ? counterRequests(scene.ws, myLane).map((r): CounterRow => {
-        const state: RowState = opts.states?.[r.enemyLane] ?? "ok";
-        const tables = state === "ok" ? [mockCounterTable({ championId: r.enemyId, lane: r.enemyLane, vsLane: myLane })] : [];
-        return {
-          enemyId: r.enemyId,
-          lane: r.enemyLane,
-          mine: r.enemyLane === myLane,
-          state,
-          ranking: rankCounterPicks({ tables, laneOpponentId: r.enemyId, favorites: opts.favorites ?? [], ...counterIds(scene) }),
-          refresh: () => {},
-        };
-      })
-    : [];
+export function counterModel(scene: Scene, myLane: Lane | null, opts: { favorites?: Partial<Record<Lane, number[]>>; states?: Partial<Record<Lane, EnemyState>> } = {}): CounterPicksModel {
+  const requests = counterRequests(scene.ws);
+  const enemies = requests.map((r): CounterEnemy => ({ enemyId: r.enemyId, lane: r.enemyLane, state: opts.states?.[r.enemyLane] ?? "ok", refresh: () => {} }));
+  const tables = requests.flatMap((r, i) => (enemies[i]!.state === "ok" ? [mockCounterTable({ championId: r.enemyId, lane: r.enemyLane })] : []));
+  const rows = LANES.map((l): CounterLaneRow => {
+    const opponentId = laneOpponentId(scene.ws, l);
+    return { lane: l, opponentId, mine: l === myLane, ranking: rankCounterPicks({ lane: l, tables, laneOpponentId: opponentId, favorites: opts.favorites?.[l] ?? [], ...counterIds(scene) }) };
+  });
+  const loading = enemies.some((e) => e.state === "loading");
   return {
     lane: myLane,
+    enemies,
     rows,
-    loading: rows.some((r) => r.state === "loading"),
-    allFailed: rows.length > 0 && rows.every((r) => r.state === "failed"),
+    loading,
+    pending: tables.length === 0 && loading,
+    allFailed: enemies.length > 0 && !loading && enemies.every((e) => e.state === "failed"),
     refresh: () => {},
   };
 }

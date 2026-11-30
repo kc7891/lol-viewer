@@ -1,44 +1,56 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { counterKey, counterPicksActive, counterRequests, predictedLane, rankCounterPicks, type CounterRanking, type Workspace } from "@lol-viewer/core";
-import { CounterResultSchema, type CounterResult, type CountersApi, type Lane } from "@lol-viewer/protocol";
+import { counterKey, counterPicksActive, counterRequests, laneOpponentId, predictedLane, rankCounterPicks, type CounterRanking, type Workspace } from "@lol-viewer/core";
+import { CounterResultSchema, LANES, type CounterResult, type CounterTable, type CountersApi, type Lane } from "@lol-viewer/protocol";
 
 /** How long the renderer trusts a table it holds (main keeps 30 minutes too). */
 const RESULT_TTL_MS = 30 * 60_000;
 const KEEP = 60;
 
-export type RowState = "loading" | "failed" | "ok";
-/** One enemy's row: the counters to that enemy only, for my lane. */
-export type CounterRow = {
+export type EnemyState = "loading" | "failed" | "ok";
+/** One enemy whose build page is asked for (the `vs` strip). */
+export type CounterEnemy = {
   enemyId: number;
   /** The enemy's lane (the table row they are in). */
   lane: Lane;
-  /** The enemy is my lane opponent (their lane is my lane): the row is emphasized. */
-  mine: boolean;
-  state: RowState;
-  /** Up to 15 counters to this enemy, best first, and my lane's favorites that are not among them. */
-  ranking: CounterRanking;
-  /** Fetch this enemy's table again. */
+  state: EnemyState;
+  /** Fetch this enemy's page again. */
   refresh: () => void;
+};
+/** One lane's row: the champions that do best against the enemies in that lane. */
+export type CounterLaneRow = {
+  lane: Lane;
+  /** The enemy in this lane's row of the table (their icon at the left of the row), or null. */
+  opponentId: number | null;
+  /** This is my predicted lane: the row is emphasized (YOU). */
+  mine: boolean;
+  /** Up to 15 counters, best first, and this lane's favorites that are not among them. */
+  ranking: CounterRanking;
 };
 
 export type CounterPicksModel = {
-  /** The lane the rows are for (manual choice or the prediction); null: not known (no rows). */
+  /** My lane (manual choice or the prediction): only the emphasis. null: not known. */
   lane: Lane | null;
-  /** In the table's order (TOP to SUP). */
-  rows: CounterRow[];
-  /** At least one table is being fetched. */
+  /** The enemies in the table (TOP to SUP), with how loading them went. */
+  enemies: CounterEnemy[];
+  /** Always the five lanes, TOP to SUP. */
+  rows: CounterLaneRow[];
+  /** At least one enemy's page is being fetched. */
   loading: boolean;
-  /** There are rows, none is being fetched and every one failed. */
+  /** Nothing is readable yet and something is being fetched: rows show skeletons. */
+  pending: boolean;
+  /** There are enemies, none is being fetched and every one failed. */
   allFailed: boolean;
+  /** Fetch every enemy's page again. */
   refresh: () => void;
 };
 
 type Held = { at: number; result: CounterResult };
 
 /**
- * The Counter picks data (M-047, design 3.4 and 10): for the enemies in the table and my predicted lane it asks main for one
- * table per enemy (only the ones this hook does not hold yet), keeps the results per key, and ranks each enemy's table on its own (one row per enemy). null when the section
- * does not apply (no desktop bridge, setting off, in game, ARAM, no enemy in the table).
+ * The Counter picks data (M-047, design 3.4 and 11): for the enemies in the table it asks main for one table per enemy (all
+ * lanes; only the ones this hook does not hold yet), keeps the results per key (enemy + the enemy's lane, so my own lane never
+ * asks again), and ranks each lane's row over every enemy's table. null when the section does not apply (no desktop bridge,
+ * setting off, in game, ARAM, no enemy in the table).
  */
 export function useCounterPicks(
   ws: Workspace,
@@ -59,16 +71,16 @@ export function useCounterPicks(
 
   const applicable = !!api && enabled && counterPicksActive(ws);
   const lane = applicable ? predictedLane(ws, laneOverride) : null;
-  const requests = useMemo(() => (applicable && lane ? counterRequests(ws, lane) : []), [applicable, lane, ws.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requests = useMemo(() => (applicable ? counterRequests(ws) : []), [applicable, ws.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const keySig = requests.map((r) => r.key).join(",");
 
   const fetchKeys = useCallback(
-    (keys: { enemyId: number; enemyLane: Lane; key: string }[], myLane: Lane, force: boolean) => {
+    (keys: { enemyId: number; enemyLane: Lane; key: string }[], force: boolean) => {
       if (!api || keys.length === 0) return;
       setLoading((s) => new Set([...s, ...keys.map((k) => k.key)]));
       for (const k of keys) {
         void api
-          .get({ championId: k.enemyId, lane: k.enemyLane, vsLane: myLane, ...(force ? { force: true } : {}) })
+          .get({ championId: k.enemyId, lane: k.enemyLane, ...(force ? { force: true } : {}) })
           .then(
             (raw): CounterResult => {
               const r = CounterResultSchema.safeParse(raw);
@@ -100,21 +112,21 @@ export function useCounterPicks(
 
   // Ask for what is missing (or expired, or failed) whenever the set of tables wanted changes.
   useEffect(() => {
-    if (!lane || requests.length === 0) return;
+    if (requests.length === 0) return;
     const now = Date.now();
     const missing = requests.filter((r) => {
       const h = held.get(r.key);
       return !h || !h.result.ok || now - h.at > RESULT_TTL_MS;
     });
-    fetchKeys(missing, lane, false);
+    fetchKeys(missing, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keySig, lane, fetchKeys]);
+  }, [keySig, fetchKeys]);
 
   const refreshKeys = useCallback(
     (keys: readonly string[] | null) => {
-      if (lane) fetchKeys(requests.filter((r) => !keys || keys.includes(r.key)), lane, true);
+      fetchKeys(requests.filter((r) => !keys || keys.includes(r.key)), true);
     },
-    [lane, requests, fetchKeys],
+    [requests, fetchKeys],
   );
 
   return useMemo(() => {
@@ -124,21 +136,34 @@ export function useCounterPicks(
     const self = ws.last?.self?.championId ?? ws.lastSelf?.championId ?? null;
     const enemyIds = ws.rows.flatMap((r) => (r.enemy != null ? [r.enemy] : []));
     const allyIds = ws.rows.flatMap((r) => (r.ally != null && r.ally !== self ? [r.ally] : []));
-    const rows = requests.map((r): CounterRow => {
-      const h = held.get(r.key);
+    const state = (key: string): { state: EnemyState; table?: CounterTable } => {
+      const h = held.get(key);
       const fresh = h?.result.ok && now - h.at <= RESULT_TTL_MS ? h.result.table : undefined;
-      const state: RowState = fresh ? "ok" : loading.has(r.key) || !h ? "loading" : "failed";
+      return fresh ? { state: "ok", table: fresh } : { state: loading.has(key) || !h ? "loading" : "failed" };
+    };
+    const states = requests.map((r) => ({ r, ...state(r.key) }));
+    const enemies = states.map(({ r, state: st }): CounterEnemy => ({ enemyId: r.enemyId, lane: r.enemyLane, state: st, refresh: () => refreshKeys([r.key]) }));
+    const tables = states.flatMap((x) => (x.table ? [x.table] : []));
+    const rows = LANES.map((l): CounterLaneRow => {
+      const opponentId = laneOpponentId(ws, l);
       return {
-        enemyId: r.enemyId,
-        lane: r.enemyLane,
-        mine: r.enemyLane === lane,
-        state,
-        ranking: rankCounterPicks({ tables: fresh ? [fresh] : [], laneOpponentId: r.enemyId, favorites: lane ? favorites[lane] : [], enemyIds, allyIds }),
-        refresh: () => refreshKeys([r.key]),
+        lane: l,
+        opponentId,
+        mine: l === lane,
+        ranking: rankCounterPicks({ lane: l, tables, laneOpponentId: opponentId, favorites: favorites[l], enemyIds, allyIds }),
       };
     });
-    const isLoading = requests.some((r) => loading.has(r.key));
-    return { lane, rows, loading: isLoading, allFailed: rows.length > 0 && !isLoading && rows.every((r) => r.state === "failed"), refresh: () => refreshKeys(null) };
+    const isLoading = states.some((x) => loading.has(x.r.key));
+    const pending = tables.length === 0 && states.some((x) => x.state === "loading");
+    return {
+      lane,
+      enemies,
+      rows,
+      loading: isLoading,
+      pending,
+      allFailed: enemies.length > 0 && !isLoading && enemies.every((e) => e.state === "failed"),
+      refresh: () => refreshKeys(null),
+    };
   }, [applicable, requests, held, loading, lane, favorites, ws, refreshKeys]);
 }
 
