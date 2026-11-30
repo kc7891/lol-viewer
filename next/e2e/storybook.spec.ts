@@ -27,6 +27,8 @@ for (const story of stories) {
     await page.goto(`/iframe.html?id=${story.id}&viewMode=story`);
     await page.locator("#storybook-root > *").first().waitFor();
     await page.waitForLoadState("networkidle");
+    // Counter picks stories that load tables from the mock bridge: wait for the lists (the spinner goes away).
+    if (/^components-counterpicks--(results|results-narrow|no-favorites|one-enemy-failed)$/.test(story.id)) await page.locator(".counter-picks:not([data-loading])").waitFor();
     await page.screenshot({ path: `${shotDir}${story.id}.png`, fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -1617,4 +1619,64 @@ test("Settings: Rune import is off by default, says what it does, and the switch
   await expect(sw).toBeChecked();
   await open(page, "components-settingscards--rune-import-on");
   await expect(page.getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" })).toBeChecked();
+});
+
+test("Counter picks: 15 counters, favorites framed, one under Your picks; click opens a Build viewer; right-click toggles a favorite", async ({ page }) => {
+  await open(page, "screens-app--champ-select-counter-picks");
+  const section = page.getByRole("region", { name: "Counter picks" });
+  await expect(section.locator(".cp-grid .cp-icon")).toHaveCount(15);
+  await expect(section.locator(".cp-grid .cp-icon[data-fav]")).toHaveCount(2);
+  await expect(section.locator(".cp-yours .cp-icon[data-fav]")).toHaveCount(1);
+  await expect(section.locator(".cp-grid .cp-icon[data-fav] .cp-star")).toHaveCount(2);
+  await expect(section.locator(".cp-vs .cp-enemy")).toHaveCount(5);
+  await expect(section.getByLabel("Lane for counter picks")).toHaveValue("auto");
+  await section.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shotDir}counter-picks-in-sidebar.png` });
+  // The favorite's frame is a gold ring around the icon.
+  const ring = await section.locator(".cp-grid .cp-icon[data-fav] .champ-icon").first().evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(ring).toContain("rgb(255, 200, 61)");
+  // Click: a Build viewer for that champion, in my lane, against the enemy in my row (Zed).
+  const viewers = page.locator(".viewer-pane");
+  const before = await viewers.count();
+  const target = section.locator(".cp-grid .cp-icon:not([data-fav])").first();
+  const id = await target.getAttribute("data-cp-id");
+  await target.click();
+  await expect(viewers).toHaveCount(before + 1);
+  await expect(page.locator(".viewers .row").filter({ hasText: "Build" })).not.toHaveCount(0);
+  // Right-click: add to favorites (frame appears), again: remove.
+  await section.locator(`.cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
+  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(1);
+  await section.locator(`.cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
+  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
+});
+
+test("Counter picks: choosing a lane fetches that lane's tables; Refresh asks again", async ({ page }) => {
+  await open(page, "screens-app--champ-select-counter-picks");
+  const section = page.getByRole("region", { name: "Counter picks" });
+  await expect(section.locator(".cp-grid .cp-icon")).toHaveCount(15);
+  const firstTop = await section.locator(".cp-grid .cp-icon").first().getAttribute("data-cp-id");
+  await section.getByLabel("Lane for counter picks").selectOption("top");
+  await expect(section.locator(".cp-grid .cp-icon")).toHaveCount(15);
+  await expect(section.locator(".cp-grid .cp-icon").first()).not.toHaveAttribute("data-cp-id", firstTop!);
+  await section.getByRole("button", { name: "Refresh counter picks" }).click();
+  await expect(section.locator(".counter-picks[data-loading]").or(section.locator(".cp-grid"))).toBeVisible();
+});
+
+test("Counter picks: one failed enemy is dim with a warning, the list stays", async ({ page }) => {
+  await open(page, "components-counterpicks--one-enemy-failed");
+  const section = page.getByRole("region", { name: "Counter picks" });
+  await expect(section.locator(".cp-enemy[data-status='failed']")).toHaveCount(1);
+  await expect(section.locator(".cp-grid .cp-icon").first()).toBeVisible();
+});
+
+test("Settings: favorite picks are added by search and removed with a click, and the switch is on by default", async ({ page }) => {
+  await open(page, "screens-app--settings");
+  const card = page.getByRole("region", { name: "Counter picks" });
+  await expect(card.getByRole("switch")).toBeChecked();
+  await card.getByRole("button", { name: "Add a Mid favorite pick" }).click();
+  await card.getByLabel("Add a Mid favorite pick").fill("ahri");
+  await card.getByRole("option").first().click();
+  await expect(card.locator('.fav-lane[data-lane="middle"] .fav-chip')).toHaveCount(1);
+  await card.getByRole("button", { name: "Remove Ahri from Mid" }).click();
+  await expect(card.locator('.fav-lane[data-lane="middle"] .fav-chip')).toHaveCount(0);
 });

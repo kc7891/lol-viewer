@@ -2870,3 +2870,202 @@ code {
 .roster-edit input {
   font: inherit;
 }
+
+/* ── Counter picks (M-047) ───────────────────────────────────────────── */
+:root {
+  --fav: #ffc83d; /* a favorite pick's frame: gold, readable on the dark panels */
+  --fav-glow: rgba(255, 200, 61, 0.55);
+}
+.counter-picks .section-head h2 {
+  gap: 0.5rem;
+}
+.cp-spinner {
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: cp-spin 0.8s linear infinite;
+}
+@keyframes cp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.counter-picks .head-actions {
+  align-items: center;
+  gap: 0.3rem;
+}
+.cp-lane {
+  max-width: 7rem;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.72rem;
+}
+.cp-vs {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0 0.45rem;
+}
+.cp-vs-label {
+  margin-right: 0.15rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.cp-enemy {
+  position: relative;
+  display: inline-flex;
+  border-radius: var(--radius-s);
+  box-shadow: 0 0 0 1px var(--enemy);
+}
+.cp-enemy[data-status="failed"] .champ-icon,
+.cp-enemy[data-status="loading"] .champ-icon {
+  opacity: 0.4;
+}
+.cp-warn {
+  position: absolute;
+  right: -0.2rem;
+  bottom: -0.2rem;
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--bg-1);
+  color: var(--warn);
+}
+.cp-grid,
+.cp-yours-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+  gap: 0.3rem;
+}
+.cp-icon {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.15rem 0 0.1rem;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+}
+.cp-icon:hover {
+  background: var(--bg-3);
+}
+.cp-icon .champ-icon {
+  border-radius: var(--radius-s);
+}
+.cp-icon[data-fav] .champ-icon {
+  box-shadow: 0 0 0 2px var(--fav), 0 0 8px 1px var(--fav-glow);
+}
+.cp-star {
+  position: absolute;
+  top: 0;
+  right: 0.12rem;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--fav);
+  color: #3b2a00;
+  box-shadow: 0 0 0 1px var(--bg-1);
+}
+.cp-score {
+  font-size: 0.62rem;
+  line-height: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.cp-icon[data-fav] .cp-score {
+  color: var(--fav);
+  font-weight: 700;
+}
+.cp-skeleton {
+  height: 3rem;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--bg-2), var(--bg-3), var(--bg-2));
+  background-size: 200% 100%;
+  animation: cp-shimmer 1.2s linear infinite;
+}
+@keyframes cp-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.cp-yours {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed var(--line-strong);
+}
+.cp-yours-label {
+  flex: none;
+  padding-top: 0.5rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fav);
+}
+.cp-yours-list {
+  flex: 1;
+}
+.cp-error {
+  color: var(--warn);
+}
+/* Settings > Counter picks */
+.fav-lane {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+.fav-lane-name {
+  flex: none;
+  width: 4.2rem;
+  font-weight: 600;
+}
+.fav-list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.fav-chip {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+}
+.fav-chip .champ-icon {
+  border-radius: var(--radius-s);
+  box-shadow: 0 0 0 2px var(--fav);
+}
+.fav-chip .fav-x {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  display: none;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+.fav-chip:hover .fav-x,
+.fav-chip:focus-visible .fav-x {
+  display: inline-flex;
+}
+.fav-add {
+  position: relative;
+}
+.fav-add .combo-list {
+  min-width: 14rem;
+}

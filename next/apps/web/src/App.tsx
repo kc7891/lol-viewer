@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { canAddViewer, defaultCooldownChampion, liveGameUrl, MAX_VIEWERS, type Side, type UrlTemplateKey, type UrlTemplates, type Workspace } from "@lol-viewer/core";
+import type { Lane } from "@lol-viewer/protocol";
 import { SuppressViews, useBridge, useMatchState, useUpdateStatus } from "./bridge/context.tsx";
+import { CounterPicksSection } from "./components/CounterPicksSection.tsx";
 import { CooldownPanel } from "./components/CooldownPanel.tsx";
 import { LivePage } from "./components/LivePage.tsx";
 import { MatchupSection } from "./components/MatchupSection.tsx";
@@ -71,6 +73,11 @@ export function App({
   useEffect(() => {
     bridge.runes?.setEnabled(runesOn);
   }, [bridge, runesOn]);
+  // M-047: Counter picks (Settings > Counter picks, on by default). Off: main opens no counters page and holds no hidden view.
+  const counterPicksOn = settings.counterPicks;
+  useEffect(() => {
+    bridge.counters?.setEnabled(counterPicksOn);
+  }, [bridge, counterPicksOn]);
   const updateStatus = useUpdateStatus();
   const updateDot = updateAvailable ?? (updateStatus?.state === "available" || updateStatus?.state === "downloaded");
   const [ws, dispatch] = useWorkspace(match, initialWs);
@@ -125,6 +132,11 @@ export function App({
     dispatch({ type: "openPending", championId });
     focusViewer(ws.nextId);
   };
+  const openCounterPick = (championId: number, lane: Lane, opponentId: number | null) => {
+    if (!canAddViewer(ws)) return limitReached();
+    dispatch({ type: "openCounterPick", championId, lane, opponentId });
+    focusViewer(ws.nextId);
+  };
   const refresh = () => {
     dispatch({ type: "refreshMatchup" });
     bridge.lcu?.resync();
@@ -176,6 +188,7 @@ export function App({
                 onOpenPending={openPending}
                 onRemovePending={(championId) => dispatch({ type: "removePending", championId })}
               />
+              <CounterPicksSection ws={ws} onOpen={openCounterPick} notify={notify} />
             </Sidebar>
             <main className="main">
               <PaneStrip

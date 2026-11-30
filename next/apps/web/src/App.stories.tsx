@@ -3,11 +3,11 @@ import { DEFAULT_SETTINGS, DEFAULT_URL_TEMPLATES, type Settings } from "@lol-vie
 import { App, type AppProps } from "./App.tsx";
 import { mockUpdates } from "./bridge/mock.ts";
 import { FIXTURE_MATCHUPS, FIXTURE_ROSTERS, fixtureTeamsApi, teamsState } from "./fixtures/teams.ts";
-import { emptyViewer, firstViewer, liveScenes, manualViewers, scenes, threeViewers, updateStatuses, viewerLimit, withHidden, type Scene } from "./fixtures.ts";
+import { counterFavorites, emptyViewer, firstViewer, liveScenes, manualViewers, scenes, threeViewers, updateStatuses, viewerLimit, withHidden, type Scene } from "./fixtures.ts";
 import { Harness } from "./storyHelpers.tsx";
 import type { Toast } from "./state/toasts.tsx";
 
-type Args = { scene: Scene; settings?: Settings; app?: AppProps; updates?: keyof typeof updateStatuses; teams?: boolean };
+type Args = { scene: Scene; settings?: Settings; app?: AppProps; updates?: keyof typeof updateStatuses; teams?: boolean; counters?: boolean };
 
 const meta = {
   title: "Screens/App",
@@ -17,12 +17,12 @@ export default meta;
 type Story = StoryObj<Args>;
 
 /** Stories render from closures (not args): Storybook would clone and re-serialize big Scene objects. */
-const story = ({ scene, settings, app, updates, teams }: Args): Story => ({
+const story = ({ scene, settings, app, updates, teams, counters }: Args): Story => ({
   render: () => (
     <Harness
       match={scene.match}
       settings={settings}
-      bridgeOptions={{ lcu: true, ...(updates ? { updates: mockUpdates(updateStatuses[updates]) } : {}), ...(teams ? { teams: fixtureTeamsApi(teamsState()) } : {}) }}
+      bridgeOptions={{ lcu: true, ...(updates ? { updates: mockUpdates(updateStatuses[updates]) } : {}), ...(teams ? { teams: fixtureTeamsApi(teamsState()) } : {}), ...(counters ? { counters: true as const } : {}) }}
     >
       <App initialWorkspace={scene.ws} autoDismissToasts={false} {...app} />
     </Harness>
@@ -36,6 +36,12 @@ export const ChampSelectStarted: Story = story({ scene: scenes.champSelectStart 
 export const ChampSelectPartial: Story = story({ scene: scenes.champSelectPartial });
 /** 10 champions placed, picked viewers for my pick, every enemy waiting under Enemy picks. */
 export const ChampSelectComplete: Story = story({ scene: scenes.champSelectComplete });
+/** Champ select with the desktop Counter picks API: the sidebar lists the counters to the five enemies for my lane (Mid), with two favorite picks framed and one under Your picks. */
+export const ChampSelectCounterPicks: Story = story({
+  scene: scenes.champSelectComplete,
+  counters: true,
+  settings: { ...DEFAULT_SETTINGS, favoritePicks: { ...DEFAULT_SETTINGS.favoritePicks, middle: counterFavorites(scenes.champSelectComplete, "middle").all } },
+});
 export const InGame: Story = story({ scene: scenes.inGame });
 /** Mid game: enemies on their real lanes, gold / level differences, cooldowns on my lane opponent. */
 export const InGameLive: Story = story({ scene: liveScenes.liveMid });

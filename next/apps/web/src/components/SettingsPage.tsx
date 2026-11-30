@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch } from "react";
 import {
   DEFAULT_URL_TEMPLATES,
+  FAVORITES_PER_LANE_MAX,
   firstEmptyRow,
   getChampion,
   searchChampions,
@@ -14,11 +15,12 @@ import {
   type Workspace,
   type WorkspaceAction,
 } from "@lol-viewer/core";
-import { isValidRiotId, LANES, type ConnectionStatus, type OverlayPosition, type UpdateStatus } from "@lol-viewer/protocol";
+import { isValidRiotId, LANES, type ConnectionStatus, type Lane, type OverlayPosition, type UpdateStatus } from "@lol-viewer/protocol";
 import { useBridge, useUpdateStatus } from "../bridge/context.tsx";
 import { useSettings } from "../state/settings.tsx";
 import type { ToastKind } from "../state/toasts.tsx";
-import { LANE_SHORT } from "../ui/labels.ts";
+import { IconClose, IconPlus } from "../ui/icons.tsx";
+import { LANE_LABEL, LANE_SHORT } from "../ui/labels.ts";
 import { ChampionIcon } from "./ChampionIcon.tsx";
 import { RecorderSection } from "./RecorderSection.tsx";
 
@@ -304,6 +306,124 @@ export function RuneImportCard({ notify }: { notify: (text: string, kind?: Toast
             notify(`Rune import: ${e.target.checked ? "on" : "off"}.`, "success");
           }}
         />
+      </div>
+    </section>
+  );
+}
+
+/** One lane's row of favorite picks: the icons (click to remove) and a + that opens a champion search. */
+function FavoriteLaneRow({ lane, ids, onChange }: { lane: Lane; ids: number[]; onChange: (ids: number[]) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
+  const results = adding && query.trim() ? searchChampions(query, 8).filter((c) => !ids.includes(c.id)).slice(0, 6) : [];
+  const add = (id: number) => {
+    onChange([...ids, id].slice(0, FAVORITES_PER_LANE_MAX));
+    setQuery("");
+    setAdding(false);
+  };
+  return (
+    <div className="fav-lane" data-lane={lane} role="group" aria-label={`${LANE_LABEL[lane]} favorite picks`}>
+      <span className="fav-lane-name">{LANE_LABEL[lane]}</span>
+      <div className="fav-list">
+        {ids.map((id) => {
+          const name = getChampion(id)?.name ?? "?";
+          return (
+            <button key={id} type="button" className="fav-chip" title={`Remove ${name}`} aria-label={`Remove ${name} from ${LANE_LABEL[lane]}`} onClick={() => onChange(ids.filter((x) => x !== id))}>
+              <ChampionIcon id={id} size={28} />
+              <span className="fav-x" aria-hidden>
+                <IconClose size={10} />
+              </span>
+            </button>
+          );
+        })}
+        {ids.length === 0 && !adding && <span className="hint">None yet</span>}
+        {ids.length < FAVORITES_PER_LANE_MAX && (
+          <span className="fav-add combo">
+            {adding ? (
+              <>
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label={`Add a ${LANE_LABEL[lane]} favorite pick`}
+                  placeholder="Champion (ahri / アーリ)"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && results[0]) {
+                      e.preventDefault();
+                      add(results[0].id);
+                    } else if (e.key === "Escape") {
+                      setAdding(false);
+                      setQuery("");
+                    }
+                  }}
+                />
+                {results.length > 0 && (
+                  <ul className="combo-list" role="listbox" aria-label={`${LANE_LABEL[lane]} results`}>
+                    {results.map((c) => (
+                      <li key={c.id}>
+                        <button type="button" role="option" aria-selected={false} onClick={() => add(c.id)}>
+                          <ChampionIcon id={c.id} size={20} />
+                          <span>{c.name}</span>
+                          <span className="ja">{c.nameJa}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <button type="button" className="icon-btn" aria-label={`Add a ${LANE_LABEL[lane]} favorite pick`} title="Add a favorite pick" onClick={() => setAdding(true)}>
+                <IconPlus size={14} />
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Settings > Counter picks (M-047): the switch, and the favorite picks per lane (at most 10 each). On: while champion select shows
+ * enemies, the sidebar lists the best counters; LoL Viewer opens LoLalytics counters pages in a hidden view for it. Off: nothing is opened.
+ */
+export function CounterPicksCard({ notify }: { notify: (text: string, kind?: ToastKind) => void }) {
+  const { settings, update } = useSettings();
+  const desktop = !!useBridge().counters;
+  return (
+    <section className="card" aria-label="Counter picks">
+      <h2>Counter picks</h2>
+      <p className="desc">Changes apply at once.</p>
+      <div className="setting-row flag-row">
+        <div className="flag-text">
+          <label className="setting-label" htmlFor="counter-picks-switch">
+            Show counter picks in the sidebar
+          </label>
+          <span className="hint" id="counter-picks-switch-desc">
+            Lists the champions that win most against the enemies in the matchup, for the lane you are predicted to play, and frames your favorite picks. LoLalytics
+            counters pages are opened in a hidden window, one at a time, and only while there are enemies to look up. Off: nothing is opened.
+          </span>
+          {!desktop && <span className="hint flag-note">Available in the desktop app.</span>}
+        </div>
+        <input
+          id="counter-picks-switch"
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={settings.counterPicks}
+          aria-describedby="counter-picks-switch-desc"
+          onChange={(e) => {
+            update({ counterPicks: e.target.checked });
+            notify(`Counter picks: ${e.target.checked ? "on" : "off"}.`, "success");
+          }}
+        />
+      </div>
+      <div className="fav-lanes">
+        <span className="setting-label">Favorite picks (up to {FAVORITES_PER_LANE_MAX} per lane)</span>
+        {LANES.map((lane) => (
+          <FavoriteLaneRow key={lane} lane={lane} ids={settings.favoritePicks[lane]} onChange={(ids) => update({ favoritePicks: { ...settings.favoritePicks, [lane]: ids } })} />
+        ))}
       </div>
     </section>
   );
@@ -603,6 +723,7 @@ export function SettingsPage({ connection, ws, dispatch, notify, onUrlsSaved, fo
         <DisplayCard />
         <OverlayCard notify={notify} />
         <RuneImportCard notify={notify} />
+        <CounterPicksCard notify={notify} />
         <VersionCard />
         <DebugCard ws={ws} dispatch={dispatch} />
         <LcuCheckCard connection={connection} />

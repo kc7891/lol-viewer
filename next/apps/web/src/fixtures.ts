@@ -5,12 +5,14 @@
  */
 import {
   CHAMPIONS,
+  counterRequests,
   DEFAULT_SETTINGS,
   initialDetectorState,
   initialMatchState,
   initialWorkspace,
   MAX_VIEWERS,
   normalizeLolalyticsUrl,
+  rankCounterPicks,
   pageStatusOf,
   unknownChampionStatus,
   readLolalyticsState,
@@ -23,7 +25,8 @@ import {
   type Workspace,
   type WorkspaceAction,
 } from "@lol-viewer/core";
-import type { LcuEvent, MatchState, RunesPageStatus, RunesStatus, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
+import type { Lane, LcuEvent, MatchState, RunesPageStatus, RunesStatus, RuneApplyResult, UpdateStatus, ViewStatus } from "@lol-viewer/protocol";
+import { mockCounterTable } from "./bridge/mock.ts";
 import stateHtml from "../../../packages/core/src/runes/fixtures/lolalytics-aatrox-build.state.html?raw";
 import scenarioText from "../../../scenarios/ranked-two-matches.jsonl?raw";
 import liveText from "../../../scenarios/live-ingame.jsonl?raw";
@@ -281,3 +284,17 @@ export const viewStatusOf = (viewId: string, url: string, state: ViewStatus["sta
   canGoBack: false,
   canGoForward: false,
 });
+
+/**
+ * Favorite picks for the Counter picks stories (M-047): from the mock bridge's tables for this scene, the 2nd and 5th counters
+ * (in the list) and one champion that is not in the top 15 (shown under "Your picks"). Same every time.
+ */
+export function counterFavorites(scene: Scene, lane: Lane): { inTop: number[]; outside: number[]; all: number[] } {
+  const tables = counterRequests(scene.ws, lane).map((r) => mockCounterTable({ championId: r.enemyId, lane: r.enemyLane, vsLane: lane }));
+  const enemyIds = scene.ws.rows.flatMap((r) => (r.enemy != null ? [r.enemy] : []));
+  const allyIds = scene.ws.rows.flatMap((r) => (r.ally != null ? [r.ally] : []));
+  const full = rankCounterPicks({ tables, laneOpponentId: null, favorites: [], enemyIds, allyIds, max: 60 }).top;
+  const inTop = [full[1]!.championId, full[4]!.championId];
+  const outside = [full[20]!.championId];
+  return { inTop, outside, all: [...inTop, ...outside] };
+}

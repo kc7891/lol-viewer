@@ -3,7 +3,8 @@
  * Used by `pnpm web:dev`, PR previews and Storybook — no LCU, no Electron.
  * It has no `views` (ExternalViewSlot shows a placeholder) and no `app` (Settings shows "dev").
  */
-import { formatProbeReport, initialDetectorState, initialMatchState, parseScenario, reduce, toLcuEvent, type DetectorState, type ScenarioLine } from "@lol-viewer/core";
+import { CHAMPIONS, formatProbeReport, initialDetectorState, initialMatchState, parseScenario, reduce, toLcuEvent, type DetectorState, type ScenarioLine } from "@lol-viewer/core";
+import { LANES, type CounterRequest, type CounterResult, type CounterTable, type CountersApi } from "@lol-viewer/protocol";
 import type { AppApi, LcuControlApi, LcuProbeProgress, LcuProbeReport, LcuProbeResult, LiveClientControlApi, LolViewerBridge, MatchState, OverlayControlApi, RuneApplyResult, RunesApi, RunesStatus, TeamsApi, UpdateStatus, UpdatesApi } from "@lol-viewer/protocol";
 import scenarioText from "../../../../scenarios/ranked-two-matches.jsonl?raw";
 
@@ -73,6 +74,36 @@ export function mockRunes(status: RunesStatus = MOCK_RUNES_STATUS, result: RuneA
   };
 }
 
+/**
+ * A synthetic counters table for the mock bridges (M-047): every champion has a row, with win rates and game counts made from a
+ * fixed formula of the three ids (no data from anywhere), so stories and screenshots are the same every time.
+ */
+export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane" | "vsLane">): CounterTable {
+  const seed = req.championId * 31 + LANES.indexOf(req.lane) * 7 + LANES.indexOf(req.vsLane) * 13;
+  const rows = CHAMPIONS.filter((c) => c.id !== req.championId).map((c) => {
+    const h = (c.id * 2654435761 + seed * 40503) >>> 0;
+    const vsWr = 44 + ((h >>> 3) % 1900) / 100; // 44.00 - 62.99
+    const n = 20 + ((h >>> 11) % 600);
+    return { championId: c.id, vsWr, n, allWr: 50 };
+  });
+  return { championId: req.championId, lane: req.lane, vsLane: req.vsLane, patch: "16.23", rows: rows.slice(0, 300) };
+}
+
+/**
+ * A CountersApi that answers with mockCounterTable after `delayMs`. `fail` lists enemy champion ids that fail (an unreachable page).
+ * `calls` records every request, for the stories' tests.
+ */
+export function mockCounters(opts: { delayMs?: number; fail?: readonly number[]; calls?: CounterRequest[] } = {}): CountersApi {
+  return {
+    setEnabled() {},
+    get: (req) =>
+      new Promise<CounterResult>((resolve) => {
+        opts.calls?.push(req);
+        setTimeout(() => resolve(opts.fail?.includes(req.championId) ? { ok: false, reason: "timeout" } : { ok: true, table: mockCounterTable(req) }), opts.delayMs ?? 200);
+      }),
+  };
+}
+
 export function createMockBridge(lines: ScenarioLine[] = parseScenario(scenarioText)): MockPlayer {
   const fresh = (): DetectorState => {
     const d = initialDetectorState();
@@ -116,6 +147,7 @@ export function createMockBridge(lines: ScenarioLine[] = parseScenario(scenarioT
     kind: "mock",
     lcu,
     runes: mockRunes(),
+    counters: mockCounters(),
     onState(cb) {
       listeners.add(cb);
       cb(detector.match);
@@ -196,6 +228,8 @@ export type StaticBridgeOptions = {
   teams?: TeamsApi;
   /** Give the bridge the desktop Rune import API (the Runes row in every pane). `result` is what pressing Runes answers. */
   runes?: { status: RunesStatus; result?: RuneApplyResult };
+  /** Give the bridge the desktop Counter picks API (the sidebar's Counter picks section). */
+  counters?: CountersApi | true;
 };
 
 /** A bridge pinned to one state — for stories and screenshots. */
@@ -203,5 +237,5 @@ export function staticBridge(state: MatchState, opts: StaticBridgeOptions = {}):
   const lcu = opts.lcu === true ? { reconnect() {}, resync() {} } : opts.lcu;
   const live = opts.live === true ? { setEnabled() {} } : opts.live;
   const overlay = opts.overlay === true ? { setEnabled() {}, setRows() {}, setPosition() {} } : opts.overlay;
-  return { kind: "mock", onState: (cb) => (cb(state), () => {}), ...(lcu ? { lcu } : {}), ...(live ? { live } : {}), ...(overlay ? { overlay } : {}), ...(opts.app ? { app: opts.app } : {}), ...(opts.updates ? { updates: opts.updates } : {}), ...(opts.teams ? { teams: opts.teams } : {}), ...(opts.runes ? { runes: mockRunes(opts.runes.status, opts.runes.result) } : {}) };
+  return { kind: "mock", onState: (cb) => (cb(state), () => {}), ...(lcu ? { lcu } : {}), ...(live ? { live } : {}), ...(overlay ? { overlay } : {}), ...(opts.app ? { app: opts.app } : {}), ...(opts.updates ? { updates: opts.updates } : {}), ...(opts.teams ? { teams: opts.teams } : {}), ...(opts.runes ? { runes: mockRunes(opts.runes.status, opts.runes.result) } : {}), ...(opts.counters ? { counters: opts.counters === true ? mockCounters() : opts.counters } : {}) };
 }

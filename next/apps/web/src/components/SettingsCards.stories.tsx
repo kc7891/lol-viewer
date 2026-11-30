@@ -4,7 +4,7 @@ import { formatProbeReport } from "@lol-viewer/core";
 import { MOCK_PROBE_REPORT, mockUpdates } from "../bridge/mock.ts";
 import { scenes, updateStatuses } from "../fixtures.ts";
 import { Harness } from "../storyHelpers.tsx";
-import { DisplayCard, OverlayCard, RuneImportCard, LcuCard, LcuCheckCard, UrlsCard, VersionCard } from "./SettingsPage.tsx";
+import { CounterPicksCard, DisplayCard, OverlayCard, RuneImportCard, LcuCard, LcuCheckCard, UrlsCard, VersionCard } from "./SettingsPage.tsx";
 
 const Wrap = ({ children, options, settings }: { children: React.ReactNode; options?: Parameters<typeof Harness>[0]["bridgeOptions"]; settings?: Settings }) => (
   <Harness match={scenes.idle.match} bridgeOptions={options} settings={settings} height="auto" width={680}>
@@ -131,3 +131,16 @@ export const LcuCheckResult: Story = {
   ),
 };
 export const LcuCheckBrowser: Story = { render: () => <Wrap><LcuCheckCard connection="connected" /></Wrap> };
+
+/** Settings > Counter picks: the switch (on by default) and favorite picks per lane. */
+export const CounterPicks: Story = { render: () => <Wrap options={{ counters: true }}><CounterPicksCard notify={() => {}} /></Wrap> };
+export const CounterPicksWithFavorites: Story = {
+  render: () => (
+    <Wrap
+      options={{ counters: true }}
+      settings={{ ...DEFAULT_SETTINGS, favoritePicks: { top: [86, 122], jungle: [], middle: [103, 238, 7, 61, 99, 134, 245, 4, 13, 90], bottom: [22], support: [] } }}
+    >
+      <CounterPicksCard notify={() => {}} />
+    </Wrap>
+  ),
+};
