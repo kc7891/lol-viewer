@@ -15,7 +15,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 
 - 技術: Electron + TypeScript + React。外部サイトは `WebContentsView`（ネイティブ。iframe は使わない）で表示する。
 - LCU への操作は GET と WAMP の購読。書き込みは Rune import（M-044、§2.2 と §3.9）の 3 つだけ（`packages/lcu` の購読と再取得の許可パスは 5 つ。§3。Teams は GET 専用の `probe` も使う。§3.8）。試合中は、renderer が有効にしている間（常に。M-043）だけ、ゲームの Live Client Data API（127.0.0.1:2999）の `/liveclientdata/playerlist` を 2 秒ごとに GET する（M-025。§3.6）。
-- 起動直後のビューアは 0 枚。ビューア、対面表、保留中の敵ピックは保存しない（再起動で消える）。
+- 起動直後のビューアは 0 枚。ビューアと対面表は保存しない（再起動で消える）。
 
 ### 1.1 画面構成
 
@@ -39,7 +39,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 | 状態 | 持ち主 | 内容 | 保存 |
 |---|---|---|---|
 | MatchState | main の hub | LCU が言っていることだけ（接続、フェーズ、`matchSeq`、キュー、ARAM か、自分のピック、味方と敵）。試合中のデータ（`live`: チャンピオン、味方/敵、レーン、レベル、推定ゴールド。名前なし。フラグ ON の試合中だけ） | しない |
-| Workspace | renderer の純粋 reducer（`core/workspace.ts`） | ビューア一覧、対面表 5 行、保留中の敵ピック | しない |
+| Workspace | renderer の純粋 reducer（`core/workspace.ts`） | ビューア一覧、対面表 5 行 | しない |
 | Settings | renderer の `localStorage` | URL テンプレート 5 つ、UI サイズ、QR ボタン、サイドバー幅、Feature Flag、オーバーレイの位置、Teams の手動の設定（`teamPlayers`、`teams`） | する（§5） |
 | Teams の状態 | main の `TeamsController`（`teams-core.ts`） | カスタムロビーの 3 つの枠（PUUID）、取得済みの人（ランク・レーン・推定）、取得中、事前取得の進み具合。MatchState には入れない（PUUID を Hub の外に出さないため） | キャッシュだけ `team-cache.json`（§3.8） |
 
@@ -57,12 +57,12 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 | フェーズ表示 | 接続中（`Connected`）のときだけ、接続表示の左に出す。`None`→Idle、`Lobby`→Lobby、`Matchmaking`、`ReadyCheck`→Ready check、`ChampSelect`→Champ Select、`GameStart`→Game starting、`InProgress`→In Game、`Reconnect`、`WaitingForStats`→Waiting for stats、`PreEndOfGame` と `EndOfGame`→Game over。それ以外は生の文字列 |
 | Settings の赤い点 | 更新の状態が `available`（新しい版あり）か `downloaded`（再起動待ち）のとき出る。状態は main の更新処理から届く（§7）。デスクトップ版以外（ブラウザ、Storybook）では出ない |
 
-### 2.2 Viewers ページ
+### 2.2 Viewers ページ（サイドバーの見出しは `Tabs`。上のナビの名前は `Viewers` のまま）
 
 #### Sidebar 全体
 - 幅は 240〜480（既定 300）。右端のハンドルをドラッグすると変わり、**ドラッグを離したときに保存**する。ハンドルにフォーカスして ← → を押すと 16 ずつ変わり、すぐ保存する。
 - ドラッグ中は外部ページ（ネイティブ）を一時的に隠す（ネイティブ表示が UI の上に描かれるため）。
-- 内容は上から Matchup、Cooldowns、Counter（M-048。デスクトップ版で設定が ON、表に敵がいるときだけ。レーンごとに 1 行。見出しは `Counter`）、Viewers、Enemy picks（保留があるときだけ）。Counter を Viewers より上に置くのは、チャンピオンセレクトで Enemy picks が 5 行あっても画面の中に収まるようにするため。通知は下部。
+- 内容は上から Matchup、Cooldowns、Counter（M-048。デスクトップ版で設定が ON、表に敵がいるときだけ。レーンごとに 1 行。見出しは `Counter`）、Tabs（開いているビューア。M-049 で見出しを `Viewers` から `Tabs` に変えた）。Enemy picks（保留中の敵ピック）の一覧は M-049 でやめた。通知は下部。
 
 #### Matchup（対面表）
 5 行固定（TOP / JG / MID / BOT / SUP）。各行は `[レーン] [味方アイコン+名前] vs [敵アイコン+名前] [⧉]`。空は「—」。試合中のデータがある行（両側にいて、試合中のデータにも両方いる）は、`vs` の代わりに**味方 − 敵のアイテムゴールド差**（`+1.4k` / `-150` / `0`。50 未満は `0`。緑 = 味方が多い、赤 = 少ない、灰 = ほぼ同じ）を出し、レベル差があれば下に小さく `Lv+1`。ツールチップに両方のアイテム金額とレベル（`Item gold: Garen 4,500 vs Pantheon 4,350 · Level 11 vs 10`）。1 行でも出るときは中央の列を広げる。試合中のデータがあり両チームに 1 人以上いれば、5 行の下に `TEAM` 行を足し、**チーム合計のアイテムゴールド**（`21.1k` のように常に小数 1 桁）と、その差（味方 − 敵。行の差と同じ書式と色）を出す。合計は表に置けたかどうかに関係なく、試合中のデータの全員で数える。ツールチップに両チームの合計と人数（M-033）。
@@ -72,7 +72,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 | チャンピオンをクリック | その子を Cooldowns の対象にする（押下状態になる） |
 | 味方（または敵）をドラッグし、**同じ側の別の行**へ落とす | 2 行の中身を入れ替える。ドラッグ中、落とせる行を強調する。別の側へ落としても何も起きない（M-005。↑↓ ボタンは無い） |
 | 行の ⧉ を押す | その行の味方（敵がいれば対面も）、その行のレーンで **Build ビューアを末尾に**作り、すぐ開く。重複は排除しない。味方が空の行では押せない。ビューアが 20 枚なら作らず、警告の通知を出す |
-| 見出しの ⟳（Refresh）を押す | 対面表と保留中の敵ピックを空にし、最後に受け取った MatchState の味方・敵から置き直す。あわせて LCU の購読パスをすべて GET し直す（`lcu.resync()`）。ビューアは閉じない。`Matchup refreshed.` を通知する。置き直しでは保留リストへ積み直さない（この試合で積んだ敵は覚えている） |
+| 見出しの ⟳（Refresh）を押す | 対面表を空にし、最後に受け取った MatchState の味方・敵から置き直す。あわせて LCU の購読パスをすべて GET し直す（`lcu.resync()`）。ビューアは閉じない。`Matchup refreshed.` を通知する。|
 | 自分の行 | 味方側で、自分のチャンピオンと同じ子に `YOU` を付ける |
 
 自動配置と試合中の補正の規則は §3.4。
@@ -87,29 +87,21 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 
 | 操作 | 結果 |
 |---|---|
-| `+` を押す | 空のビューア（Build、レーンなし）を**末尾**に作る。ペインへスクロールして一瞬ハイライトし、チャンピオン選択パネルが最初から開く。20 枚なら作らず `Viewer limit reached (20). Close one first.` を通知 |
-| ゴミ箱を押す | 全ビューアと保留中の敵ピックを、確認なしで消す。どちらも空のときは押せない |
+| `+` を押す | 空のビューア（Build、レーンなし）を**末尾**に作る。ペインへスクロールして一瞬ハイライトし、チャンピオン選択パネルが最初から開く。20 枚なら作らず `Tab limit reached (20). Close one first.` を通知 |
+| ゴミ箱を押す | 全ビューアを、確認なしで消す。空のときは押せない |
 | 行をクリック | そのペインまでスクロールして約 1.4 秒ハイライト（非表示のビューアは、ペインが無いので何も起きない） |
 | 行をダブルクリック | 表示 / 非表示を切り替える |
 | 行をホバー（またはフォーカス）して目のボタン | 表示 / 非表示を切り替える。非表示にするとペインが列から消え、外部ページは外れる（§6.1 のキャッシュ） |
 | 行の × | ビューアを閉じる |
-- 行は「アイコン、チャンピオン名、種別（Build / Counter / ARAM）」だけ。非表示や対面は表示しない（M-006）。チャンピオン未入力は `New viewer`。
+- 行は「アイコン、チャンピオン名、種別（Build / Counter / ARAM）」だけ。非表示や対面は表示しない（M-006）。チャンピオン未入力は `New tab`。
 - 並びは**picked（自分のピックで自動生成）を上、その下に通常**。ペイン列の並び（左から右）とは別（§3.3）。
 
-#### Enemy picks（保留中の敵ピック）
-保留が 1 件以上あるときだけ出る。見出しに件数。行は「アイコン、名前、Counter」。
-
-| 操作 | 結果 |
-|---|---|
-| `+`、または行をダブルクリック | その敵の Counter ビューアを作ってすぐ開く。位置は picked のビューアが 1 つでもあれば**左から 2 番目**、なければ**左端**。保留から外れる。20 枚なら作らず警告 |
-| × | 保留から外す（ビューアは作らない） |
-
 #### Counter picks（M-048、設定 `counterPicks`（既定 ON）。設計は counter-picks-design.md）
-デスクトップ版（bridge に `counters` がある）で、設定が ON、試合中でも ARAM でもなく、対面表に敵が 1 体以上いるときだけ、Enemy picks の下に出る。見出しは `Counter`（`aria-label` も）。右に**期間の切り替え**（小さな 2 つのボタン `Patch` / `7d`、`aria-pressed`）と `⟳`。レーンの選択は無い。
+デスクトップ版（bridge に `counters` がある）で、設定が ON、試合中でも ARAM でもなく、対面表に敵が 1 体以上いるときだけ、Cooldowns の下（Tabs の上）に出る。見出しは `Counter`（`aria-label` も）。右に**期間の切り替え**（小さな 2 つのボタン `Patch` / `7d`、`aria-pressed`）と `⟳`。レーンの選択は無い。
 
 - **レーン（自分のレーン）**: 自分の LCU の assignedPosition、自分の行のレーン、自分のピックのビューアのレーンの順の予想（`core.predictedLane`。手動の選択は無い）。**強調する行（YOU）を決めるだけ**で、取得には関係しない。予想できなければ 5 行とも強調なしで出し、それ以上は何も出さない。
 - **期間**: `Patch`（今のパッチ。LoLalytics の既定）/ `7d`（直近 7 日、URL に `&patch=7`）。設定には保存せず、**試合ごとの画面の状態**。試合は必ず `Patch` の自動で始まる。自動のとき、読めた `Patch` の表のどれかが**薄い**（全レーンの試合数の合計が 20,000 未満）なら、一度だけ `7d` に自動で切り替えて、見出しの下に `New patch, few games: showing 7d.` を 1 行出す（切り替えの間は `Patch` の行をそのまま見せ、空にしない）。利用者がボタンを押したら、その試合の間はその選択が優先（自動の切り替えはもうしない。注の行も消える）。新しい試合（LCU の試合の番号 `matchSeq` が変わる）で自動の `Patch` に戻る。ホバー: `Patch: this patch only (LoLalytics default)` / `7d: the last 7 days (more games right after a new patch)`。
-- **何を出すか（レーンごとに 1 行。設計 §11）**: TOP→SUP の 5 行。左にレーンの略記と、そのレーンの対面の敵のアイコン（22px。いなければ `—`）、右にそのレーンで**敵全員**に勝率が高い上位 15 体の 1 行の帯（アイコン 30px、下に `+3.4` のような点数）。点数は、敵ごとの表の `enemy[そのレーン]` から、その敵に対する勝率（`100 - wr`）が**そのレーンの平均（試合数で重み付け）より何ポイント高いか**を、試合数で 0 に寄せ（`× n / (n + 150)`）、その行の対面の敵は 2 倍の重みで平均したもの（その敵の表に無い組は 0）。他の敵と味方（自分は除く）、**そのレーンの適性（`champion_lane.csv`）が 0 のチャンピオン**、試合数 100 未満、点数 0 以下は出さない（設計 §11.3a）。ホバー: `Name — +3.4 pt (Top)` と、敵ごとに `vs Garen 56.2% (812)`。
+- **何を出すか（レーンごとに 1 行。設計 §11）**: TOP→SUP の 5 行。左にレーンの略記と、そのレーンの対面の敵（enemy laner）のアイコン（22px。いなければ `—`）。**アイコンを押すと、その敵の LoLalytics の counters ページ（`.../counters/?lane={その行のレーン}`）を Counter ビューアで開く**（M-049。位置は picked のビューアの右、なければ左端。ホバー: `Garen: open counters`。取得に失敗した敵のアイコンは今までどおり「押すとその敵だけ取り直す」）。右にそのレーンで**敵全員**に勝率が高い上位 15 体の 1 行の帯（アイコン 30px、下に `+3.4` のような点数）。点数は、敵ごとの表の `enemy[そのレーン]` から、その敵に対する勝率（`100 - wr`）が**そのレーンの平均（試合数で重み付け）より何ポイント高いか**を、試合数で 0 に寄せ（`× n / (n + 150)`）、その行の対面の敵は 2 倍の重みで平均したもの（その敵の表に無い組は 0）。他の敵と味方（自分は除く）、**そのレーンの適性（`champion_lane.csv`）が 0 のチャンピオン**、試合数 100 未満、点数 0 以下は出さない（設計 §11.3a）。ホバー: `Name — +3.4 pt (Top)` と、敵ごとに `vs Garen 56.2% (812)`。
 - **自分のレーンの行**は、薄い強調色の背景、強調色のラベルと小さな札 `YOU`（Matchup と同じ見た目）。
 - **敵ごとの状態**は、各行の左の対面の敵のアイコン（22px）に出す。読み込み中は薄く + 小さなスピナー、失敗は薄く + ⚠（押すとその敵だけ取り直す。ホバー `Could not load counters for X. Click to retry.`）。見出しの下に敵の一覧（VS の段）は無い。
 - **帯**: 1 行で横スクロール（`overflow-x: auto`、`scroll-snap-type: x proximity`、細いスクロールバー）。帯の上で縦のホイールは、はみ出していて端でないときだけ横に送る。続きがある側の端は背景色へのグラデーションで薄くする。幅 240〜480px で折り返さない。
@@ -126,30 +118,30 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 - 表示中（非表示でない）のビューアを左から右へ並べる。幅は**追加（または再表示）のたびに均等割り**（コンテナ幅 ÷ 枚数、最小 300px）。最後のペインは余りを埋める。入りきらなければ横スクロール。
 - 隣り合う 2 枚の間のハンドルをドラッグすると、その 2 枚の幅を融通する（各 300px 未満にはならない）。ドラッグ中は外部ページを隠す。
 - 外部ページは列の表示領域でクリップされる。スクロールで半分隠れたペインのページが、Sidebar や Top bar にはみ出さない。
-- ビューアが 0 枚のとき「No viewers yet」と `Add viewer` を出す。全部非表示のときは「All viewers are hidden」。
+- ビューアが 0 枚のとき「No tabs yet」と `Add tab` を出す。全部非表示のときは「All tabs are hidden」。
 
 #### Viewer pane（1 枚のビューア）
 ヘッダー（M-045）は CSS の grid で、ペインの幅（コンテナクエリ）で段の数が変わる。要素の並びは全部の幅で同じ。各段の高さは固定で、並んだペインのヘッダーは同じ高さになり、外部ページの上端がそろう（外部ビューはヘッダーの真下）。その下が本体（外部ページ）。
 
 | ペインの幅 | 段 | 内容 |
 |---|---|---|
-| 760px 以上 | 2 | 1 段目: `[Champion ▾]`（アイコンと名前。未入力は `Select champion`）、`vs`、`[Opponent ▾]`（未入力は `Opponent`）、**Enemy picks**（敵のピックのアイコン）、◀ ▶ ⟳ `QR`（設定でオンのとき）↗、右端に `×`（Close viewer）。2 段目: モード `Build` / `Counter` / `ARAM`、`[Lane ▾]`（未選択は `Any lane`）、Runes の行（設定 ON のとき） |
-| 480〜759px | 3 | 1 段目: Champion / vs / Opponent / Enemy picks / `×`。2 段目: モード、Lane、◀ ▶ ⟳ QR ↗。3 段目: Runes の行 |
-| 480px 未満（最小 300px） | 4 | 1 段目: Champion / vs / Opponent / `×`。2 段目: Enemy picks、◀ ▶ ⟳ QR ↗（入らないアイコンは丸ごと隠れる）。3 段目: モード、Lane。4 段目: Runes の行 |
+| 760px 以上 | 2 | 1 段目: `[Champion ▾]`（アイコンと名前。未入力は `Select champion`）、`vs`、`[Enemy laner ▾]`（未入力は `Enemy laner`）、**Enemy team**（敵のピックのアイコン）、◀ ▶ ⟳ `QR`（設定でオンのとき）↗、右端に `×`（Close tab）。2 段目: モード `Build` / `Counter` / `ARAM`、`[Lane ▾]`（未選択は `Any lane`）、Runes の行（設定 ON のとき） |
+| 480〜759px | 3 | 1 段目: Champion / vs / Enemy laner / Enemy team / `×`。2 段目: モード、Lane、◀ ▶ ⟳ QR ↗。3 段目: Runes の行 |
+| 480px 未満（最小 300px） | 4 | 1 段目: Champion / vs / Enemy laner / `×`。2 段目: Enemy team、◀ ▶ ⟳ QR ↗（入らないアイコンは丸ごと隠れる）。3 段目: モード、Lane。4 段目: Runes の行 |
 
 Runes が OFF なら、どの幅でも 1 段少ない。
 
-**Enemy picks**（相手の選択の横。group `Enemy picks`）: チャンピオンセレクト中と試合中（`ChampSelect` と `IN_GAME_PHASES`）だけ、**決定（ロック）した敵**を `MatchState.enemies`（theirTeam の順 = ピックの順）の順に、重複なく最大 5 体、20px のアイコンボタン（`core.enemyPicks`）で出す。Lobby などでは出さない（前の試合の敵を出さない）。ブラインドピックでは試合が始まるまで出ない。今の Opponent と同じ敵は**押された状態**（`aria-pressed="true"`、強調）で出す。
+**Enemy team**（相手の選択の横。group `Enemy team`。M-049 で `Enemy picks` から改名）: チャンピオンセレクト中と試合中（`ChampSelect` と `IN_GAME_PHASES`）だけ、**決定（ロック）した敵**を `MatchState.enemies`（theirTeam の順 = ピックの順）の順に、重複なく最大 5 体、20px のアイコンボタン（`core.enemyPicks`）で出す。Lobby などでは出さない（前の試合の敵を出さない）。ブラインドピックでは試合が始まるまで出ない。今の Enemy laner と同じ敵は**押された状態**（`aria-pressed="true"`、強調）で出す。
 
 ページを読み込んでいる間は、ヘッダーの下に細い進行バーを出す。
 
 | 操作 | 結果 |
 |---|---|
 | `Champion` を押す | チャンピオン選択パネルを、外部ページと**入れ替えて**開く（ページは隠れるだけで、読み込み済みのまま）。もう一度押す、× を押す、Esc で閉じる |
-| `Opponent` を押す | 同じく選択パネル（先頭に `None`、検索語が空のとき `Suggested`）。ARAM モードでは押せない |
+| `Enemy laner` を押す | 同じく選択パネル（先頭に `None`、検索語が空のとき `Suggested`）。ARAM モードでは押せない |
 | `Lane` を押す | レーン選択パネル（Any / Top / Jungle / Mid / Bot / Support）。選ぶと閉じる。ARAM モードでは押せない |
-| モードを押す | モードを変える。チャンピオンがあればすぐ開き直す。チャンピオン未入力でも選べて、値は保持される。Counter でも Opponent は選べるが URL には使われない。ARAM にしてもレーンと対面の値は消えず、Build に戻すと有効になる |
-| Enemy picks のボタン（`Set X as opponent`） | X を Opponent にして、すぐ開き直す（Build なら Matchup ページになる）。出るのは上の**ロックした敵**。今の Opponent も出る（押された状態）。押しても変わらない。ARAM では押せない（無効） |
+| モードを押す | モードを変える。チャンピオンがあればすぐ開き直す。チャンピオン未入力でも選べて、値は保持される。Counter でも Enemy laner は選べるが URL には使われない。ARAM にしてもレーンと対面の値は消えず、Build に戻すと有効になる |
+| Enemy team のボタン（`Set X as enemy laner`） | X を Enemy laner にして、すぐ開き直す（Build なら Matchup ページになる）。出るのは上の**ロックした敵**。今の Enemy laner も出る（押された状態）。押しても変わらない。ARAM では押せない（無効） |
 | ◀ / ▶ | ページ内の履歴を戻る / 進む。履歴が無ければ押せない |
 | ⟳ | ビューアの設定どおりの URL を**もう一度開く**（ページ内で移動していても、同じ URL なら強制的に読み込み直す）。チャンピオン未入力では押せない |
 | `QR` | QR パネルを外部ページと入れ替えて開く（§2.2 の QR パネル）。もう一度押すと閉じる。現在のページの URL が無ければ押せない |
@@ -161,7 +153,7 @@ Runes が OFF なら、どの幅でも 1 段少ない。
 - 開くと検索欄にフォーカスが当たる（開き直すたびに空）。検索は大小無視。英語名、日本語名、URL 名（`wukong`）、Data Dragon の ID（`MonkeyKing`）のどれでも当たる。ひらがなはカタカナに寄せる。スペース、`'`、`.`、`・` などは無視する（`kaisa` で Kai'Sa）。**前方一致を先に、部分一致を後に**、各グループは名前順。
 - 一覧はアイコン、英語名、日本語名のグリッド。↑↓←→ で移動、Enter で決定、Esc で閉じる。マウスでも選べる。検索欄の右に該当件数。該当なしは「No champion matches」。
 - チャンピオンを選ぶと、ビューアのチャンピオンを変えて閉じる。チャンピオンがあるので、そのまま開き直す。
-- Opponent 用: 先頭に `None`（対面を外す）。検索語が空のときは、続けて `Suggested`（対面表の敵を行順に重複なく。1 体もいなければ、**他のビューア**のチャンピオンと対面。自分のチャンピオンは除く）を出し、その下に全チャンピオン（`All champions`）。ハイライトの初期位置は `None` ではなく最初の実チャンピオン。
+- Enemy laner 用（タイトル `Select enemy laner`）: 先頭に `None`（`Clear the enemy laner`）（対面を外す）。検索語が空のときは、続けて `Suggested`（対面表の敵を行順に重複なく。1 体もいなければ、**他のビューア**のチャンピオンと対面。自分のチャンピオンは除く）を出し、その下に全チャンピオン（`All champions`）。ハイライトの初期位置は `None` ではなく最初の実チャンピオン。
 
 **チャンピオン未入力のペイン**: 本体に「Choose a champion to open its page.」を出し、チャンピオン選択パネルを最初から開く。
 
@@ -287,12 +279,12 @@ Runes が OFF なら、どの幅でも 1 段少ない。
 ### 3.3 Workspace の反応（`core.workspaceReducer`）
 MatchState が届くたびに、次の順に処理する。
 
-1. **新しい試合**（`matchSeq` が変わった）: **全ビューア（手動で開いたものを含む）を閉じ**、対面表、保留、この試合で積んだ敵の記録、自分のピックの記録を空にする（M-001）。最初に受け取った MatchState は新しい試合として扱わない。
+1. **新しい試合**（`matchSeq` が変わった）: **全ビューア（手動で開いたものを含む）を閉じ**、対面表、自分のピックの記録を空にする（M-001）。最初に受け取った MatchState は新しい試合として扱わない。
 2. **対面表**: フェーズが `ChampSelect` か `InProgress` のときだけ、味方と敵を空き枠へ置く（§3.4）。
 3. **自分のピック**: `self` があり、前回と champion か lane が違うとき、`picked` のビューアを**左端**に作る（古い picked は残す。重複を排除しない。M-002）。ARAM なら ARAM モードでレーンなし、そうでなければ Build でレーンは自分のレーン。すぐ開く。20 枚なら作らない（通知もログも出さず、ピックは覚える）。`self` が消えたら記録も消す（同じピックでもまた作れる）。
-4. **敵のピック**（`ChampSelect` のときだけ）: まだ積んでいない敵を、ピック順に保留リストの末尾へ積む。ビューアは作らない。1 つの試合で同じ敵を 2 回積まない（試合中のデータからは積まない）。
+4. **相手の自動設定（M-049）**: Build のビューアで、Enemy laner を手で選んでいないもの（`opponentAuto`）は、対面表の**自分のレーンの敵**を Enemy laner にする（レーンが無ければ、そのチャンピオンが味方として入っている行の敵。敵がまだいなければ空のまま）。対面表の敵が変わる（入れ替え・Refresh・ライブ補正）と追従する。手で選ぶと（`None` も）それ以後は変わらない。ページの URL が変わるだけで、開き直しはしない。
 
-試合の流れの例（Storybook / E2E のシナリオ）: ホバーで picked ビューアが左端に出る → 敵が決まるたびに Enemy picks に積まれる → 次の試合になると全部消えて新しい picked が出る。
+試合の流れの例（Storybook / E2E のシナリオ）: ホバーで picked ビューアが左端に出る → 敵が決まると自分のビューアの Enemy laner が埋まる → 次の試合になると全部消えて新しい picked が出る。
 
 ### 3.4 対面表への自動配置
 - 一度置いたチャンピオンは自動では消さない。置くのは空いている枠だけ。同じ側にすでにいるチャンピオンは飛ばす。ユーザーが入れ替えた並びは、次の MatchState でも保たれる。
@@ -311,7 +303,7 @@ MatchState が届くたびに、次の順に処理する。
 
 ### 3.5 ARAM、試合中、切断の挙動（まとめ）
 - **ARAM**: キュー ID か gameMode で判定。自分のピックの picked ビューアは ARAM ページ（レーンなし）。レーンが無いので対面表は適性で置く。
-- **試合中**: 味方と敵は gameflow から補う。敵ピックは保留に積まない。
+- **試合中**: 味方と敵は gameflow から補う。
 - **切断**: `Disconnected` を表示し、一覧や picked ビューアは消さない。再接続して新しい ChampSelect に入ると、すべて閉じて始め直す。
 - **LCU はポーリングしない**（M-010）: イベントが来たときだけ処理する。例外: 試合中の Live Client Data API（M-025、Feature Flag、既定 OFF。§3.6）。10 体そろった後の一時停止やウォッチモードも無い。
 
@@ -442,7 +434,7 @@ MatchState が届くたびに、次の順に処理する。
 | `teamRosters` | `{ id, name, puuids, savedAt }[]` | 空 | Match の `Rosters ▾` の保存（M-042）。名前は 1〜40 文字で重複なし（大文字小文字を区別しない）、1〜20 人、最大 50。壊れた組だけ捨てる |
 | `teamMatchups` | `{ id, name, savedAt, blue, red, people, priority }[]` | 空 | `☆ Save` の保存（M-042）。青赤 3〜5 人ずつ（レーンは全員か無し）、保存時の名前とランクの札つき。最大 100 |
 
-**保存しないもの**: ウィンドウの位置とサイズ、ビューア、対面表、保留、Cooldowns の対象と折りたたみ、各ペインの幅、パネルの開閉。
+**保存しないもの**: ウィンドウの位置とサイズ、ビューア、対面表、Cooldowns の対象と折りたたみ、各ペインの幅、パネルの開閉。
 
 その他の保存先:
 - Teams のキャッシュ: `userData\\team-cache.json`（§3.8。他人のデータなので端末の外には出さない）。
@@ -559,7 +551,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 起動時に旧パッチのアイコンキャッシュを削除 | ➖ | キャッシュ自体が無い | M-017 |
 | 起動時に未定義の `feature_flags/*` を削除 | ✨ | 削除しない（保存値を残す）。`parseSettings` | M-016（B19）、`settings.test.ts`（"repairs each broken item on its own"） |
 | LCU 検出サービスを 2000ms 間隔で起動 | ➖ | 起動時に即接続し、WAMP の購読。失敗時は 2 秒から倍々 | M-010 |
-| 起動時ビューア 0 個 | ✅ | `initialWorkspace` | `electron.spec.ts`（"No viewers yet"） |
+| 起動時ビューア 0 個 | ✅ | `initialWorkspace` | `electron.spec.ts`（"No tabs yet"） |
 | 既定タブ = Viewers | ✅ | `App` の `initialPage` | `storybook.spec.ts` |
 | 初回表示後に一覧を再描画（`[Hidden]` 誤表示の回避） | ➖ | React が状態から描くので不要。`[Hidden]` 自体を出さない | M-006 |
 | 起動 100ms 後に最新バージョンを確認 | ✨ | 起動の 5 秒後に 1 回（更新が有効なときだけ）。`apps/desktop/src/update-core.ts`、`updater.ts` | M-020、`update-core.test.ts`（"is supported only when packaged, not E2E and not disabled"） |
@@ -588,14 +580,14 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 
 | 旧版の機能（13 項目） | 状態 | 新版での場所 | 根拠 |
 |---|---|---|---|
-| `+`（末尾に追加）、`×`（確認なしで全部閉じる。保留も消す） | ✅ | Viewers の `+` とゴミ箱 | `workspace.test.ts`（"closeViewer / closeAll"）、`storybook.spec.ts`（"close one viewer, hide with double-click, close all"） |
-| 上限 20、手動追加の超過で警告ダイアログ | ✨ | トースト `Viewer limit reached (20)…`（ネイティブのダイアログは使わない） | `storybook.spec.ts`（"viewer limit: the add button refuses with a notice"） |
+| `+`（末尾に追加）、`×`（確認なしで全部閉じる） | ✅ | Tabs の `+` とゴミ箱 | `workspace.test.ts`（"closeViewer / closeAll"）、`storybook.spec.ts`（"close one viewer, hide with double-click, close all"） |
+| 上限 20、手動追加の超過で警告ダイアログ | ✨ | トースト `Tab limit reached (20)…`（ネイティブのダイアログは使わない） | `storybook.spec.ts`（"viewer limit: the add button refuses with a notice"） |
 | ID は単調増加 | ✅ | `nextId` | `workspace.test.ts`（"addViewer appends an empty build viewer, up to 20"） |
 | 追加時に全幅を均等に再分配 | ✅ | `PaneStrip` | `electron.spec.ts`（幅の差 2px 以内）、`storybook.spec.ts`（"panes keep a 300px minimum…"） |
 | ビューアを閉じる（後始末） | ✅ | `closeViewer`。ビューは detach | `electron.spec.ts` |
 | 非表示 / 表示（ダブルクリック、ホバーの −/+） | ✅ | 行のダブルクリックと目のボタン | `storybook.spec.ts`（"…hide with double-click…"）、`electron.spec.ts` |
 | 非表示であることの表示 | ➖ | 出さない | M-006 |
-| 並び: picked → 通常 → 保留 | ✅ | `ViewersSection` | `storybook.spec.ts`（"sidebar lists picked viewers first, then the others"） |
+| 並び: picked → 通常 | ✅ | `ViewersSection` | `storybook.spec.ts`（"sidebar lists picked viewers first, then the others"） |
 | 行: アイコン・名前・種別・ホバーで操作 | ✅ | `ViewersSection` | M-006 |
 | チャンピオン変更でサイドバー更新 | ✅ | 状態から描く | — |
 | 対面候補（対面表の敵 → 他のビューア） | ✅ | `opponentSuggestions` | `workspace.test.ts`（"opponentSuggestions: …"） |
@@ -617,11 +609,11 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 5 行固定、味方アイコン・名前 vs 敵、⧉、空は「-」 | ✅ | `MatchupSection`（空は「—」） | `storybook.spec.ts`（"complete champ select: …"） |
 | タイトル、Refresh、色付き「Ally vs Enemy」 | ✅ | `Matchup` 見出し + ⟳。色付きの凡例は M-008 により対象外 | M-008 |
 | アイコンの共有キャッシュからの非同期表示 | ➖ | `<img>` + Chromium の HTTP キャッシュ。失敗時は頭文字 | M-017 |
-| 新しい試合で全行と保留をクリア | ✅ | `applyMatch` 1 | `workspace.test.ts`（"closes every viewer… and clears rows, pending and seen enemies"） |
+| 新しい試合で全行をクリア | ✅ | `applyMatch` 1 | `workspace.test.ts`（"closes every viewer… and clears rows"） |
 | 一度置いたら消さない、空きだけ埋める、既存はスキップ | ✅ | `placeMatchup` | `workspace.test.ts`（"stops when the side is full and never removes what was placed"、"skips a champion already in the side"） |
 | 味方の配置（レーンあり → 該当行、なし → 適性最大） | ✅ | 同上 | `workspace.test.ts`（"puts allies with a lane into their lane's row" ほか） |
 | 敵の配置（適性最大、同点は上、データ無しは最初の空き） | ✅ | 同上 | `workspace.test.ts`（"breaks ties toward Top…"） |
-| Refresh（クリア → 再開 → 即時取得。ビューアは閉じない） | ✨ | 表と保留をクリア → 最後の MatchState から置き直し + 全パスを GET し直す | M-010、`workspace.test.ts`（"refreshMatchup rebuilds the table from the last state…"）、`lcu.test.ts`（"connects, resyncs on demand…"） |
+| Refresh（クリア → 再開 → 即時取得。ビューアは閉じない） | ✨ | 表をクリア → 最後の MatchState から置き直し + 全パスを GET し直す | M-010、`workspace.test.ts`（"refreshMatchup rebuilds the table from the last state"）、`lcu.test.ts`（"connects, resyncs on demand…"） |
 | ドラッグ&ドロップで同じ側の入れ替え | ✅ | `swapRows` | `storybook.spec.ts`（"drag an enemy onto another enemy row swaps them…"）、`workspace.test.ts`（"a swapped table is kept…"） |
 | ⧉: 行の味方（+ 敵）+ レーンで新規ビューア。味方が空なら無効。重複を排除しない | ✅ | `openRow` | `workspace.test.ts`（"openRow appends a build viewer…"） |
 | 敵の隣接行スワップ（未配線） | ➖ | 作らない | M-005 |
@@ -636,10 +628,10 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 自分のチャンピオン検出 → 左端に picked を新規作成（重複排除なし） | ✅ | `applyMatch` 3 | M-002、`workspace.test.ts`（"adds a picked viewer on the left each time champion or lane changes…"） |
 | ARAM なら ARAM ページ、それ以外はレーンを設定して Build | ✅ | 同上、`ARAM_QUEUE_IDS` | `workspace.test.ts`（"is an ARAM viewer without a lane in ARAM"）、`reducer.test.ts`（"queue and ARAM"） |
 | 自動作成時の上限超過はログだけ | ✅ | 作らない。ログも通知も出さない | `workspace.test.ts`（"does not create viewers beyond the limit but remembers the pick"） |
-| 敵の検出 → 保留リスト（重複排除） | ✅ | `applyMatch` 4 | `workspace.test.ts`（"queues new enemies in pick order, once, in ChampSelect only"） |
-| 保留の `+` / ダブルクリックで Counter（picked があれば位置 1、なければ 0） | ✅ | `openPending` | `workspace.test.ts`（"openPending makes a Counter viewer at index 1…"）、`storybook.spec.ts`（"an enemy pick becomes a Counter viewer"） |
-| 保留の `×` で削除 | ✅ | `removePending` | `workspace.test.ts`（"closeViewer / closeAll"） |
-| 新しい試合で全ビューア（手動含む）、対面表、保留を消す | ✅ | `applyMatch` 1 | M-001、`storybook.spec.ts`（"second match closes every viewer and pending pick (M-001)"）、`electron.spec.ts` |
+| 敵の検出 → 保留リスト（重複排除） | ➖ | M-049 でやめた（Enemy picks の一覧を消した）。敵は Counter の行の敵アイコンから開く | `storybook.spec.ts`（"the enemy icon of a Counter row opens that enemy's counters page…"） |
+| 保留の `+` / ダブルクリックで Counter | ✨ | `openCounter`（Counter の行の敵アイコンを押す。picked があれば位置 1、なければ 0。M-049） | `workspace.test.ts`（"openCounter makes a Counter viewer…"）、`storybook.spec.ts` |
+| 保留の `×` で削除 | ➖ | M-049 でやめた | — |
+| 新しい試合で全ビューア（手動含む）、対面表を消す | ✅ | `applyMatch` 1 | M-001、`storybook.spec.ts`（"second match closes every viewer (M-001)"）、`electron.spec.ts` |
 | 手動の LCU 再接続（"Connecting..."、1.5 秒無効） | ✅ | Settings の `Reconnect` | `storybook.spec.ts`（"Settings: Reconnect shows Connecting… for a moment…"） |
 
 #### Settings
@@ -774,7 +766,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 入力欄で Enter | ✨ | 選択パネルの検索で Enter が決定 | `storybook.spec.ts`（"champion picker: arrow keys and Esc"） |
 | Esc でセレクターを閉じる | ✅ | `PanelFrame` | 同上 |
 | パネルの外側のクリックで閉じる | ✨ | パネルはペイン本体を占めるので「外側」が無い。×、Esc、ヘッダーのボタンで閉じる | `PanelFrame.tsx` |
-| サイドバー用の表示名 `Champion / type / picked / vs Opponent`、空は `(Empty)` | ➖ | 表示しない。空は `New viewer` | M-006 |
+| サイドバー用の表示名 `Champion / type / picked / vs Opponent`、空は `(Empty)` | ➖ | 表示しない。空は `New tab` | M-006 |
 | WebView の背景色（読み込み中のちらつき防止） | ✅ | 外部ビューとウィンドウに背景色を設定 | `external-views.ts` |
 | ヘッドレス環境での代替表示 | ✨ | ブラウザ / Storybook ではプレースホルダー | `ExternalViewSlot.tsx` |
 
@@ -801,7 +793,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | ダブルクリックで表示切り替え | ✅ | 行のダブルクリック | `storybook.spec.ts` |
 | picked を上に並べる | ✅ | 同上 | `storybook.spec.ts`（"sidebar lists picked viewers first…"） |
 | 非表示のビューアの表示 | ➖ | 出さない | M-006 |
-| 保留中の敵ピック行（Counter、ホバーで `+` と `×`） | ✅ | `Enemy picks`（`+` と × は常に表示） | `storybook.spec.ts`（"an enemy pick becomes a Counter viewer"） |
+| 保留中の敵ピック行（Counter、ホバーで `+` と `×`） | ➖ | M-049 でやめた | — |
 | 行の高さ、選択行の左ボーダー、ホバー背景 | ➖（M-008） | — | M-008 |
 | 味方・敵の名前をドラッグして同じ側の 2 行を入れ替える | ✅ | `swapRows` | `storybook.spec.ts`（"drag an enemy onto another enemy row swaps them; across sides does nothing (M-005)"） |
 | ドラッグ中は hover した行をハイライト（ドラッグ元には出さない） | ✅ | `data-droppable` / `data-over` | `MatchupSection.tsx` |
@@ -876,7 +868,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | レーン: 小文字化、`utility → support`、なければ空 | ✅ | `normalizeLane`（`mid`、`bot` も読み替え） | `reducer.test.ts`（"normalizeLane"） |
 | ホバーとロックを区別しない | ✅ | 同じ | M-002 |
 | 一度検知した自分のチャンピオンは 0 になっても保持 | ✅ | `self` を保持 | `reducer.test.ts`（"keeps self when championId drops back to 0"） |
-| 敵の新規ピック（`theirTeam` 順、ID 単位で重複排除して通知） | ✅ | `seenEnemies` で重複排除し、保留へ積む | `workspace.test.ts`（"queues new enemies in pick order, once, in ChampSelect only"） |
+| 敵の新規ピック（`theirTeam` 順、ID 単位で重複排除して通知） | ➖ | M-049 でやめた（保留リストは無い） | — |
 | 味方一覧 `(name, lane)`（ピック済みのみ、myTeam 順） | ✅ | `allies` | `reducer.test.ts`（"lists only picked champions in order…"） |
 | 敵一覧（ピック済みのみ、theirTeam 順） | ✅ | `enemies` | 同上 |
 | 名前を解決できない ID は除外 | ✅ | `known()` | 同上 |
@@ -891,7 +883,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 自分のチームを summonerId で判定。不明なら teamOne を味方 | ✨ | summonerId に加えて puuid も使う | `reducer.test.ts`（"decides my team by summonerId (teamTwo)"、"…by puuid"、"assumes teamOne when identity is unknown…"） |
 | summonerId が未取得なら `current-summoner`（3 回連続失敗で停止） | ✨ | `current-summoner` を購読。失敗回数の管理は不要 | `reducer.test.ts`（"current-summoner"） |
 | 一覧のマージ（新しい結果が空ならキャッシュを維持） | ✅ | 空なら前の一覧を保持 | `reducer.test.ts`（"keeps the previous lists when the gameflow teams are empty"） |
-| `InProgress` では敵の新規通知を出さない | ✅ | 保留に積むのは ChampSelect だけ | `workspace.test.ts`（"only places in ChampSelect and InProgress"、"queues new enemies…"） |
+| `InProgress` では敵の新規通知を出さない | ➖ | M-049 でやめた | — |
 | ARAM やブラインドの敵を試合中のデータで補う | ✅ | 同上 | `reducer.test.ts`（"blind-dodge-ingame…"） |
 | `None` / `Lobby`: 自分、summonerId、gameId をリセット。matchup は通知せず前の一覧を残す | ✅ | `applyPhase` | `reducer.test.ts`（"None / Lobby"） |
 | `None` / `Lobby` で自分をクリアしても通知しない | ✅ | `self` を消す。配信は MatchState の変化として 1 回 | 同上 |
@@ -908,7 +900,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | 新セッションで対戦キャッシュとロックをリセット | ✅ | `startNewMatch` | 同上 |
 | ON: last_champion / lane をリセットし、`new_match_started` を matchup より先に通知 | ✅ | `matchSeq` の増加。Workspace が最初に全消去し、次に配置 | `workspace.test.ts`（"applies the new match's data after clearing (order: new match, table, self, enemies)"） |
 | OFF では `new_match_started` を出さない | ➖ | OFF が無い | — |
-| UI: 新しい試合で全ビューア、対戦リスト、保留をクリア | ✅ | `applyMatch` 1 | M-001 |
+| UI: 新しい試合で全ビューア、対戦リストをクリア | ✅ | `applyMatch` 1 | M-001 |
 | UI: `is_new_session` の matchup で行を初期化してから配置 | ✅ | 同上 | `workspace.test.ts` |
 | gameId の変化による新セッションで、敵の既知集合と自分のチャンピオンをクリアするか（B10） | ✨ | クリアする（`self`、一覧、`seenEnemies`、ビューア） | `reducer.test.ts`、`workspace.test.ts`（"closes every viewer…"）、`reducer.test.ts`（"blind-dodge-ingame: dodge bumps matchSeq…"） |
 
@@ -925,7 +917,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | シグナル後のビューア生成を次のループに遅延 | ➖ | 上と同じ | — |
 | 旧 `matchup_pairs_updated` と位置ペア API（10 体揃ったらロック） | ➖ | 使われていなかったので移植しない | legacy README §6 |
 | 10 体揃った後の一時停止、ウォッチモード（5 秒 / 15 秒、gameflow だけ、4 tick ごとの gameId 確認など 11 項目） | ➖ | イベント駆動なので目的ごと不要 | M-010 |
-| Refresh: 一覧クリア → `resume_polling` → 即時チェック | ✨ | 一覧と保留をクリア → 置き直し + 全パスの GET し直し | M-010 |
+| Refresh: 一覧クリア → `resume_polling` → 即時チェック | ✨ | 一覧をクリア → 置き直し + 全パスの GET し直し | M-010 |
 | 切断時にチャンピオン、敵 set、各キャッシュ、ロック、前回フェーズ、gameId、ウォッチ、一時停止を全てリセット | ✨ | フェーズを `None` に戻し、summonerId / puuid を消す。`self` と一覧は残す（画面は直前の表示を保つ。旧版の「切断時に matchup をクリアする通知は出さない」と同じ） | `reducer.test.ts`（"disconnect resets the phase to None but keeps the lists; reconnect into ChampSelect is a new match"） |
 
 #### champion_data

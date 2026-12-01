@@ -87,8 +87,8 @@ export const champ = id;
 
 const lastId = (s: Scene) => s.ws.nextId - 1;
 
-/** Three viewers: my pick, a Counter from the enemy list, and the Top matchup. */
-export const threeViewers: Scene = act(scenes.champSelectComplete, { type: "openPending", championId: id("Zed") }, { type: "openRow", index: 0 });
+/** Three viewers: my pick, a Counter page of the enemy Mid, and the Top matchup. */
+export const threeViewers: Scene = act(scenes.champSelectComplete, { type: "openCounter", championId: id("Zed"), lane: "middle" }, { type: "openRow", index: 0 });
 
 /** Same, with the Counter viewer hidden. */
 export const withHidden: Scene = act(threeViewers, { type: "toggleHidden", id: lastId(threeViewers) - 1 });

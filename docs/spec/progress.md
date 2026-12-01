@@ -7,7 +7,7 @@
 
 テスト: core / lcu / hub / desktop の単体テスト（Vitest）、Storybook の全 story のスクショと操作の E2E、Electron 本体を偽 LCU で動かす E2E（外部ビューの位置・表示、2 試合目のリセットなど）。
 
-最終更新: 2026-11-30（Counter picks を実装。M-048）
+最終更新: 2026-12-01（Tabs・相手の自動設定・Runes の吹き出し。M-049）
 
 ## 1. 機能
 
@@ -22,10 +22,10 @@
 | 追加時の幅の均等割り、幅の変更 | ✅ | ペイン列 | |
 | ビューアの表示 / 非表示、閉じる | ✅ | Workspace `toggleHidden` | 行に状態は出さない（M-006） |
 | サイドバーの行（アイコン・名前・種別、picked を上に） | ✅ | | |
-| Lane / Champion / Opponent の選択、モード（Build/Counter/ARAM） | ✅ | Viewer pane | セレクターはアイコンのグリッドに変更 |
+| Lane / Champion / Enemy laner の選択、モード（Build/Counter/ARAM） | ✅ | Viewer pane | セレクターはアイコンのグリッドに変更 |
 | チャンピオン検索（英語・日本語・キー） | ✅ | `core/search.ts` | 前方一致を優先し、部分一致も出す（改善） |
-| Opponent 候補（対面表の敵 → 他のビューア）と None | ✅ | `opponentSuggestions` | |
-| クイックピック（敵 最大 5） | ✅ | `enemyPicks`（ロックした敵、pick 順。M-045） | アイコンボタン（Enemy picks）に変更 |
+| Enemy laner 候補（対面表の敵 → 他のビューア）と None（未選択のときは自分のレーンの敵を自動で入れる。M-049） | ✅ | `opponentSuggestions` | |
+| クイックピック（敵 最大 5） | ✅ | `enemyPicks`（ロックした敵、pick 順。M-045） | アイコンボタン（Enemy team）に変更 |
 | URL の組み立て（Build / Matchup / Counter / ARAM、`?lane=`） | ✅ | `core/urls.ts` | Wukong は `wukong`（M-004） |
 | CURRENT MATCHUP（5 行、配置規則、DnD、⧉、Refresh） | ✅ | Workspace | ↑↓ は移植しない（M-005） |
 | Cooldowns（PoC で追加した機能） | ✅ | Sidebar | 旧版にはない。既定の対象は `YOU` の行の敵（M-028） |

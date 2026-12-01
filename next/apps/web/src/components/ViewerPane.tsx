@@ -112,7 +112,7 @@ export function ViewerPane({
   return (
     <article
       className="viewer-pane"
-      aria-label={champ ? `${champ.name} viewer` : "New viewer"}
+      aria-label={champ ? `${champ.name} tab` : "New tab"}
       data-pane-id={viewer.id}
       data-highlight={highlighted ? "true" : undefined}
       data-mode={viewer.mode}
@@ -135,19 +135,19 @@ export function ViewerPane({
           <button
             type="button"
             className="select-btn"
-            aria-label="Opponent"
+            aria-label="Enemy laner"
             aria-expanded={effective === "opponent"}
             data-active={effective === "opponent"}
             disabled={aram}
             onClick={() => toggle("opponent")}
           >
             {opp && <ChampionIcon id={opp.id} size={22} />}
-            <span className={opp ? "label" : "label placeholder"}>{opp ? opp.name : "Opponent"}</span>
+            <span className={opp ? "label" : "label placeholder"}>{opp ? opp.name : "Enemy laner"}</span>
             <IconChevron size={12} />
           </button>
         </div>
         {enemies.length > 0 ? (
-          <div className="enemy-picks" role="group" aria-label="Enemy picks">
+          <div className="enemy-picks" role="group" aria-label="Enemy team">
             {enemies.map((id) => {
               const c = getChampion(id);
               const name = c?.name ?? "?";
@@ -157,9 +157,9 @@ export function ViewerPane({
                   key={id}
                   type="button"
                   className="enemy-pick"
-                  aria-label={`Set ${name} as opponent`}
+                  aria-label={`Set ${name} as enemy laner`}
                   aria-pressed={current}
-                  title={current ? `${name} (current opponent)` : `Set ${name} as opponent`}
+                  title={current ? `${name} (current enemy laner)` : `Set ${name} as enemy laner`}
                   disabled={aram}
                   onClick={() => pickOpponent(id)}
                 >
@@ -209,8 +209,8 @@ export function ViewerPane({
         <button
           type="button"
           className="icon-btn ph-close"
-          aria-label="Close viewer"
-          title="Close viewer"
+          aria-label="Close tab"
+          title="Close tab"
           onClick={() => set({ type: "closeViewer", id: viewer.id })}
         >
           <IconClose />
@@ -258,7 +258,7 @@ export function ViewerPane({
         {effective === "champion" && <ChampionPanel title="Select champion" value={viewer.championId} onPick={pickChampion} onClose={close} />}
         {effective === "opponent" && (
           <ChampionPanel
-            title="Select opponent"
+            title="Select enemy laner"
             value={viewer.opponentId}
             allowNone
             suggested={opponentSuggestions(ws, viewer)}

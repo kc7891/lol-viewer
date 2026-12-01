@@ -89,7 +89,7 @@ test.afterAll(async () => {
 test("no enemy in the table: no section, no hidden view, no counters page requested", async () => {
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
   fake.advanceTo(1000); // ChampSelect, my pick Aatrox on top, no enemies yet
-  await expect(page.locator('article[aria-label="Aatrox viewer"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('article[aria-label="Aatrox tab"]')).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1500);
   await expect(section()).toHaveCount(0);
   expect(site.counterHits).toEqual([]);

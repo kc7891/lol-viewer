@@ -132,7 +132,7 @@ export function MatchupSection({ ws, selectedChampionId, onSelectChampion, onSwa
                 type="button"
                 className="icon-btn open-row"
                 aria-label={`Open ${LANE_SHORT[lane]} matchup`}
-                title="Open this matchup in a new viewer"
+                title="Open this matchup in a new tab"
                 disabled={row.ally == null}
                 onClick={() => onOpenRow(i)}
               >

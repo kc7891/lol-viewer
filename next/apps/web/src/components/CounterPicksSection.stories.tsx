@@ -50,7 +50,7 @@ const Connected = ({
       width={width ?? 300}
     >
       <Frame width={width}>
-        <CounterPicksSection ws={sc.ws} onOpen={() => {}} notify={() => {}} />
+        <CounterPicksSection ws={sc.ws} onOpen={() => {}} onOpenEnemy={() => {}} notify={() => {}} />
       </Frame>
     </Harness>
   );
@@ -62,7 +62,7 @@ const fewEnemies = (n: number): Scene => ({ ...scene, ws: { ...scene.ws, rows: s
 const view = (model: CounterPicksModel, props: Partial<CounterPicksViewProps> = {}, width = 300) => (
   <Harness match={scene.match} height="auto" width={width}>
     <Frame width={width}>
-      <CounterPicksView model={model} onOpen={() => {}} onToggleFavorite={() => {}} {...props} />
+      <CounterPicksView model={model} onOpen={() => {}} onOpenEnemy={() => {}} onToggleFavorite={() => {}} {...props} />
     </Frame>
   </Harness>
 );
@@ -130,7 +130,7 @@ const NewMatch = () => {
         >
           {over ? "New match" : "End match"}
         </button>
-        <CounterPicksSection ws={ws} onOpen={() => {}} notify={() => {}} />
+        <CounterPicksSection ws={ws} onOpen={() => {}} onOpenEnemy={() => {}} notify={() => {}} />
       </Frame>
     </Harness>
   );

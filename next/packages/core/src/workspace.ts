@@ -1,5 +1,5 @@
 /**
- * Workspace: the user's working state (viewers, matchup table, pending enemy picks),
+ * Workspace: the user's working state (viewers, matchup table),
  * derived from a sequence of MatchState snapshots plus user actions (M-011).
  * Pure: no I/O, no clock, no randomness. See docs/spec/new-app-design.md §3.
  */
@@ -17,6 +17,11 @@ export type Viewer = {
   id: number;
   championId: number | null;
   opponentId: number | null;
+  /**
+   * The opponent has not been chosen by hand: it follows the matchup table's enemy in the viewer's lane (estimatedOpponent) and
+   * changes with it. Choosing one (or None) by hand turns this off.
+   */
+  opponentAuto: boolean;
   lane: Lane | null;
   mode: ViewerMode;
   /** Created automatically from my own pick. */
@@ -34,12 +39,8 @@ export type Workspace = {
   nextId: number;
   /** Always 5 rows, in LANES order. */
   rows: MatchupRow[];
-  /** Enemy picks waiting to be opened as Counter viewers. */
-  pending: number[];
   /** Last MatchState received. */
   last: MatchState | null;
-  /** Enemies already pushed to `pending` in this match (no re-adding). */
-  seenEnemies: number[];
   lastSelf: SelfPick | null;
   /** Enemies put in with Settings > Debug > Add enemy: shown in the pane headers' Enemy picks in any phase, as if the client had sent them. */
   debugEnemies: number[];
@@ -61,9 +62,8 @@ export type WorkspaceAction =
   | { type: "setLane"; id: number; lane: Lane | null }
   | { type: "setMode"; id: number; mode: ViewerMode }
   | { type: "reopen"; id: number }
-  | { type: "openPending"; championId: number }
+  | { type: "openCounter"; championId: number; lane: Lane | null }
   | { type: "openCounterPick"; championId: number; lane: Lane; opponentId: number | null }
-  | { type: "removePending"; championId: number }
   | { type: "swapRows"; side: Side; from: number; to: number }
   | { type: "openRow"; index: number }
   | { type: "refreshMatchup" }
@@ -72,7 +72,7 @@ export type WorkspaceAction =
 const emptyRows = (): MatchupRow[] => LANES.map(() => ({ ally: null, enemy: null }));
 
 export function initialWorkspace(): Workspace {
-  return { viewers: [], nextId: 1, rows: emptyRows(), pending: [], last: null, seenEnemies: [], lastSelf: null, debugEnemies: [], liveApplied: { ally: null, enemy: null } };
+  return { viewers: [], nextId: 1, rows: emptyRows(), last: null, lastSelf: null, debugEnemies: [], liveApplied: { ally: null, enemy: null } };
 }
 
 export const canAddViewer = (ws: Workspace): boolean => ws.viewers.length < MAX_VIEWERS;
@@ -211,6 +211,7 @@ function newViewer(ws: Workspace, init: Partial<Viewer>): { viewer: Viewer; next
     id: ws.nextId,
     championId: null,
     opponentId: null,
+    opponentAuto: true,
     lane: null,
     mode: "build",
     picked: false,
@@ -236,7 +237,7 @@ function applyMatch(ws: Workspace, state: MatchState): Workspace {
 
   // 1. New match: close everything, including viewers opened by hand (M-001).
   if (ws.last && ws.last.matchSeq !== state.matchSeq) {
-    next = { ...next, viewers: [], rows: emptyRows(), pending: [], seenEnemies: [], lastSelf: null, debugEnemies: [], liveApplied: { ally: null, enemy: null } };
+    next = { ...next, viewers: [], rows: emptyRows(), lastSelf: null, debugEnemies: [], liveApplied: { ally: null, enemy: null } };
   }
 
   // 2. Matchup table.
@@ -263,20 +264,38 @@ function applyMatch(ws: Workspace, state: MatchState): Workspace {
     }
   }
 
-  // 4. Enemy picks (champ select only): queue the new ones for a Counter viewer.
-  if (state.phase === "ChampSelect") {
-    const fresh = state.enemies.filter((id) => !next.seenEnemies.includes(id));
-    if (fresh.length) {
-      next = { ...next, pending: [...next.pending, ...fresh], seenEnemies: [...next.seenEnemies, ...fresh] };
-    }
-  }
-
   return { ...next, last: state };
 }
 
 // ── reducer ────────────────────────────────────────────────────────
 
+/**
+ * The enemy a viewer would face with no opponent chosen: the table's enemy in the viewer's lane, else in the row its champion
+ * sits in as an ally (the table is an estimate of the lanes). null when the lane is not known or that row has no enemy yet.
+ */
+export function estimatedOpponent(rows: readonly MatchupRow[], viewer: Pick<Viewer, "championId" | "lane">): number | null {
+  const i = viewer.lane ? LANES.indexOf(viewer.lane) : viewer.championId == null ? -1 : rows.findIndex((r) => r.ally === viewer.championId);
+  return rows[i]?.enemy ?? null;
+}
+
+/** Build viewers whose opponent was not chosen by hand take the estimated one (and follow it when the table changes). */
+function syncOpponents(ws: Workspace): Workspace {
+  let changed = false;
+  const viewers = ws.viewers.map((v) => {
+    if (!v.opponentAuto || v.mode !== "build" || v.championId == null) return v;
+    const opponentId = estimatedOpponent(ws.rows, v);
+    if (opponentId === v.opponentId) return v;
+    changed = true;
+    return { ...v, opponentId };
+  });
+  return changed ? { ...ws, viewers } : ws;
+}
+
 export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Workspace {
+  return syncOpponents(reduce(ws, action));
+}
+
+function reduce(ws: Workspace, action: WorkspaceAction): Workspace {
   switch (action.type) {
     case "match":
       return applyMatch(ws, action.state);
@@ -291,14 +310,14 @@ export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Worksp
         ? { ...ws, viewers: ws.viewers.filter((v) => v.id !== action.id) }
         : ws;
     case "closeAll":
-      return { ...ws, viewers: [], pending: [] };
+      return { ...ws, viewers: [] };
     case "toggleHidden":
       return updateViewer(ws, action.id, { hidden: !ws.viewers.find((v) => v.id === action.id)?.hidden }, false);
 
     case "setChampion":
       return updateViewer(ws, action.id, { championId: action.championId });
     case "setOpponent":
-      return updateViewer(ws, action.id, { opponentId: action.opponentId });
+      return updateViewer(ws, action.id, { opponentId: action.opponentId, opponentAuto: false });
     case "setLane":
       return updateViewer(ws, action.id, { lane: action.lane });
     case "setMode":
@@ -306,24 +325,18 @@ export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Worksp
     case "reopen":
       return updateViewer(ws, action.id, {});
 
-    case "openPending": {
-      if (!ws.pending.includes(action.championId) || !canAddViewer(ws)) return ws;
-      const { viewer, nextId } = newViewer(ws, { championId: action.championId, mode: "counter", nav: 1 });
-      const at = ws.viewers.some((v) => v.picked) ? 1 : 0;
-      const viewers = [...ws.viewers.slice(0, at), viewer, ...ws.viewers.slice(at)];
-      return { ...ws, viewers, nextId, pending: ws.pending.filter((id) => id !== action.championId) };
-    }
-    case "openCounterPick": {
+    case "openCounter": {
       if (!getChampion(action.championId) || !canAddViewer(ws)) return ws;
-      const { viewer, nextId } = newViewer(ws, { championId: action.championId, opponentId: action.opponentId, lane: action.lane, mode: "build", nav: 1 });
+      const { viewer, nextId } = newViewer(ws, { championId: action.championId, lane: action.lane, mode: "counter", nav: 1 });
       const at = ws.viewers.some((v) => v.picked) ? 1 : 0;
       return { ...ws, viewers: [...ws.viewers.slice(0, at), viewer, ...ws.viewers.slice(at)], nextId };
     }
-    case "removePending":
-      return ws.pending.includes(action.championId)
-        ? { ...ws, pending: ws.pending.filter((id) => id !== action.championId) }
-        : ws;
-
+    case "openCounterPick": {
+      if (!getChampion(action.championId) || !canAddViewer(ws)) return ws;
+      const { viewer, nextId } = newViewer(ws, { championId: action.championId, opponentId: action.opponentId, opponentAuto: action.opponentId == null, lane: action.lane, mode: "build", nav: 1 });
+      const at = ws.viewers.some((v) => v.picked) ? 1 : 0;
+      return { ...ws, viewers: [...ws.viewers.slice(0, at), viewer, ...ws.viewers.slice(at)], nextId };
+    }
     case "swapRows": {
       const { side, from, to } = action;
       const inRange = (i: number) => Number.isInteger(i) && i >= 0 && i < ws.rows.length;
@@ -351,7 +364,6 @@ export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Worksp
       const base = {
         ...ws,
         rows: ws.last ? placeMatchup(emptyRows(), ws.last) : emptyRows(),
-        pending: [],
         debugEnemies: [],
         liveApplied: { ally: null, enemy: null },
       };
