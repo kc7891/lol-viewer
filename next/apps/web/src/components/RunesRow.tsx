@@ -168,8 +168,9 @@ export function RunesRow({
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
         onFocus={(e) => {
-          // Keyboard focus only: a clicked button keeps focus, and the popover must not stay after the pointer leaves.
-          if (e.target.matches(":focus-visible")) setFocus(true);
+          // The warning icon always opens it. A button only for keyboard focus: a clicked button keeps focus, and the popover must
+          // not stay after the pointer leaves.
+          if (e.target === statusIcon.current || e.target.matches(":focus-visible")) setFocus(true);
         }}
         onBlur={(e) => {
           const to = e.relatedTarget as Node | null;
