@@ -135,7 +135,7 @@ test("native external views follow the viewer panes through a whole session", as
   const memory: Record<string, number> = {};
   await expect(page.locator(".conn")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
   await expect(page.locator(".conn")).toHaveText("Connected");
-  await expect(page.getByText("No viewers yet")).toBeVisible();
+  await expect(page.getByText("No tabs yet")).toBeVisible();
   memory["0 views"] = await memoryMB();
 
   // ---- my pick opens the picked viewer at the left edge --------------------------------
@@ -146,30 +146,27 @@ test("native external views follow the viewer panes through a whole session", as
   const mine = getChampion(me.championId)!;
   fake.advanceTo(endOfChampSelect1 - 1);
   await expect(rowNames().first()).toHaveText(mine.name, { timeout: 15_000 });
-  await expect(page.locator(".pending .row")).toHaveCount(m1.enemies.length);
   await expectViewsMatchSlots(await panes().count());
-  const first = (await shown()).sort((a, b) => a.bounds.x - b.bounds.x)[0]!;
-  expect(first.url).toBe(`https://lolalytics.com/lol/${mine.slug}/build/${me.lane ? `?lane=${me.lane}` : ""}`);
+  // The enemy in my lane is known by now, so my viewer shows the matchup page (the opponent is filled in by itself).
+  const firstUrl = async () => (await shown()).sort((a, b) => a.bounds.x - b.bounds.x)[0]!.url;
+  await expect.poll(firstUrl).toMatch(new RegExp(`^https://lolalytics\\.com/lol/${mine.slug}/(vs/[a-z0-9]+/)?build/${me.lane ? `\\?lane=${me.lane}` : ""}`));
   // the leftmost pane is the picked viewer (build)
   await expect(panes().first()).toHaveAttribute("data-mode", "build");
   const pickedCount = await panes().count();
   memory[`${pickedCount} view(s) (picked)`] = await memoryMB();
 
-  // ---- enemy picks: + opens a Counter viewer, widths split equally -----------------------
-  const enemy = getChampion(m1.enemies[0]!)!;
-  const enemyRow = page.locator(`.pending .row[data-pending-id="${enemy.id}"]`);
-  await expect(enemyRow).toBeVisible();
-  await enemyRow.getByRole("button", { name: `Open Counter for ${enemy.name}` }).click();
+  // ---- matchup rows: the open button adds a viewer, widths split equally ------------------
+  const openRows = page.locator(".matchup-row .open-row:not(:disabled)");
+  await openRows.first().click();
   const n2 = pickedCount + 1;
   await expect(panes()).toHaveCount(n2);
   await expectViewsMatchSlots(n2);
   const widths = Object.values(await slotRects()).map((r) => r.width);
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(2);
-  expect((await shown()).some((v) => v.url === `https://lolalytics.com/lol/${enemy.slug}/counters/`)).toBe(true);
+  expect((await shown()).filter((v) => v.url.startsWith("https://lolalytics.com/lol/")).length).toBe(n2);
 
   // a third viewer: still equal
-  const enemy2 = getChampion(m1.enemies[1]!)!;
-  await page.locator(`.pending .row[data-pending-id="${enemy2.id}"]`).getByRole("button", { name: `Open Counter for ${enemy2.name}` }).click();
+  await openRows.nth(1).click();
   await expect(panes()).toHaveCount(n2 + 1);
   await expectViewsMatchSlots(n2 + 1);
   const total = n2 + 1;
@@ -241,9 +238,9 @@ test("native external views follow the viewer panes through a whole session", as
   grabScreen("second-match");
 
   // ---- close all ---------------------------------------------------------------------------
-  await page.getByRole("button", { name: "Close all viewers" }).click();
+  await page.getByRole("button", { name: "Close all tabs" }).click();
   await expect.poll(async () => (await shown()).length).toBe(0);
-  await expect(page.getByText("No viewers yet")).toBeVisible();
+  await expect(page.getByText("No tabs yet")).toBeVisible();
 
   // the app never tried to write to the League Client
   expect(fake.rejectedWrites).toEqual([]);

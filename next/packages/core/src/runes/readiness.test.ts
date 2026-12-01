@@ -37,9 +37,10 @@ describe("runeReadiness: ready", () => {
     expect(runeReadiness(input({ hover: "pick" })).detail).toBe("Most Common: Conqueror + Resolve · Flash + Teleport");
     expect(runeReadiness(input({ hover: "win" })).detail).toBe("Highest Win: Conqueror + Resolve · Flash + Ignite");
   });
-  it("outside champ select: ready, and a note says the spells are skipped", () => {
+  it("outside champ select: ready; the spells-skipped note is kept in reasons but shows no icon", () => {
     const r = runeReadiness(input({ phase: "Lobby", myChampionId: 122 }));
-    expect(r).toMatchObject({ mode: "ready", icon: "info", summary: "Note: Spells skipped" });
+    expect(r).toMatchObject({ mode: "ready", icon: null, summary: "" });
+    expect(r.reasons.map((x) => x.code)).toEqual(["spells-skipped"]);
     expect(enabled(r)).toEqual([true, true]);
   });
   it("no flicker: the same normalized URL with data is always ready (there is no loading input)", () => {

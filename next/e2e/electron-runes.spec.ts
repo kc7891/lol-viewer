@@ -49,7 +49,7 @@ function grabScreen(name: string) {
 const APPLY_WAIT_MS = 20_000;
 const tab = (name: string) => page.getByRole("button", { name, exact: true });
 const runeSwitch = () => page.getByRole("region", { name: "Rune import" }).getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" });
-const pane = (champion: string) => page.locator(`article[aria-label="${champion} viewer"]`);
+const pane = (champion: string) => page.locator(`article[aria-label="${champion} tab"]`);
 const row = (champion: string) => pane(champion).locator(".runes-row");
 const winBtn = (champion: string) => row(champion).getByRole("button", { name: "Apply runes: Highest Win" });
 const pickBtn = (champion: string) => row(champion).getByRole("button", { name: "Apply runes: Most Common" });

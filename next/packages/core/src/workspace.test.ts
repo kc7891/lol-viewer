@@ -131,15 +131,12 @@ describe("matchup placement", () => {
 });
 
 describe("new match", () => {
-  it("closes every viewer (manual ones too) and clears rows, pending and seen enemies", () => {
+  it("closes every viewer (manual ones too) and clears rows", () => {
     let ws = match(initialWorkspace(), ms({ self: { championId: AHRI, lane: "middle" }, allies: [[AHRI, "middle"]], enemies: [ZED] }));
     ws = run(ws, { type: "addViewer" });
     expect(ws.viewers).toHaveLength(2);
-    expect(ws.pending).toEqual([ZED]);
     ws = match(ws, ms({ matchSeq: 2 }));
     expect(ws.viewers).toEqual([]);
-    expect(ws.pending).toEqual([]);
-    expect(ws.seenEnemies).toEqual([]);
     expect(ws.rows.every((r) => r.ally == null && r.enemy == null)).toBe(true);
     expect(ws.lastSelf).toBeNull();
   });
@@ -150,7 +147,6 @@ describe("new match", () => {
     expect(ws.viewers).toHaveLength(1);
     expect(ws.viewers[0]).toMatchObject({ championId: AHRI, picked: true, mode: "build", lane: "middle", nav: 1 });
     expect(ws.rows[2]).toEqual({ ally: AHRI, enemy: ZED });
-    expect(ws.pending).toEqual([ZED]);
   });
 
   it("does not treat the first snapshot as a new match", () => {
@@ -196,16 +192,49 @@ describe("my pick", () => {
   });
 });
 
-describe("pending enemy picks", () => {
-  it("queues new enemies in pick order, once, in ChampSelect only", () => {
-    let ws = match(initialWorkspace(), ms({ enemies: [ZED] }));
-    ws = match(ws, ms({ enemies: [ZED, GAREN] }));
-    ws = run(ws, { type: "removePending", championId: ZED });
-    ws = match(ws, ms({ enemies: [ZED, GAREN, LEE] }));
-    expect(ws.pending).toEqual([GAREN, LEE]);
-    ws = match(ws, ms({ phase: "InProgress", enemies: [ZED, GAREN, LEE, JINX] }));
-    expect(ws.pending).toEqual([GAREN, LEE]);
-    expect(ws.viewers).toHaveLength(0);
+describe("estimated opponent", () => {
+  const mid = (extra: Omit<Partial<MatchState>, "allies"> = {}) => ms({ self: { championId: AHRI, lane: "middle" }, allies: [[AHRI, "middle"], [GAREN, "top"]], ...extra });
+
+  it("my picked viewer takes the enemy in its lane as soon as the table has one, and follows the table", () => {
+    let ws = match(initialWorkspace(), mid());
+    expect(ws.viewers[0]).toMatchObject({ championId: AHRI, opponentId: null, opponentAuto: true });
+    ws = match(ws, mid({ enemies: [ZED] }));
+    expect(ws.viewers[0]!.opponentId).toBe(ZED);
+    expect(ws.viewers[0]!.nav).toBe(1); // the address changes, no extra reload
+    expect(viewerUrl(ws.viewers[0]!, DEFAULT_SETTINGS.urls)).toBe("https://lolalytics.com/lol/ahri/vs/zed/build/?lane=middle&vslane=middle");
+    // the table is moved by hand: the estimate moves with it
+    ws = match(ws, mid({ enemies: [ZED, YASUO] }));
+    ws = run(ws, { type: "swapRows", side: "enemy", from: 0, to: 2 });
+    expect(ws.viewers[0]!.opponentId).toBe(YASUO);
+  });
+
+  it("without a lane it uses the row my champion is in; with neither it stays empty", () => {
+    let ws = match(initialWorkspace(), ms({ allies: [[THRESH, "support"]], enemies: [LEONA] }));
+    ws = run(ws, { type: "addViewer" }, { type: "setChampion", id: 1, championId: THRESH });
+    expect(ws.viewers[0]!.opponentId).toBe(LEONA);
+    ws = run(ws, { type: "addViewer" }, { type: "setChampion", id: 2, championId: ASHE });
+    expect(ws.viewers[1]!.opponentId).toBeNull();
+    ws = run(ws, { type: "setLane", id: 2, lane: "support" });
+    expect(ws.viewers[1]!.opponentId).toBe(LEONA);
+  });
+
+  it("a choice by hand (even None) turns it off for good", () => {
+    let ws = match(initialWorkspace(), mid({ enemies: [ZED] }));
+    ws = run(ws, { type: "setOpponent", id: 1, opponentId: null });
+    expect(ws.viewers[0]).toMatchObject({ opponentId: null, opponentAuto: false });
+    ws = match(ws, mid({ enemies: [ZED, YASUO] }));
+    expect(ws.viewers[0]!.opponentId).toBeNull();
+    ws = run(ws, { type: "setOpponent", id: 1, opponentId: JINX }, { type: "swapRows", side: "enemy", from: 0, to: 2 });
+    expect(ws.viewers[0]!.opponentId).toBe(JINX);
+  });
+
+  it("only Build viewers: Counter and ARAM ones keep none", () => {
+    let ws = match(initialWorkspace(), mid({ enemies: [ZED] }));
+    ws = run(ws, { type: "setMode", id: 1, mode: "counter" }, { type: "setOpponent", id: 1, opponentId: null });
+    ws = run(ws, { type: "addViewer" }, { type: "setMode", id: 2, mode: "aram" }, { type: "setChampion", id: 2, championId: AHRI }, { type: "setLane", id: 2, lane: "middle" });
+    expect(ws.viewers.map((v) => v.opponentId)).toEqual([null, null]);
+    ws = run(ws, { type: "setMode", id: 2, mode: "build" });
+    expect(ws.viewers[1]!.opponentId).toBe(ZED);
   });
 });
 
@@ -214,7 +243,7 @@ describe("user actions", () => {
 
   it("addViewer appends an empty build viewer, up to 20", () => {
     let ws = withViewer();
-    expect(ws.viewers[0]).toEqual({ id: 1, championId: null, opponentId: null, lane: null, mode: "build", picked: false, hidden: false, nav: 0 });
+    expect(ws.viewers[0]).toEqual({ id: 1, championId: null, opponentId: null, opponentAuto: true, lane: null, mode: "build", picked: false, hidden: false, nav: 0 });
     for (let i = 0; i < 30; i++) ws = run(ws, { type: "addViewer" });
     expect(ws.viewers).toHaveLength(MAX_VIEWERS);
     expect(ws.viewers.at(-1)!.id).toBe(MAX_VIEWERS);
@@ -245,27 +274,25 @@ describe("user actions", () => {
     expect(ws.viewers[0]!.hidden).toBe(false);
   });
 
-  it("closeViewer / closeAll (closeAll also drops pending)", () => {
+  it("closeViewer / closeAll", () => {
     let ws = match(initialWorkspace(), ms({ self: { championId: AHRI, lane: "middle" }, enemies: [ZED] }));
     ws = run(ws, { type: "addViewer" });
     ws = run(ws, { type: "closeViewer", id: 2 });
     expect(ws.viewers.map((v) => v.id)).toEqual([1]);
     ws = run(ws, { type: "closeAll" });
     expect(ws.viewers).toEqual([]);
-    expect(ws.pending).toEqual([]);
   });
 
-  it("openPending makes a Counter viewer at index 1 when a picked viewer exists, else 0", () => {
-    let ws = match(initialWorkspace(), ms({ enemies: [ZED, GAREN] }));
-    ws = run(ws, { type: "addViewer" }, { type: "openPending", championId: ZED });
+  it("openCounter makes a Counter viewer for that enemy and lane at index 1 when a picked viewer exists, else 0", () => {
+    let ws = run(initialWorkspace(), { type: "addViewer" }, { type: "openCounter", championId: ZED, lane: "middle" });
     expect(ws.viewers.map((v) => v.championId)).toEqual([ZED, null]);
-    expect(ws.viewers[0]).toMatchObject({ mode: "counter", picked: false, nav: 1 });
-    expect(ws.pending).toEqual([GAREN]);
+    expect(ws.viewers[0]).toMatchObject({ mode: "counter", lane: "middle", picked: false, nav: 1 });
+    expect(viewerUrl(ws.viewers[0]!, DEFAULT_SETTINGS.urls)).toBe("https://lolalytics.com/lol/zed/counters/?lane=middle");
 
-    let ws2 = match(initialWorkspace(), ms({ self: { championId: AHRI, lane: "middle" }, enemies: [ZED] }));
-    ws2 = run(ws2, { type: "addViewer" }, { type: "openPending", championId: ZED });
+    let ws2 = match(initialWorkspace(), ms({ self: { championId: AHRI, lane: "middle" } }));
+    ws2 = run(ws2, { type: "addViewer" }, { type: "openCounter", championId: ZED, lane: "middle" });
     expect(ws2.viewers.map((v) => v.championId)).toEqual([AHRI, ZED, null]);
-    expect(run(ws2, { type: "openPending", championId: ZED })).toBe(ws2);
+    expect(run(ws2, { type: "openCounter", championId: 999999, lane: null })).toBe(ws2);
   });
 
   it("swapRows swaps within one side only; same row and out of range are ignored", () => {
@@ -308,15 +335,11 @@ describe("user actions", () => {
     expect(viewerUrl(ws.viewers[0]!, DEFAULT_SETTINGS.urls)).toBe("https://lolalytics.com/lol/leesin/vs/wukong/build/?lane=jungle&vslane=jungle");
   });
 
-  it("refreshMatchup rebuilds the table from the last state, drops pending, keeps seenEnemies", () => {
+  it("refreshMatchup rebuilds the table from the last state", () => {
     const state = ms({ allies: [[GAREN, "top"], [ZED, "middle"]], enemies: [DARIUS, LEE] });
     let ws = match(initialWorkspace(), state);
     ws = run(ws, { type: "swapRows", side: "ally", from: 0, to: 4 }, { type: "refreshMatchup" });
     expect(col(ws, "ally")).toEqual([GAREN, null, ZED, null, null]);
-    expect(ws.pending).toEqual([]);
-    expect(ws.seenEnemies).toEqual([DARIUS, LEE]);
-    ws = match(ws, state);
-    expect(ws.pending).toEqual([]);
   });
 
   it("debugAdd uses the first empty row, ignoring suitability and duplicates; full side does nothing", () => {

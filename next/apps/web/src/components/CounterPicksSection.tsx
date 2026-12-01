@@ -16,6 +16,8 @@ export type CounterPicksViewProps = {
   model: CounterPicksModel;
   /** Open a Build viewer for `championId` in the row's lane against the row's opponent. */
   onOpen: (championId: number, lane: Lane, opponentId: number | null) => void;
+  /** Open the enemy's LoLalytics counters page (a Counter viewer) for the enemy in the row's lane. */
+  onOpenEnemy: (enemyId: number, lane: Lane) => void;
   /** Add / remove a favorite pick of the row's lane. */
   onToggleFavorite: (championId: number, lane: Lane) => void;
   /** No favorite picks registered for my lane yet: show how to add one. */
@@ -27,7 +29,7 @@ const PERIOD_TIP: Record<CounterPeriod, string> = {
   patch: "Patch: this patch only (LoLalytics default)",
   "7d": "7d: the last 7 days (more games right after a new patch)",
 };
-const HEAD_TIP = "Each row: the champions that win most against the enemies, played in that lane (LoLalytics).\nThe number is the win-rate edge in % points. The enemy in that lane counts double.";
+const HEAD_TIP = "Each row: the champions that win most against the enemy team, played in that lane (LoLalytics).\nThe number is the win-rate edge in % points. The enemy laner counts double.";
 
 /**
  * One lane's icons in a single line that scrolls sideways. The vertical wheel scrolls it while there is more to see in that
@@ -78,19 +80,22 @@ function Strip({ children, label }: { children: React.ReactNode; label: string }
   );
 }
 
-/** The lane opponent's icon at the left of a row: dim while their page loads, dim with a warning when it failed (click: fetch only that enemy again). */
-function Opponent({ r, name }: { r: CounterLaneRow; name: string }) {
+/**
+ * The enemy laner's icon at the left of a row: click opens their LoLalytics counters page. Dim while their data loads; dim with
+ * a warning when it failed (click: fetch only that enemy again).
+ */
+function EnemyLaner({ r, name, onOpen }: { r: CounterLaneRow; name: string; onOpen: () => void }) {
   const e = r.opponent;
   if (r.opponentId === null || !e) {
     if (r.opponentId === null) {
       return (
-        <span className="cp-enemy cp-enemy-none" title={`No enemy ${LANE_LABEL[r.lane]} yet`} aria-label="No enemy in this lane">
+        <span className="cp-enemy cp-enemy-none" title={`No enemy ${LANE_LABEL[r.lane]} yet`} aria-label={`No enemy ${LANE_LABEL[r.lane]} yet`}>
           <span aria-hidden>—</span>
         </span>
       );
     }
     return (
-      <span className="cp-enemy" title={`${name} — the enemy ${LANE_LABEL[r.lane]} (counts double)`}>
+      <span className="cp-enemy" title={name}>
         <ChampionIcon id={r.opponentId} size={22} />
       </span>
     );
@@ -106,15 +111,23 @@ function Opponent({ r, name }: { r: CounterLaneRow; name: string }) {
     );
   }
   return (
-    <span className="cp-enemy" data-status={e.state === "loading" ? "loading" : undefined} data-enemy={e.enemyId} title={e.state === "loading" ? `${name} — loading counters…` : `${name} — the enemy ${LANE_LABEL[r.lane]} (counts double)`}>
+    <button
+      type="button"
+      className="cp-enemy cp-enemy-btn"
+      data-status={e.state === "loading" ? "loading" : undefined}
+      data-enemy={e.enemyId}
+      title={`${name}: open counters`}
+      aria-label={`Open ${name} counters (${LANE_LABEL[r.lane]})`}
+      onClick={onOpen}
+    >
       <ChampionIcon id={e.enemyId} size={22} />
       {e.state === "loading" && <span className="cp-mini-spin" aria-hidden />}
-    </span>
+    </button>
   );
 }
 
 /** The sidebar's Counter picks (M-048, design 11.4): one row per lane, the best counters to the enemies in that lane. */
-export function CounterPicksView({ model, onOpen, onToggleFavorite, noFavorites = false }: CounterPicksViewProps) {
+export function CounterPicksView({ model, onOpen, onOpenEnemy, onToggleFavorite, noFavorites = false }: CounterPicksViewProps) {
   const { rows, loading, pending, allFailed, period, setPeriod, autoSwitched } = model;
   const name = (id: number) => getChampion(id)?.name ?? "?";
 
@@ -221,7 +234,7 @@ export function CounterPicksView({ model, onOpen, onToggleFavorite, noFavorites 
                   {LANE_SHORT[r.lane]}
                   {r.mine && <span className="you">YOU</span>}
                 </span>
-                <Opponent r={r} name={r.opponentId !== null ? name(r.opponentId) : ""} />
+                <EnemyLaner r={r} name={r.opponentId !== null ? name(r.opponentId) : ""} onOpen={() => r.opponentId !== null && onOpenEnemy(r.opponentId, r.lane)} />
                 <div className="cp-body">{rowBody(r)}</div>
               </div>
             ))}
@@ -237,11 +250,14 @@ export function CounterPicksView({ model, onOpen, onToggleFavorite, noFavorites 
 export function CounterPicksSection({
   ws,
   onOpen,
+  onOpenEnemy,
   notify,
 }: {
   ws: Workspace;
   /** Open a Build viewer for `championId` in lane `lane` against `opponentId` (the enemy in that lane's row). */
   onOpen: (championId: number, lane: Lane, opponentId: number | null) => void;
+  /** Open the enemy's LoLalytics counters page for the enemy in lane `lane`. */
+  onOpenEnemy: (enemyId: number, lane: Lane) => void;
   notify: (text: string, kind?: ToastKind) => void;
 }) {
   const bridge = useBridge();
@@ -266,6 +282,7 @@ export function CounterPicksSection({
     <CounterPicksView
       model={model}
       onOpen={onOpen}
+      onOpenEnemy={onOpenEnemy}
       onToggleFavorite={toggleFavorite}
       noFavorites={model.lane !== null && settings.favoritePicks[model.lane].length === 0}
     />

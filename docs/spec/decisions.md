@@ -309,6 +309,15 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
 - **改訂 2（2026-11-30、持ち主）:** 敵のビルドページ（`/lol/{slug}/build/?lane={敵のレーン}`）の最初の HTML に全レーン分の対面のデータ（`enemy`、Weak Against のタブの元）がある。取得をこれに替え（敵 1 体 = 1 ページ、最大 5、レーンを変えても取り直さない）、表示を**レーンごとに 1 行**（各行は全部の敵から、その行の対面は 2 倍）にする。counters ページは使わない。設計書 §11（§10 を置き換える）。
 - **改訂 3（2026-11-30、持ち主）:** パッチ直後（試合数が少ない）対策として、データの期間を「今のパッチ」（既定）と「直近 7 日」（`&patch=7`）から選べるようにする（設定 `counterPeriod`）。今のパッチで試合数が少ないときは `Use 7 days` の案内を出す。端末に結果を保存する案はやめた。見出しの下の VS の段は消し、見出しは `Counter`。設計書 §12。
 
+## M-049 サイドバーの整理: Tabs、相手の自動設定、Runes の吹き出し、言い回し（2026-12-01）
+- **要望（持ち主）:** (1) Highest Win / Most Common の右の Info は要らない。ボタンのホバーで出る説明は長すぎるので消し、ホバーを外したらすぐ消えてほしい。(2) Matchup 用の相手が未選択のとき、推定の敵が決まったら当てはめたい。(3) Counter が良いので、Enemy picks（保留の Counter 導線）は消し、Counter の敵アイコンを押したら LoLalytics の counters ページが開くとよい。(4) `Viewers` を `Tabs` に。(5) `Opponent` / `Enemy` を自然な LoL の英語に。
+- **決定:**
+  - Runes の行: ⓘ（メモだけのときの印）はやめた。Spells skipped のメモは出さない（`spells-skipped` は readiness の理由には残るが、画面には出ない）。ボタンの `title` と、準備完了のときの吹き出し（2 つのビルドの要約）もやめた（要約はボタンの横の 1 行にもうある）。⚠ の吹き出しは、ボタンの上にポインタがある間だけ出て、**ポインタを受けず**（`pointer-events: none`）、外すと待たずに消える。クリックで固定（Copy diagnostics が押せる）とキーボードのフォーカスのときだけ操作できる。ボタンをクリックして残るフォーカスでは開いたままにしない（`:focus-visible` のときだけ）。
+  - 相手の自動設定: ビューアの `opponentAuto`（既定 true）。Build で `opponentAuto` のビューアは、対面表の**自分のレーンの敵**（`estimatedOpponent`: ビューアのレーン、無ければチャンピオンが味方として入っている行）を Enemy laner にし、表の変化に追従する。手で選ぶ（`None` を含む）と `opponentAuto` は false で、それ以後は変えない。Counter の行から開く `openCounterPick` は敵を明示するので手動扱い。「MID」に限らず自分のレーンで決める（Mid なら敵の Mid）。
+  - Enemy picks（保留）の一覧と、`pending` / `seenEnemies` / `openPending` / `removePending` は削除。Counter の行の敵アイコン（失敗以外）を押すと、`openCounter { championId, lane }` で、その敵の Counter ビューア（`/counters/?lane=行のレーン`）を picked の右に開く。失敗した敵のアイコンは今までどおり、押すとその敵だけ取り直す。
+  - 言い回し: サイドバーの `Viewers` → `Tabs`（`Add tab`、`Close all tabs`、`No tabs`、`New tab`、`Tab limit reached`、ペインの `Close tab`）。上のナビの `Viewers` は変えない。`Opponent` → `Enemy laner`（LoL でよく使う言い方）、ペイン上部の敵アイコンの group `Enemy picks` → `Enemy team`、`Set X as enemy laner`。Counter の行の説明は `enemy team` / `enemy laner`。
+- 採らなかった案: 失敗した敵のアイコンでも counters ページを開く（取り直しの操作が無くなる）。
+
 ---
 
 ## 未決事項

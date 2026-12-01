@@ -5,10 +5,8 @@ import type { RuneBuildTab } from "@lol-viewer/protocol";
 import { useBridge, useMatchState, useViewStatus } from "../bridge/context.tsx";
 import { useRunesStatus } from "../state/runes.ts";
 import type { ToastKind } from "../state/toasts.tsx";
-import { IconCopy, IconInfo, IconRefresh, IconRunes, IconWarn } from "../ui/icons.tsx";
+import { IconCopy, IconRefresh, IconRunes, IconWarn } from "../ui/icons.tsx";
 import { reasonsPopoverPlacement, type PopoverPlacement } from "./runes-placement.ts";
-
-const CLOSE_DELAY_MS = 150;
 
 export type RunesRowProps = {
   viewId: string;
@@ -28,8 +26,9 @@ export type RunesRowProps = {
 
 /**
  * The Runes area of a viewer pane header (setting runeImport, M-044, M-045): the Highest Win and Most Common buttons, Reload when
- * the page's data cannot be read, why a button is blocked (⚠) or worth a note (ⓘ), and a popover with every reason (or both
- * builds' summaries). Everything it shows comes from core.runeReadiness.
+ * the page's data cannot be read, why a button is blocked (⚠) and a popover with every reason. The popover shows only while the
+ * pointer is on the buttons (it never takes the pointer, so it is gone as soon as the pointer leaves), or pinned / focused by
+ * keyboard (then it can be used). Everything it shows comes from core.runeReadiness.
  */
 export function RunesRow({
   viewId,
@@ -63,7 +62,6 @@ export function RunesRow({
     hover: pointer,
   });
   const firstBlock = r.reasons.find((x) => x.kind === "block");
-  const summaries = r.buttons.filter((b) => b.ready);
 
   const ids = useId();
   const detailId = `${ids}-detail`;
@@ -73,26 +71,14 @@ export function RunesRow({
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [pinned, setPinned] = useState(initialOpen);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasPopover = r.reasons.length > 0 || summaries.length > 0;
+  const hasPopover = r.icon !== null;
   const open = hasPopover && (hover || focus || pinned);
   const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const statusIcon = useRef<HTMLSpanElement>(null);
   const [intoPopover, setIntoPopover] = useState(false);
 
-  const cancelClose = useCallback(() => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-  }, []);
-  const enter = () => {
-    cancelClose();
-    setHover(true);
-  };
-  const leave = () => {
-    cancelClose();
-    closeTimer.current = setTimeout(() => setHover(false), CLOSE_DELAY_MS);
-  };
-  useEffect(() => cancelClose, [cancelClose]);
+  // Only a pinned or keyboard-focused popover can be used (Copy diagnostics); a hover one is click-through and goes with the pointer.
+  const interactive = pinned || focus;
 
   // Position: above the row, re-computed while open (the window or a scroller moves).
   const measure = useCallback(() => {
@@ -168,8 +154,6 @@ export function RunesRow({
     api.reload({ viewId }).catch(() => {}).finally(() => setReloading(false));
   };
 
-  const StatusIcon = r.icon === "warn" ? IconWarn : IconInfo;
-
   return (
     <div
       className="runes-row"
@@ -181,11 +165,11 @@ export function RunesRow({
       <div
         className="runes-group"
         ref={group}
-        onMouseEnter={enter}
-        onMouseLeave={leave}
-        onFocus={() => {
-          cancelClose();
-          setFocus(true);
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        onFocus={(e) => {
+          // Keyboard focus only: a clicked button keeps focus, and the popover must not stay after the pointer leaves.
+          if (e.target.matches(":focus-visible")) setFocus(true);
         }}
         onBlur={(e) => {
           const to = e.relatedTarget as Node | null;
@@ -201,8 +185,7 @@ export function RunesRow({
             data-ready={b.ready ? "true" : undefined}
             aria-label={b.ariaLabel}
             aria-disabled={b.disabled}
-            aria-describedby={r.reasons.length > 0 ? `${detailId} ${listId}` : detailId}
-            title={b.line}
+            aria-describedby={hasPopover ? `${detailId} ${listId}` : detailId}
             data-disabled={b.disabled ? "true" : undefined}
             onClick={() => apply(b.build)}
             onMouseEnter={() => setPointer(b.build)}
@@ -232,7 +215,7 @@ export function RunesRow({
           <span
             className="runes-status"
             ref={statusIcon}
-            data-kind={r.icon}
+            data-kind="warn"
             tabIndex={0}
             role="img"
             aria-label={r.summary}
@@ -249,7 +232,7 @@ export function RunesRow({
               }
             }}
           >
-            <StatusIcon size={14} />
+            <IconWarn size={14} />
           </span>
         )}
         <span id={detailId} className="runes-detail">
@@ -277,35 +260,25 @@ export function RunesRow({
             aria-label="Rune import details"
             className="runes-reasons"
             hidden={!open}
+            data-interactive={interactive || undefined}
             style={place ? { left: place.left, bottom: place.bottom, maxHeight: place.maxHeight, width: place.width } : undefined}
-            onMouseEnter={enter}
-            onMouseLeave={leave}
-            onFocus={() => {
-              cancelClose();
-              setFocus(true);
-            }}
+            onFocus={() => setFocus(true)}
             onBlur={(e) => {
               const to = e.relatedTarget as Node | null;
               if (!pop.current?.contains(to) && !group.current?.contains(to)) setFocus(false);
             }}
           >
-            {r.reasons.length > 0
-              ? r.reasons.map((x) => (
-                  <div key={`${x.code}${x.build ?? ""}`} className="runes-reason" data-kind={x.kind} data-code={x.code} data-build={x.build}>
-                    <span className="runes-reason-icon">{x.kind === "block" ? <IconWarn size={13} /> : <IconInfo size={13} />}</span>
-                    <span className="runes-reason-body">
-                      <strong>{x.label}</strong> <span>{x.text}</span>
-                      {x.codeText && <code className="runes-code"> · {x.codeText}</code>}
-                    </span>
-                  </div>
-                ))
-              : summaries.map((b) => (
-                  <div key={b.build} className="runes-reason" data-kind="summary" data-build={b.build}>
-                    <span className="runes-reason-body">
-                      <strong>{b.label}</strong> <span>— {b.line}</span>
-                    </span>
-                  </div>
-                ))}
+            {r.reasons.map((x) => (
+              <div key={`${x.code}${x.build ?? ""}`} className="runes-reason" data-kind={x.kind} data-code={x.code} data-build={x.build}>
+                <span className="runes-reason-icon">
+                  <IconWarn size={13} />
+                </span>
+                <span className="runes-reason-body">
+                  <strong>{x.label}</strong> <span>{x.text}</span>
+                  {x.codeText && <code className="runes-code"> · {x.codeText}</code>}
+                </span>
+              </div>
+            ))}
             {r.diag && (
               <button type="button" className="icon-btn text runes-popover-copy" aria-label="Copy diagnostics" onClick={() => copy(`LoL Viewer rune import: ${r.diag}`)}>
                 <IconCopy size={13} />

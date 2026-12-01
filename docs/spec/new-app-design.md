@@ -19,7 +19,7 @@ League Client (LCU) ──WAMP/GET──▶ packages/lcu ──RawLcuEvent──
                                                                                             │ IPC (snapshot)
                                                                                             ▼
                                                      apps/web (React)  ── useWorkspace(core.workspaceReducer)
-                                                     │  Workspace = ビューア一覧 / 対面表 / 保留中の敵ピック
+                                                     │  Workspace = ビューア一覧 / 対面表
                                                      │  Settings  = URL テンプレート / UI サイズ / QR / サイドバー幅
                                                      └─ <ExternalViewSlot> ──ViewCommand──▶ apps/desktop ExternalViewManager (WebContentsView)
 ```
@@ -35,7 +35,7 @@ League Client (LCU) ──WAMP/GET──▶ packages/lcu ──RawLcuEvent──
 
 ### 1.1 状態の分担（M-011）
 - **MatchState**（hub が持つ）: League Client が言っていることだけ。接続状態、フェーズ、試合番号 `matchSeq`、キュー、ARAM かどうか、自分のピック、味方と敵のピック済みチャンピオン。
-- **Workspace**（renderer が持つ。`core/src/workspace.ts` の純粋 reducer）: ユーザーの作業状態。ビューア一覧、CURRENT MATCHUP の 5 行、保留中の敵ピック。MatchState のスナップショットを順に受け取り、差分から「新しい試合」「自分のピックが変わった」「新しい敵ピック」を判断する。
+- **Workspace**（renderer が持つ。`core/src/workspace.ts` の純粋 reducer）: ユーザーの作業状態。ビューア一覧、CURRENT MATCHUP の 5 行。MatchState のスナップショットを順に受け取り、差分から「新しい試合」「自分のピックが変わった」を判断する。
 - **Settings**（renderer が持つ。`localStorage`、zod で検証、壊れていたら既定値）: URL テンプレート 5 つ、UI サイズ、QR、サイドバー幅、Feature Flag。
 
 ---
@@ -77,9 +77,7 @@ type Workspace = {
   viewers: Viewer[];          // 画面の左から右の順
   nextId: number;
   rows: { ally: number | null; enemy: number | null }[];   // 常に 5 行。LANES の順
-  pending: number[];          // 保留中の敵ピック（championId）
   last: MatchState | null;    // 最後に受け取った MatchState
-  seenEnemies: number[];      // この試合で保留リストに積んだ敵（重複防止）
   lastSelf: SelfPick | null;
 };
 ```
@@ -88,7 +86,7 @@ type Workspace = {
 
 ### 3.1 MatchState を受け取ったとき（`{type: "match", state}`）
 処理は次の順に行う（旧版の発火順 new_match → matchup → champion → enemies と同じ）。
-1. **新しい試合**（`state.matchSeq` が `last.matchSeq` と違う）: 全ビューア（手動で開いたものも含む）を閉じ、`rows`・`pending`・`seenEnemies`・`lastSelf` を空にする（M-001）。
+1. **新しい試合**（`state.matchSeq` が `last.matchSeq` と違う）: 全ビューア（手動で開いたものも含む）を閉じ、`rows`・`lastSelf` を空にする（M-001）。
 2. **対面表**: `state.phase` が ChampSelect か InProgress のときだけ、`state.allies` / `state.enemies` を空いている枠に配置する。
    - 一度置いたチャンピオンは自動では消さない。既にその側のどこかの行にいるチャンピオンは飛ばす。
    - 味方 1 周目: lane がある味方を、その lane の行が空いていればそこへ、埋まっていれば最初の空き行へ。
@@ -97,21 +95,20 @@ type Workspace = {
    - 空きがなければそこで止める。味方と敵は独立に置く（同じ行の相方は動かさない）。
    - **試合中の補正（M-027）**: `InProgress` で `state.live` があるとき、各側の割り当て（`liveLaneAssignments`: 1 人だけが名乗ったレーン）を `assignmentKey` にして、Workspace の `liveApplied[side]` と違うときだけ `correctSide` で行を直す（割り当てのある子はそのレーンの行へ、押し出された子は空き行のうち適性が最も高い行へ。消さない、足さない）。新しい試合で `liveApplied` を戻す。`swapRows` / `debugAdd` は `liveApplied` を変えないので、ユーザーの入れ替えは次の補正まで保たれる。`refreshMatchup` は `liveApplied` を戻して補正もやり直す。
 3. **自分のピック**: `state.self` が null でなく、`lastSelf` と championId か lane が違うとき、`picked: true` の新しいビューアを**左端**に作る（既存の picked ビューアは残す。M-002）。`state.isAram` なら `mode: "aram"`、lane は null。そうでなければ `mode: "build"`、lane は `self.lane`。`nav = 1`（すぐ開く）。`state.self` が null になったら `lastSelf` も null にする。
-4. **敵ピック**: `state.phase === "ChampSelect"` のときだけ、`state.enemies` のうち `seenEnemies` にないものを pick 順に `pending` の末尾へ積む（ビューアは作らない）。試合中のデータからは積まない。
+4. **相手の自動設定（M-049）**: `opponentAuto` の Build ビューアの `opponentId` を、対面表の自分のレーンの敵（`estimatedOpponent`）に合わせる。reducer の最後（どのアクションの後でも）に `syncOpponents` で行う。
 
 ### 3.2 ユーザー操作
 | action | 挙動 |
 |---|---|
 | `addViewer` | 空のビューアを末尾に作る（mode build、lane null）。UI は作った直後にチャンピオン選択パネルを開く |
-| `closeViewer {id}` / `closeAll` | `closeAll` はビューアと `pending` を全部消す（確認なし） |
+| `closeViewer {id}` / `closeAll` | `closeAll` はビューアを全部消す（確認なし） |
 | `toggleHidden {id}` | 非表示のビューアはペイン列に出さない（外部ビューは外す） |
 | `setChampion {id, championId}` / `setOpponent {id, opponentId\|null}` / `setLane {id, lane\|null}` / `setMode {id, mode}` | 値を変える。チャンピオンが入っていれば `nav + 1`（すぐ開き直す）。入っていなければ値だけ保持する |
 | `reopen {id}` | チャンピオンが入っていれば `nav + 1` |
-| `openPending {championId}` | `pending` から外し、Counter ビューアを作る。位置は picked ビューアが 1 つでもあれば index 1、なければ 0 |
-| `removePending {championId}` | `pending` から外す |
+| `openCounter {championId, lane}` | その敵の Counter ビューアを作る（Counter の行の敵アイコン）。位置は picked ビューアが 1 つでもあれば index 1、なければ 0 |
 | `swapRows {side, from, to}` | 同じ側（ally / enemy）の 2 行を入れ替える。同じ行、範囲外は無視 |
 | `openRow {index}` | その行の味方が空なら何もしない。味方・敵（あれば opponent）・行の lane で mode build のビューアを**末尾**に作り、すぐ開く（重複は排除しない） |
-| `refreshMatchup` | `rows` と `pending` を空にし、`last` の allies / enemies を置き直す（`seenEnemies` は保持するので保留リストには積み直さない）。UI はあわせて `bridge.lcu.resync()` を呼ぶ |
+| `refreshMatchup` | `rows` を空にし、`last` の allies / enemies を置き直す。UI はあわせて `bridge.lcu.resync()` を呼ぶ |
 | `debugAdd {side, championId}` | その側の最初の空き行（上から）に置く。適性も重複も見ない。空きがなければ何もしない（UI は `firstEmptyRow` で事前にメッセージを決める） |
 
 ### 3.3 派生値（core の関数）
@@ -156,11 +153,11 @@ type Workspace = {
 - **Sidebar**（Viewers ページだけ。幅 240〜480、既定 300、ドラッグで変更して保存）:
   1. **Matchup**: 見出しに Refresh（⟳）。5 行 `[レーン] [味方アイコン+名前] vs [敵名前+アイコン] [⧉]`。空は「—」。味方同士・敵同士をドラッグ&ドロップで入れ替え（ドラッグ中は落とし先の行を強調）。⧉ はホバー時に出す（味方が空なら無効）。チャンピオンをクリックすると Cooldowns の対象になる。自分の行には `YOU` を付ける。
   2. **Cooldowns**: 選んだチャンピオン（既定は `defaultCooldownChampion`）の Q/W/E/R の基本クールダウン（PoC の機能を維持）。折りたためる。
-  3. **Viewers**: 見出しに件数 `n/20`、＋（追加）、全部閉じる。行は「アイコン、チャンピオン名、種別（BUILD / COUNTER / ARAM）」だけ（M-006）。picked → 通常の順に並べる。ホバーで「表示/非表示」と「×」。行のクリックでそのペインまでスクロールしてハイライト、ダブルクリックで表示/非表示。チャンピオン未入力の行は「New viewer」。
-  4. **Enemy picks**（保留中の敵ピック。1 件以上あるときだけ）: 行は「アイコン、名前、COUNTER」。＋ かダブルクリックで Counter ビューアを開く、× で外す。
+  3. **Tabs**（旧 Viewers。M-049）: 見出しに件数 `n/20`、＋（追加）、全部閉じる。行は「アイコン、チャンピオン名、種別（BUILD / COUNTER / ARAM）」だけ（M-006）。picked → 通常の順に並べる。ホバーで「表示/非表示」と「×」。行のクリックでそのペインまでスクロールしてハイライト、ダブルクリックで表示/非表示。チャンピオン未入力の行は「New viewer」。
+  4. （M-049 で Enemy picks の一覧はやめた。敵の Counter ページは Counter の行の敵アイコンから開く。）
   5. 通知（トースト）はサイドバーの下部に出す。
 - **Viewer pane**:
-  - ヘッダー 1 段目: `[Champion ▾]`（アイコン＋名前。未入力なら「Select champion」）`vs` `[Opponent ▾]`（未入力なら「Opponent」）＋クイックピック（敵のアイコンボタン、最大 5、ツールチップ「Set X as opponent」）… 右端に `×`。
+  - ヘッダー 1 段目: `[Champion ▾]`（アイコン＋名前。未入力なら「Select champion」）`vs` `[Enemy laner ▾]`（未入力なら「Enemy laner」。M-049）＋クイックピック（敵のアイコンボタン、最大 5、ツールチップ「Set X as opponent」）… 右端に `×`。
   - ヘッダー 2 段目: モード切り替え `Build | Counter | ARAM`、`[Lane ▾]`（未選択は「Any lane」）… 右側に `◀ ▶ ⟳`（ページ内の戻る/進む/開き直す）、`QR`（設定でオンのとき）、`↗`（既定のブラウザで開く）。ARAM のときは Lane と Opponent を無効表示にする。
   - 本体: 外部ビュー。パネルを開いている間はパネルに入れ替わる:
     - **チャンピオン選択**: 検索欄（自動でフォーカス、開くたびにクリア）、アイコン＋英語名＋日本語名のグリッド。↑↓←→ で移動、Enter で決定、Esc で閉じる。Opponent 用は先頭に「None」と、検索語が空のとき「Suggested」（`opponentSuggestions`）を全件の前に出す。

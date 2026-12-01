@@ -10,9 +10,9 @@ export type ChampionPanelProps = {
   title: string;
   /** The currently chosen champion (marked in the grid). */
   value: number | null;
-  /** Opponent picker: shown first while the search box is empty. */
+  /** Enemy laner picker: shown first while the search box is empty. */
   suggested?: number[];
-  /** Opponent picker: a "None" entry that clears the opponent. */
+  /** Enemy laner picker: a "None" entry that clears the choice. */
   allowNone?: boolean;
   onPick: (championId: number | null) => void;
   onClose: () => void;
@@ -123,7 +123,7 @@ export function ChampionPanel({ title, value, suggested = [], allowNone = false,
         ) : (
           <span className="champ-names">
             <span className="en">None</span>
-            <span className="ja">Clear the opponent</span>
+            <span className="ja">Clear the enemy laner</span>
           </span>
         )}
       </button>

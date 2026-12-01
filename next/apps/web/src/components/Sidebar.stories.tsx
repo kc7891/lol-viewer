@@ -29,8 +29,6 @@ function Demo({ scene, parts, width = 320 }: { scene: Scene; parts: ("matchup" |
           onClose={(id) => dispatch({ type: "closeViewer", id })}
           onToggleHidden={(id) => dispatch({ type: "toggleHidden", id })}
           onFocus={() => {}}
-          onOpenPending={(championId) => dispatch({ type: "openPending", championId })}
-          onRemovePending={(championId) => dispatch({ type: "removePending", championId })}
         />
       )}
     </div>
@@ -54,16 +52,16 @@ export const MatchupLiveEarly: Story = { render: () => <Demo scene={liveScenes.l
 /** Flag off: in game, but no live data. The champ-select guess and `vs`. */
 /** I swapped two enemy rows after the correction; the next playerlist keeps it. */
 export const MatchupLiveSwapKept: Story = { render: () => <Demo scene={liveScenes.liveSwappedAfter} parts={["matchup"]} /> };
-export const ViewersAndEnemyPicks: Story = { render: () => <Demo scene={scenes.champSelectComplete} parts={["viewers"]} /> };
-/** Hidden viewers look like any other row (M-006); the eye button on hover shows the state. */
-export const ViewersWithHidden: Story = { render: () => <Demo scene={withHidden} parts={["viewers"]} /> };
-export const ViewersThree: Story = { render: () => <Demo scene={threeViewers} parts={["viewers"]} /> };
-export const ViewersEmpty: Story = { render: () => <Demo scene={scenes.idle} parts={["viewers"]} /> };
+export const TabsMine: Story = { render: () => <Demo scene={scenes.champSelectComplete} parts={["viewers"]} /> };
+/** Hidden tabs look like any other row (M-006); the eye button on hover shows the state. */
+export const TabsWithHidden: Story = { render: () => <Demo scene={withHidden} parts={["viewers"]} /> };
+export const TabsThree: Story = { render: () => <Demo scene={threeViewers} parts={["viewers"]} /> };
+export const TabsEmpty: Story = { render: () => <Demo scene={scenes.idle} parts={["viewers"]} /> };
 
 const toasts: Toast[] = [
   { id: 1, kind: "info", text: "Matchup refreshed." },
   { id: 2, kind: "success", text: "Copied to clipboard" },
-  { id: 3, kind: "warn", text: "Viewer limit reached (20). Close one first." },
+  { id: 3, kind: "warn", text: "Tab limit reached (20). Close one first." },
 ];
 export const ToastList: Story = {
   render: () => (

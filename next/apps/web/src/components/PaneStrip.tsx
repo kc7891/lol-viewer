@@ -87,14 +87,14 @@ export function PaneStrip({ ws, dispatch, templates, qrEnabled, highlightId, not
       <div className="strip" ref={scroller} data-view-clip data-dragging={dragging || undefined}>
         {visible.length === 0 && (
           <div className="empty-card">
-            <h2>{ws.viewers.length > 0 ? "All viewers are hidden" : "No viewers yet"}</h2>
+            <h2>{ws.viewers.length > 0 ? "All tabs are hidden" : "No tabs yet"}</h2>
             <p>
               {ws.viewers.length > 0
                 ? "Use the eye button in the sidebar to show them again."
-                : "Viewers open by themselves when you pick a champion in champion select. You can also open one by hand."}
+                : "Tabs open by themselves when you pick a champion in champion select. You can also open one by hand."}
             </p>
             <button type="button" className="btn primary" onClick={onAdd}>
-              Add viewer
+              Add tab
             </button>
           </div>
         )}

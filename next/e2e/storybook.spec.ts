@@ -40,16 +40,17 @@ const open = async (page: Page, id: string) => {
 };
 const slotUrls = (page: Page) => page.locator(".viewers-page").getByTestId("slot-url");
 
-test("complete champ select: 10 champions, my viewer, 5 enemy picks, YOU on my row", async ({ page }) => {
+test("complete champ select: 10 champions, my viewer, YOU on my row", async ({ page }) => {
   await open(page, "screens-app--champ-select-complete");
   await expect(page.locator(".matchup-row")).toHaveCount(5);
   await expect(page.locator(".matchup-row .champ-btn")).toHaveCount(10);
   await expect(page.locator(".viewer-pane")).toHaveCount(1);
-  await expect(page.locator(".pending .row")).toHaveCount(5);
+  await expect(page.locator(".pending")).toHaveCount(0); // no Enemy picks list any more
+  await expect(page.getByRole("region", { name: "Tabs" })).toBeVisible();
   await expect(page.locator('.matchup-row[data-lane="middle"] .you')).toBeVisible();
 });
 
-test("second match closes every viewer and pending pick (M-001)", async ({ page }) => {
+test("second match closes every viewer (M-001)", async ({ page }) => {
   await open(page, "screens-app--second-match-closes-everything");
   await expect(page.locator(".matchup-row .champ-btn")).toHaveCount(2);
   await expect(page.locator(".viewers .row .name")).toHaveText(["Aatrox"]);
@@ -73,7 +74,7 @@ test("CooldownPanel: numbers per rank, dash when Data Dragon has none", async ({
 
 test("add a viewer, pick a champion by hiragana, check the URL", async ({ page }) => {
   await open(page, "screens-app--waiting-for-champ-select");
-  await page.getByRole("button", { name: "Add viewer" }).first().click();
+  await page.getByRole("button", { name: "Add tab" }).first().click();
   // The picker is open from the start, search box focused.
   const search = page.getByLabel("Search champions");
   await expect(search).toBeFocused();
@@ -99,9 +100,9 @@ test("champion picker: arrow keys and Esc", async ({ page }) => {
 
 test("opponent: quick pick gives the Matchup URL, None goes back to Build", async ({ page }) => {
   await open(page, "screens-app--champ-select-complete");
-  await page.getByRole("button", { name: "Set Zed as opponent" }).click();
+  await page.getByRole("button", { name: "Set Zed as enemy laner" }).click();
   await expect(slotUrls(page)).toHaveText("https://lolalytics.com/lol/ahri/vs/zed/build/?lane=middle&vslane=middle");
-  await page.getByRole("button", { name: "Opponent", exact: true }).click();
+  await page.getByRole("button", { name: "Enemy laner", exact: true }).click();
   await expect(page.getByText("Suggested")).toBeVisible();
   await page.getByRole("option", { name: /None/ }).click();
   await expect(slotUrls(page)).toHaveText("https://lolalytics.com/lol/ahri/build/?lane=middle");
@@ -109,7 +110,7 @@ test("opponent: quick pick gives the Matchup URL, None goes back to Build", asyn
 
 test("opponent picker by hand (Japanese name), lane panel, mode switch", async ({ page }) => {
   await open(page, "screens-app--champ-select-complete");
-  await page.getByRole("button", { name: "Opponent", exact: true }).click();
+  await page.getByRole("button", { name: "Enemy laner", exact: true }).click();
   await page.getByLabel("Search champions").fill("ガレン");
   await page.getByLabel("Search champions").press("Enter");
   await expect(slotUrls(page)).toHaveText("https://lolalytics.com/lol/ahri/vs/garen/build/?lane=middle&vslane=middle");
@@ -119,7 +120,7 @@ test("opponent picker by hand (Japanese name), lane panel, mode switch", async (
   await page.getByRole("button", { name: "ARAM", exact: true }).click();
   await expect(slotUrls(page)).toHaveText("https://u.gg/lol/champions/aram/ahri-aram");
   await expect(page.getByRole("button", { name: "Lane", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Opponent", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Enemy laner", exact: true })).toBeDisabled();
 });
 
 test("drag an enemy onto another enemy row swaps them; across sides does nothing (M-005)", async ({ page }) => {
@@ -139,15 +140,15 @@ test("matchup row button opens a Build viewer with the opponent and lane", async
   await expect(slotUrls(page).last()).toHaveText("https://lolalytics.com/lol/darius/vs/garen/build/?lane=top&vslane=top");
 });
 
-test("an enemy pick becomes a Counter viewer", async ({ page }) => {
-  await open(page, "screens-app--champ-select-complete");
-  await page.getByRole("button", { name: "Open Counter for Garen" }).click();
-  await expect(page.locator(".pending .row")).toHaveCount(4);
+test("the enemy icon of a Counter row opens that enemy's counters page, right after my picked viewer", async ({ page }) => {
+  await open(page, "screens-app--champ-select-counter-picks");
+  await expect(page.locator(".viewer-pane")).toHaveCount(1);
+  const enemy = page.locator('.cp-row[data-lane="top"] .cp-enemy');
+  await expect(enemy).toHaveAttribute("title", "Garen: open counters");
+  await enemy.click();
   await expect(page.locator(".viewer-pane")).toHaveCount(2);
-  // Placed right after my picked viewer.
-  await expect(slotUrls(page).nth(1)).toHaveText("https://lolalytics.com/lol/garen/counters/");
-  await page.getByRole("button", { name: "Remove Zed" }).click();
-  await expect(page.locator(".pending .row")).toHaveCount(3);
+  await expect(slotUrls(page).nth(1)).toHaveText("https://lolalytics.com/lol/garen/counters/?lane=top");
+  await expect(page.locator(".viewers .row .kind").nth(1)).toHaveText("Counter");
 });
 
 test("close one viewer, hide with double-click, close all", async ({ page }) => {
@@ -162,10 +163,9 @@ test("close one viewer, hide with double-click, close all", async ({ page }) => 
   // M-006: the row itself shows no hidden state or opponent.
   await expect(page.locator(".viewers .row").first()).not.toContainText(/hidden|vs/i);
 
-  await page.getByRole("button", { name: "Close all viewers" }).click();
+  await page.getByRole("button", { name: "Close all tabs" }).click();
   await expect(page.locator(".viewers .row")).toHaveCount(0);
-  await expect(page.locator(".pending")).toHaveCount(0);
-  await expect(page.getByText("No viewers yet")).toBeVisible();
+  await expect(page.getByText("No tabs yet")).toBeVisible();
 });
 
 test("sidebar lists picked viewers first, then the others", async ({ page }) => {
@@ -181,9 +181,9 @@ test("sidebar lists picked viewers first, then the others", async ({ page }) => 
 test("viewer limit: the add button refuses with a notice", async ({ page }) => {
   await open(page, "screens-app--viewer-limit");
   await expect(page.getByText("20/20")).toBeVisible();
-  await page.getByRole("button", { name: "Add viewer" }).first().click();
+  await page.getByRole("button", { name: "Add tab" }).first().click();
   await expect(page.locator(".viewer-pane")).toHaveCount(20);
-  await expect(page.locator(".toast", { hasText: "Viewer limit reached" })).toHaveCount(1);
+  await expect(page.locator(".toast", { hasText: "Tab limit reached" })).toHaveCount(1);
 });
 
 test("panes keep a 300px minimum and the strip scrolls sideways", async ({ page }) => {
@@ -214,7 +214,7 @@ test("QR button swaps the page for a QR code of its URL", async ({ page }) => {
   await open(page, "screens-app--three-viewers");
   await page.getByRole("button", { name: "QR" }).first().click();
   await expect(page.getByRole("img", { name: "QR code" })).toBeVisible();
-  await expect(page.getByTestId("qr-url")).toHaveText("https://lolalytics.com/lol/ahri/build/?lane=middle");
+  await expect(page.getByTestId("qr-url")).toHaveText("https://lolalytics.com/lol/ahri/vs/zed/build/?lane=middle&vslane=middle"); // the enemy Mid is filled in by itself
   await page.keyboard.press("Escape");
   await expect(page.getByRole("img", { name: "QR code" })).toHaveCount(0);
 });
@@ -306,7 +306,7 @@ test("Settings: Debug adds an ally to the first empty row, and says when full", 
   await expect(debug.getByRole("status")).toContainText("full"); // all five enemy rows are taken in this scene
 });
 
-test("Settings: a Debug enemy shows under Enemy picks in the pane header, outside champ select too", async ({ page }) => {
+test("Settings: a Debug enemy shows under Enemy team in the pane header, outside champ select too", async ({ page }) => {
   await open(page, "screens-app--debug-enemy-picks");
   const debug = page.getByRole("region", { name: "Debug" });
   await debug.getByLabel("Debug champion").fill("zed");
@@ -319,7 +319,7 @@ test("Settings: a Debug enemy shows under Enemy picks in the pane header, outsid
   await debug.getByRole("option").first().click();
   await debug.getByRole("button", { name: "Add enemy" }).click(); // the same champion again: still one icon
   await page.getByRole("button", { name: "Viewers", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Enemy picks" }).getByRole("button")).toHaveCount(2);
+  await expect(page.getByRole("group", { name: "Enemy team" }).getByRole("button")).toHaveCount(2);
 });
 
 test("Settings > LCU check: Run shows progress and a report; the Riot ID is validated; browsers get a notice (M-039)", async ({ page }) => {
@@ -1346,7 +1346,7 @@ const winBtn = (page: Page) => rowOf(page).getByRole("button", { name: "Apply ru
 const pickBtn = (page: Page) => rowOf(page).getByRole("button", { name: "Apply runes: Most Common" });
 
 test("Runes row: two buttons, both ready; pressing Most Common shows Applying… and then the mock result", async ({ page }) => {
-  await open(page, "components-runesrow--ready-no-popover");
+  await open(page, "components-runesrow--ready");
   const row = rowOf(page);
   await expect(row).toHaveAttribute("data-mode", "ready");
   await expect(winBtn(page)).toHaveText("Highest Win");
@@ -1364,14 +1364,28 @@ test("Runes row: two buttons, both ready; pressing Most Common shows Applying…
   await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
 });
 
-test("Runes row: hovering Most Common shows its summary beside the buttons; the popover lists both builds", async ({ page }) => {
-  await open(page, "components-runesrow--ready-no-popover");
+test("Runes row: hovering Most Common shows its summary beside the buttons, and no popover", async ({ page }) => {
+  await open(page, "components-runesrow--ready");
   const row = rowOf(page);
   await pickBtn(page).hover();
   await expect(row.locator(".runes-detail")).toHaveText("Most Common: Conqueror + Resolve · Flash + Teleport");
+  await expect(page.locator(".runes-reasons")).toHaveCount(0);
+  await expect(pickBtn(page)).not.toHaveAttribute("title", /.+/);
+});
+
+test("Runes row: the warning popover shows while the pointer is on the buttons, never takes the pointer, and goes when it leaves", async ({ page }) => {
+  await open(page, "components-runesrow--partial-closed");
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
+  await winBtn(page).hover();
   const tip = page.locator(".runes-reasons:not([hidden])");
   await expect(tip).toBeVisible();
-  await expect(tip.locator(".runes-reason")).toHaveText([/Highest Win — Conqueror \+ Resolve · Flash \+ Ignite/, /Most Common — Conqueror \+ Resolve · Flash \+ Teleport/]);
+  await expect(tip).toHaveCSS("pointer-events", "none");
+  await page.mouse.move(2, 2);
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
+  // a click leaves focus on the button, but that must not keep the popover after the pointer leaves
+  await winBtn(page).click();
+  await page.mouse.move(2, 2);
+  await expect(page.locator(".runes-reasons:not([hidden])")).toHaveCount(0);
 });
 
 test("Runes row: one build invalid (partial): only that button stops and says why", async ({ page }) => {
@@ -1446,12 +1460,13 @@ test("Runes row: several reasons are listed in the fixed order, with the first o
   await expect(row.locator(".runes-status")).toHaveAttribute("aria-label", "3 problems: Build data not found; Wrong champion; Rune pages full");
 });
 
-test("Runes row: a note only (outside champ select) keeps the buttons usable and shows ⓘ", async ({ page }) => {
+test("Runes row: a note only (outside champ select) keeps the buttons usable and shows no icon", async ({ page }) => {
   await open(page, "components-runesrow--spells-skipped-note");
   await expect(winBtn(page)).toHaveAttribute("aria-disabled", "false");
   await expect(pickBtn(page)).toHaveAttribute("aria-disabled", "false");
-  await expect(rowOf(page).locator(".runes-status")).toHaveAttribute("data-kind", "info");
-  await expect(page.locator(".runes-reasons:not([hidden])")).toContainText("Spells skipped");
+  await expect(rowOf(page).locator(".runes-status")).toHaveCount(0);
+  await winBtn(page).hover();
+  await expect(page.locator(".runes-reasons")).toHaveCount(0);
 });
 
 test("Runes row: Copy diagnostics appears only when there is a problem to report", async ({ page }) => {
@@ -1570,7 +1585,7 @@ test("Runes popover: keyboard reachable (Enter on the warning moves into it), st
 
 test("Enemy picks: five in pick order, the opponent is pressed; pressing another one sets it", async ({ page }) => {
   await open(page, "components-viewerpane--header-wide");
-  const group = page.getByRole("group", { name: "Enemy picks" });
+  const group = page.getByRole("group", { name: "Enemy team" });
   const buttons = group.getByRole("button");
   await expect(buttons).toHaveCount(5);
   const pressed = group.locator('[aria-pressed="true"]');
@@ -1599,7 +1614,7 @@ test("Enemy picks: at 300px the visible icons are whole (the rest are hidden, no
 
 test("Enemy picks: none outside champ select; in ARAM they cannot be pressed", async ({ page }) => {
   await open(page, "components-viewerpane--header-no-champ-select");
-  await expect(page.getByRole("group", { name: "Enemy picks" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Enemy team" })).toHaveCount(0);
   await open(page, "components-viewerpane--header-aram");
   await expect(page.locator(".enemy-pick").first()).toBeDisabled();
 });
@@ -1688,14 +1703,14 @@ test("Counter picks: a strip scrolls sideways and a click opens a Build viewer i
   await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   await expect(row.locator(".cp-strip-wrap[data-left]")).toHaveCount(1);
   // A click on an icon at the end of the strip (after scrolling): a Build viewer in Jungle, the Jungle enemy as the opponent (even though I am Mid).
-  const enemy = (await row.locator(".cp-enemy").getAttribute("title"))!.split(" — ")[0]!;
+  const enemy = (await row.locator(".cp-enemy").getAttribute("title"))!.split(":")[0]!;
   const last = strip.locator(".cp-icon").last();
   await last.scrollIntoViewIfNeeded();
   const viewers = page.locator(".viewer-pane");
   const before = await viewers.count();
   await last.click();
   await expect(viewers).toHaveCount(before + 1);
-  await expect(viewers.last().getByRole("button", { name: "Opponent", exact: true })).toContainText(enemy);
+  await expect(viewers.last().getByRole("button", { name: "Enemy laner", exact: true })).toContainText(enemy);
   await expect(viewers.last().getByRole("button", { name: "Lane", exact: true })).toContainText("Jungle");
 });
 

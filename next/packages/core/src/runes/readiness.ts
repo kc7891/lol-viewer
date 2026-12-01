@@ -124,11 +124,11 @@ export type RuneReadiness = {
   mode: "ready" | "partial" | "reading" | "reload" | "blocked";
   showReload: boolean;
   reloadDisabled: boolean;
-  /** warn: at least one block; info: notes only; null: nothing to say. */
-  icon: "warn" | "info" | null;
+  /** warn: at least one block (the popover lists them); null: nothing to warn about (notes are not shown). */
+  icon: "warn" | null;
   /** The text next to the buttons. */
   detail: string;
-  /** For the aria-label of the status icon: "2 problems: Wrong champion; Rune pages full". */
+  /** For the aria-label of the warning icon: "2 problems: Wrong champion; Rune pages full". */
   summary: string;
   diag: string | null;
 };
@@ -262,9 +262,7 @@ export function runeReadiness(i: RuneReadinessInput): RuneReadiness {
     detail = `${b.label}: ${b.line}`;
   }
 
-  let summary = "";
-  if (blocks.length > 0) summary = `${blocks.length} ${blocks.length === 1 ? "problem" : "problems"}: ${blocks.map((b) => b.label).join("; ")}`;
-  else if (notes.length > 0) summary = `Note: ${notes.map((n) => n.label).join("; ")}`;
+  const summary = blocks.length > 0 ? `${blocks.length} ${blocks.length === 1 ? "problem" : "problems"}: ${blocks.map((b) => b.label).join("; ")}` : "";
 
   return {
     reasons,
@@ -272,7 +270,7 @@ export function runeReadiness(i: RuneReadinessInput): RuneReadiness {
     mode,
     showReload,
     reloadDisabled: i.reloading || i.applying !== null,
-    icon: blocks.length > 0 ? "warn" : notes.length > 0 ? "info" : null,
+    icon: blocks.length > 0 ? "warn" : null,
     detail,
     summary,
     diag,

@@ -685,7 +685,7 @@ code {
   color: var(--text-3);
 }
 
-/* Viewers / Enemy picks lists */
+/* Tabs list */
 .row-list {
   list-style: none;
   margin: 0;
@@ -1147,9 +1147,6 @@ code {
 .runes-status[data-kind="warn"] {
   color: var(--warn);
 }
-.runes-status[data-kind="info"] {
-  color: var(--text-2);
-}
 .runes-status:hover,
 .runes-status:focus-visible {
   background: var(--bg-3);
@@ -1178,6 +1175,11 @@ code {
   color: var(--text-1);
   font-size: 0.75rem;
   line-height: 1.4;
+  /* A hover popover never takes the pointer (it would sit over the buttons below it); pinned / focused it can be used. */
+  pointer-events: none;
+}
+.runes-reasons[data-interactive] {
+  pointer-events: auto;
 }
 .runes-reason {
   display: flex;
@@ -1189,9 +1191,6 @@ code {
 }
 .runes-reason[data-kind="block"] .runes-reason-icon {
   color: var(--warn);
-}
-.runes-reason[data-kind="note"] .runes-reason-icon {
-  color: var(--text-2);
 }
 .runes-reason-body span {
   color: var(--text-2);

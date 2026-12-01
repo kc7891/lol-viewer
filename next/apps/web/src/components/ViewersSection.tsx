@@ -11,33 +11,31 @@ export type ViewersSectionProps = {
   onToggleHidden: (id: number) => void;
   /** Row click: scroll to the pane. */
   onFocus: (id: number) => void;
-  onOpenPending: (championId: number) => void;
-  onRemovePending: (championId: number) => void;
 };
 
 function viewerName(v: Viewer): string {
-  return getChampion(v.championId)?.name ?? "New viewer";
+  return getChampion(v.championId)?.name ?? "New tab";
 }
 
-/** M-006: a row is the icon, the name and the page type. Nothing about hidden state or the opponent. */
-export function ViewersSection({ ws, onAdd, onCloseAll, onClose, onToggleHidden, onFocus, onOpenPending, onRemovePending }: ViewersSectionProps) {
+/** The sidebar's Tabs (the open viewers). M-006: a row is the icon, the name and the page type. Nothing about hidden state or the opponent. */
+export function ViewersSection({ ws, onAdd, onCloseAll, onClose, onToggleHidden, onFocus }: ViewersSectionProps) {
   return (
     <>
-      <section className="side-section viewers" aria-label="Viewers">
+      <section className="side-section viewers" aria-label="Tabs">
         <header className="section-head">
           <h2>
-            Viewers <span className="count">{ws.viewers.length}/{MAX_VIEWERS}</span>
+            Tabs <span className="count">{ws.viewers.length}/{MAX_VIEWERS}</span>
           </h2>
           <div className="head-actions">
-            <button type="button" className="icon-btn" aria-label="Add viewer" title="Add viewer" onClick={onAdd}>
+            <button type="button" className="icon-btn" aria-label="Add tab" title="Add tab" onClick={onAdd}>
               <IconPlus />
             </button>
             <button
               type="button"
               className="icon-btn"
-              aria-label="Close all viewers"
-              title="Close all viewers and enemy picks"
-              disabled={ws.viewers.length === 0 && ws.pending.length === 0}
+              aria-label="Close all tabs"
+              title="Close all tabs"
+              disabled={ws.viewers.length === 0}
               onClick={onCloseAll}
             >
               <IconTrash />
@@ -45,7 +43,7 @@ export function ViewersSection({ ws, onAdd, onCloseAll, onClose, onToggleHidden,
           </div>
         </header>
         {ws.viewers.length === 0 ? (
-          <p className="hint">No viewers.</p>
+          <p className="hint">No tabs.</p>
         ) : (
           <ul className="row-list">
             {[...ws.viewers.filter((v) => v.picked), ...ws.viewers.filter((v) => !v.picked)].map((v) => (
@@ -83,44 +81,6 @@ export function ViewersSection({ ws, onAdd, onCloseAll, onClose, onToggleHidden,
         )}
       </section>
 
-      {ws.pending.length > 0 && (
-        <section className="side-section pending" aria-label="Enemy picks">
-          <header className="section-head">
-            <h2>
-              Enemy picks <span className="count">{ws.pending.length}</span>
-            </h2>
-          </header>
-          <ul className="row-list">
-            {ws.pending.map((id) => {
-              const c = getChampion(id);
-              return (
-                <li key={id} className="row" data-pending-id={id}>
-                  <button
-                    type="button"
-                    className="row-main"
-                    title="Double-click or + to open a Counter viewer"
-                    onDoubleClick={() => onOpenPending(id)}
-                  >
-                    <ChampionIcon id={id} size={28} />
-                    <span className="name">{c?.name ?? "?"}</span>
-                    <span className="kind" data-mode="counter">
-                      Counter
-                    </span>
-                  </button>
-                  <span className="row-actions always">
-                    <button type="button" className="icon-btn" aria-label={`Open Counter for ${c?.name ?? "?"}`} title="Open Counter viewer" onClick={() => onOpenPending(id)}>
-                      <IconPlus size={14} />
-                    </button>
-                    <button type="button" className="icon-btn" aria-label={`Remove ${c?.name ?? "?"}`} title="Remove" onClick={() => onRemovePending(id)}>
-                      <IconClose size={14} />
-                    </button>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </>
   );
 }

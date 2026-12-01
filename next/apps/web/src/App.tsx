@@ -115,7 +115,7 @@ export function App({
   }, [focus]);
 
   const limitReached = () => {
-    notify(`Viewer limit reached (${MAX_VIEWERS}). Close one first.`, "warn");
+    notify(`Tab limit reached (${MAX_VIEWERS}). Close one first.`, "warn");
   };
   const add = () => {
     if (!canAddViewer(ws)) return limitReached();
@@ -127,9 +127,9 @@ export function App({
     dispatch({ type: "openRow", index });
     focusViewer(ws.nextId);
   };
-  const openPending = (championId: number) => {
+  const openCounter = (championId: number, lane: Lane) => {
     if (!canAddViewer(ws)) return limitReached();
-    dispatch({ type: "openPending", championId });
+    dispatch({ type: "openCounter", championId, lane });
     focusViewer(ws.nextId);
   };
   const openCounterPick = (championId: number, lane: Lane, opponentId: number | null) => {
@@ -178,8 +178,8 @@ export function App({
                 onRefresh={refresh}
               />
               <CooldownPanel championId={cooldownChampion} />
-              {/* Above Viewers / Enemy picks so it stays in view during champ select (5 enemy rows would push it below the fold). */}
-              <CounterPicksSection ws={ws} onOpen={openCounterPick} notify={notify} />
+              {/* Above Tabs so it stays in view during champ select. */}
+              <CounterPicksSection ws={ws} onOpen={openCounterPick} onOpenEnemy={openCounter} notify={notify} />
               <ViewersSection
                 ws={ws}
                 onAdd={add}
@@ -187,8 +187,6 @@ export function App({
                 onClose={(id) => dispatch({ type: "closeViewer", id })}
                 onToggleHidden={(id) => dispatch({ type: "toggleHidden", id })}
                 onFocus={focusViewer}
-                onOpenPending={openPending}
-                onRemovePending={(championId) => dispatch({ type: "removePending", championId })}
               />
             </Sidebar>
             <main className="main">
