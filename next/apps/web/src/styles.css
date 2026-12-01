@@ -2956,11 +2956,9 @@ code {
 .cp-thin {
   margin: 0 0 0.3rem;
   padding: 0 0.2rem;
-  font-size: 0.6rem;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 0.68rem;
+  /* Short enough for one line at 240px with common fonts; wraps (never clipped) where a font is wider (it was cut off on CI). */
+  overflow-wrap: anywhere;
 }
 .cp-warn {
   position: absolute;

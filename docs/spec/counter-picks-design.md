@@ -301,7 +301,7 @@ SUP —          [i][i]…                       ← 対面がまだいない
 
 - 見出しの行: `Counter`（`aria-label` も）、期間の切り替え（小さな 2 つのボタン `Patch` / `7d`。選ばれている方を強調。`aria-pressed`）、`⟳`。**レーンの選択は無い**。幅 240px でも 1 行に収める。ホバー: `Patch: this patch only (LoLalytics default)` / `7d: the last 7 days (more games right after a new patch)`。見出しのホバーの説明はそのまま。
 - **自分のレーン（YOU の行）は常に自動の予想**（`predictedLane(ws)`。手動の上書きは無い）。予想できないときは、どの行も強調せず、ほかには何も出さない（`Lane?` の表示は無い）。
-- **自動で 7d にしたときの案内**: 見出しの下に 1 行だけ小さく `Showing 7 days: few games on this patch yet.`（ボタンは無い。トグルがすぐ上にある）。利用者が選んだ後は出さない。パニックにならないよう、行は薄いデータのままでも出す（最低の試合数 100 で空になった行は、今までどおり `No counters found`）。
+- **自動で 7d にしたときの案内**: 見出しの下に 1 行だけ小さく `New patch, few games: showing 7d.`（ボタンは無い。トグルがすぐ上にある）。利用者が選んだ後は出さない。パニックにならないよう、行は薄いデータのままでも出す（最低の試合数 100 で空になった行は、今までどおり `No counters found`）。
 - **VS の段を消す。** 敵ごとの状態は、各行の左の**対面の敵のアイコン**（22px）に出す（敵はどれか 1 つの行にいる）:
   - 読み込み中: アイコンを薄く + 小さなスピナー。
   - 失敗: 薄く + ⚠。クリックでその敵だけ取り直す。ホバー `Could not load counters for X. Click to retry.`

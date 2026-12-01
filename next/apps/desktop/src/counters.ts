@@ -54,8 +54,10 @@ export function setupCounters({ fromApp, partition }: CountersSetup) {
     wc.on("will-navigate", guard);
     wc.on("will-redirect", guard);
     wc.on("did-finish-load", () => ctl.onFinished());
-    wc.on("did-fail-load", (_e, _code, _d, _u, isMainFrame) => {
-      if (isMainFrame) ctl.onFinished();
+    wc.on("did-fail-load", (_e, code, _d, _u, isMainFrame) => {
+      // -3 (ERR_ABORTED) is the previous page's load being cancelled by the next loadURL: it is not the end of the current one,
+      // and counting it would start the next page's gap too early.
+      if (isMainFrame && code !== -3) ctl.onFinished();
     });
     return v;
   };

@@ -74,10 +74,12 @@ export function parseEnemyPage(text: string, expect: CounterExpect): CounterRead
   // The page's period must be the one asked for: "7" is the last 7 days, anything else (a patch number, or none) is this patch.
   if ((patch === "7") !== (expect.period === "7d")) return bad("header-mismatch");
 
-  // The columns: names (inline or behind a reference), unique; id, wr and n must be among them. Rows are read by these positions.
+  // The columns: names behind references (as the real page writes them, 2026-11-30), unique; id, wr and n must be among them.
+  // Rows are read by these positions. An inline name cannot be told from a reference ("wr" is also a base-36 index), so it is
+  // not accepted: a page that wrote names inline would fail as bad-shape, not be read with the wrong columns.
   const cols = deref(state.enemy_h);
   if (!Array.isArray(cols) || cols.length === 0 || cols.length > COLUMNS_MAX) return bad("bad-shape");
-  const names = cols.map((c) => (typeof c === "string" && !REF_RE.test(c) ? c : deref(c)));
+  const names = cols.map((c) => deref(c));
   if (names.some((c) => typeof c !== "string") || new Set(names).size !== names.length) return bad("bad-shape");
   const col = Object.fromEntries(NEEDED_COLUMNS.map((c) => [c, names.indexOf(c)])) as Record<(typeof NEEDED_COLUMNS)[number], number>;
   if (NEEDED_COLUMNS.some((c) => col[c] < 0)) return bad("bad-shape");

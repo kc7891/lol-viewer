@@ -173,7 +173,7 @@ test("few games on this patch: it switches to 7 days by itself (&patch=7 for eve
   expect(added[0]).toBe("/lol/ashe/build/?lane=top");
   expect(added.slice(1).sort()).toEqual(["/lol/ahri/build/?lane=bottom&patch=7", "/lol/ashe/build/?lane=top&patch=7", "/lol/jinx/build/?lane=middle&patch=7", "/lol/zed/build/?lane=jungle&patch=7"]);
   await expect(periodBtn("7d")).toHaveAttribute("aria-pressed", "true");
-  await expect(section().getByTestId("cp-thin")).toHaveText("Showing 7 days: few games on this patch yet.");
+  await expect(section().getByTestId("cp-thin")).toHaveText("New patch, few games: showing 7d.");
   await expect(enemyIcons("ok")).toHaveCount(4, { timeout: 25_000 });
   await expect(section().locator(".cp-row")).toHaveCount(5);
   await expect(row("top").locator(".cp-icon").first()).toBeVisible();
@@ -223,13 +223,17 @@ test("setting off: no hidden view, no debugger, no section, and counters:get is 
   const hits = site.counterHits.length;
   await page.waitForTimeout(2000);
   expect(site.counterHits).toHaveLength(hits);
-  // On again: the hidden view comes back when asked.
+  // An enemy that came while it was off: nothing is held for it in the renderer.
+  await debugAddEnemy("leona");
+  expect(site.counterHits.filter((h) => h.startsWith("/lol/leona/"))).toHaveLength(0);
+  // On again: the new enemy's page is opened at once, with no Refresh. (The renderer's requests used to reach main before the
+  // "on" message and were answered "disabled", showing every enemy as failed.)
   await tab("Settings").click();
   await page.getByRole("region", { name: "Counter picks" }).getByRole("switch").click();
   await tab("Viewers").click();
-  // The renderer still holds the tables it had (30 min): they show at once. Main forgot its cache, so a refresh opens the view again.
+  await expect.poll(() => site.counterHits.filter((h) => h.startsWith("/lol/leona/build/")).length, { timeout: 25_000 }).toBe(1);
+  await expect(section().locator('.cp-enemy[data-status="failed"]')).toHaveCount(0);
+  // The tables the renderer still holds (30 min) show at once.
   await expect(row("top").locator(".cp-icon").first()).toBeVisible({ timeout: 25_000 });
-  await section().getByRole("button", { name: "Refresh counter picks" }).click();
-  await expect.poll(async () => (await diag()).hasView, { timeout: 25_000 }).toBe(true);
-  expect(await diag()).toMatchObject({ enabled: true, debugger: true });
+  expect(await diag()).toMatchObject({ enabled: true, hasView: true, debugger: true });
 });

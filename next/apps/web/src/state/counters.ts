@@ -53,6 +53,8 @@ export type CounterPicksModel = {
 };
 
 type Held = { at: number; result: CounterResult };
+/** A table past its time whose refresh failed is asked for again after this long. */
+const STALE_RETRY_MS = 5 * 60_000;
 
 /**
  * The Counter picks data (M-047, design 3.4 and 11): for the enemies in the table it asks main for one table per enemy (all
@@ -78,15 +80,17 @@ export function useCounterPicks(
     };
   }, []);
 
-  // A new match (the seen enemies are gone) starts again on Patch, automatic.
-  const seen = useRef(ws.seenEnemies.length);
+  // A new match (the client's match number changed) starts again on Patch, automatic. seenEnemies is not used for this: it
+  // stays empty in blind pick, and is reset and refilled in one step.
+  const matchSeq = ws.last?.matchSeq ?? null;
+  const seenMatch = useRef(matchSeq);
   useEffect(() => {
-    if (seen.current > 0 && ws.seenEnemies.length === 0) {
+    if (seenMatch.current !== null && matchSeq !== null && matchSeq !== seenMatch.current) {
       setPeriodState("patch");
       setManual(false);
     }
-    seen.current = ws.seenEnemies.length;
-  }, [ws.seenEnemies.length]);
+    seenMatch.current = matchSeq;
+  }, [matchSeq]);
 
   const applicable = !!api && enabled && counterPicksActive(ws);
   const lane = applicable ? predictedLane(ws) : null;
@@ -96,6 +100,9 @@ export function useCounterPicks(
   const fetchKeys = useCallback(
     (keys: { enemyId: number; enemyLane: Lane; period: CounterPeriod; key: string }[], force: boolean) => {
       if (!api || keys.length === 0) return;
+      // Tell main the setting is on BEFORE asking (IPC keeps the order): App's own effect runs after this child's, so right
+      // after the switch is turned on the requests would otherwise reach main first and be answered "disabled".
+      api.setEnabled(true);
       setLoading((s) => new Set([...s, ...keys.map((k) => k.key)]));
       for (const k of keys) {
         void api
@@ -111,9 +118,14 @@ export function useCounterPicks(
             if (!alive.current) return;
             setHeld((m) => {
               const old = m.get(k.key);
-              // A failure never replaces a table that is still good.
-              if (!result.ok && old?.result.ok && Date.now() - old.at <= RESULT_TTL_MS) return m;
               const next = new Map(m);
+              if (!result.ok && old?.result.ok) {
+                // A failure never replaces a table: a good one stays as it is; one past its time stays shown and is asked for
+                // again in STALE_RETRY_MS (not at once, or a site that is down would be asked every second).
+                if (Date.now() - old.at <= RESULT_TTL_MS) return m;
+                next.set(k.key, { at: Date.now() - RESULT_TTL_MS + STALE_RETRY_MS, result: old.result });
+                return next;
+              }
               next.set(k.key, { at: Date.now(), result });
               while (next.size > KEEP) next.delete(next.keys().next().value!);
               return next;
@@ -129,7 +141,20 @@ export function useCounterPicks(
     [api],
   );
 
-  // Ask for what is missing (or expired, or failed) whenever the set of tables wanted changes.
+  // A table is good for RESULT_TTL_MS: wake up when the first one we use runs out, so it is asked for again (it stays shown).
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let first = Infinity;
+    for (const r of requests) {
+      const h = held.get(r.key);
+      if (h?.result.ok) first = Math.min(first, h.at + RESULT_TTL_MS);
+    }
+    if (!Number.isFinite(first)) return;
+    const t = setTimeout(() => setTick((n) => n + 1), Math.max(0, first - Date.now()) + 1000);
+    return () => clearTimeout(t);
+  }, [requests, held]);
+
+  // Ask for what is missing (or expired, or failed) whenever the set of tables wanted changes, or a table runs out.
   useEffect(() => {
     if (requests.length === 0) return;
     const now = Date.now();
@@ -139,7 +164,7 @@ export function useCounterPicks(
     });
     fetchKeys(missing, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keySig, fetchKeys]);
+  }, [keySig, fetchKeys, tick]);
 
   // Automatic: a thin table of this patch switches to 7d once. The Patch rows stay until the 7d pages arrive.
   const patchTables = useMemo(
@@ -169,14 +194,14 @@ export function useCounterPicks(
   return useMemo(() => {
     const hasEnemy = ws.rows.some((r) => r.enemy != null);
     if (!applicable || !hasEnemy) return null;
-    const now = Date.now();
     const self = ws.last?.self?.championId ?? ws.lastSelf?.championId ?? null;
     const enemyIds = ws.rows.flatMap((r) => (r.enemy != null ? [r.enemy] : []));
     const allyIds = ws.rows.flatMap((r) => (r.ally != null && r.ally !== self ? [r.ally] : []));
     const state = (key: string): { state: EnemyState; table?: CounterTable } => {
       const h = held.get(key);
-      const fresh = h?.result.ok && now - h.at <= RESULT_TTL_MS ? h.result.table : undefined;
-      return fresh ? { state: "ok", table: fresh } : { state: loading.has(key) || !h ? "loading" : "failed" };
+      // A table past its time is still shown (as ok) while it is asked for again; only a real failure is "failed".
+      if (h?.result.ok) return { state: "ok", table: h.result.table };
+      return { state: loading.has(key) || !h ? "loading" : "failed" };
     };
     const states = requests.map((r) => {
       const s = state(r.key);

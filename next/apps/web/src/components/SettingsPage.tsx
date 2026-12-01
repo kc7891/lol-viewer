@@ -386,7 +386,7 @@ function FavoriteLaneRow({ lane, ids, onChange }: { lane: Lane; ids: number[]; o
 
 /**
  * Settings > Counter picks (M-047): the switch, and the favorite picks per lane (at most 10 each). On: while champion select shows
- * enemies, the sidebar lists the best counters; LoL Viewer opens LoLalytics counters pages in a hidden view for it. Off: nothing is opened.
+ * enemies, the sidebar lists the best counters; LoL Viewer opens the enemies' LoLalytics build pages in a hidden view for it. Off: nothing is opened.
  */
 export function CounterPicksCard({ notify }: { notify: (text: string, kind?: ToastKind) => void }) {
   const { settings, update } = useSettings();

@@ -20,7 +20,8 @@ import { isTrustedNavigation, type Rect, type ViewCommand, type ViewStatus } fro
 import { LolalyticsInterceptor, type OnBody, type OnLost, type OnStatus } from "./lolalytics-intercept.ts";
 
 const MAX_CACHED = 4;
-const PARTITION = "persist:external";
+/** The session of the external views; the hidden Counter picks view uses it too (M-047). */
+export const PARTITION = "persist:external";
 const FETCH_TIMEOUT_MS = 10_000;
 
 export type ViewEventKind = RunesViewEvent;

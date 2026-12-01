@@ -204,7 +204,9 @@ export class CountersController {
 
   #succeed(c: Current, r: Extract<CounterResult, { ok: true }>): void {
     if (c.resultDone) return;
-    this.#cache.set(c.job.key, { at: this.#deps.now(), result: r });
+    const now = this.#deps.now();
+    for (const [k, v] of this.#cache) if (now - v.at >= COUNTER_CACHE_MS) this.#cache.delete(k); // expired ones are never served
+    this.#cache.set(c.job.key, { at: now, result: r });
     this.#done(c, r);
   }
 

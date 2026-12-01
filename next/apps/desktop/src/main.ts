@@ -23,7 +23,7 @@ import { formatProbeReport, runLcuProbe, toLcuEvent } from "@lol-viewer/core";
 import { Hub, startHubServer } from "@lol-viewer/hub";
 import { buildProbePath, startLcuConnector, startLiveClientPoller } from "@lol-viewer/lcu";
 import { LcuProbeOptionsSchema, OverlayPositionSchema, OverlayRowsSchema, ViewCommandSchema, type LcuProbeResult, type OverlayPosition, type OverlayRows } from "@lol-viewer/protocol";
-import { ExternalViewManager } from "./external-views.ts";
+import { ExternalViewManager, PARTITION } from "./external-views.ts";
 import { createLiveGate, LIVE_POLL_MS } from "./live-core.ts";
 import { createOverlayGate, DEFAULT_OVERLAY_POSITION, overlayBounds, OVERLAY_SIZE } from "./overlay-core.ts";
 import { createKeySource } from "./win-keys.ts";
@@ -171,8 +171,8 @@ if (gotLock) void app.whenReady().then(async () => {
       if (!win.isDestroyed()) win.webContents.send("runes:status", s);
     },
   });
-  // M-047: Counter picks (setting counterPicks, default on): a hidden view that opens LoLalytics counters pages, on request only.
-  const counters = setupCounters({ fromApp, partition: "persist:external" });
+  // M-047: Counter picks (setting counterPicks, default on): a hidden view that opens the enemies' LoLalytics build pages, on request only.
+  const counters = setupCounters({ fromApp, partition: PARTITION });
   hub.subscribe((s) => runes.matchChanged(s));
   win.on("restore", () => runes.windowShown());
   win.on("show", () => runes.windowShown());

@@ -36,6 +36,8 @@ const HEAD_TIP = "Each row: the champions that win most against the enemies, pla
 function Strip({ children, label }: { children: React.ReactNode; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ left: false, right: false });
+  const updateRef = useRef<() => void>(() => {});
+  // Listeners and the observer are set up once per strip (not on every parent render).
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -52,6 +54,7 @@ function Strip({ children, label }: { children: React.ReactNode; label: string }
       e.preventDefault();
       el.scrollLeft += e.deltaY;
     };
+    updateRef.current = update;
     update();
     el.addEventListener("scroll", update, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -62,7 +65,10 @@ function Strip({ children, label }: { children: React.ReactNode; label: string }
       el.removeEventListener("wheel", onWheel);
       ro?.disconnect();
     };
-  }, [children]);
+  }, []);
+  // The content changed (other icons, another count): the fades may change.
+  const count = Array.isArray(children) ? children.flat().length : 1;
+  useEffect(() => updateRef.current(), [count]);
   return (
     <div className="cp-strip-wrap" data-left={edge.left || undefined} data-right={edge.right || undefined}>
       <div className="cp-strip" ref={ref} role="group" aria-label={label} data-testid="cp-strip">
@@ -195,7 +201,7 @@ export function CounterPicksView({ model, onOpen, onToggleFavorite, noFavorites 
 
       {autoSwitched && !allFailed && (
         <p className="hint cp-thin" data-testid="cp-thin">
-          Showing 7 days: few games on this patch yet.
+          New patch, few games: showing 7d.
         </p>
       )}
 
