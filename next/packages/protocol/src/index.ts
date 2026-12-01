@@ -310,6 +310,8 @@ export interface LolViewerBridge {
   readonly teams?: TeamsApi;
   /** Present only in the desktop app (and the mock bridges for stories): Rune import, M-044. */
   readonly runes?: RunesApi;
+  /** Present only in the desktop app (and the mock bridges for stories): Counter picks, M-048. */
+  readonly counters?: CountersApi;
 }
 
 /** Matchup rows the in-game overlay draws: champion ids in lane order (top, jungle, middle, bottom, support). */
@@ -890,3 +892,60 @@ export const SpellDataSchema = z.object({
   spells: z.record(z.string().regex(/^\d+$/), z.string().min(1)),
 });
 export type SpellData = z.infer<typeof SpellDataSchema>;
+
+// ── Counter picks (M-048) ──
+
+/** One row of an enemy's table: `championId` (played in the table's lane) wins `vsWr` % (over `n` games) against the enemy. */
+export const CounterRowSchema = z.strictObject({
+  championId: z.number().int().positive(),
+  vsWr: z.number().min(0).max(100),
+  n: z.number().int().min(0),
+});
+export type CounterRow = z.infer<typeof CounterRowSchema>;
+export const COUNTER_ROWS_MAX = 300;
+/**
+ * What main hands to the renderer for one enemy (enemy champion + the lane they are in): the rows of every lane of the enemy's
+ * LoLalytics build page (its "Weak Against" data), never the page's own text.
+ */
+export const CounterTableSchema = z.strictObject({
+  championId: z.number().int().positive(),
+  lane: LaneSchema,
+  patch: z.string().max(32).nullable(),
+  rows: z.strictObject({
+    top: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    jungle: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    middle: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    bottom: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+    support: z.array(CounterRowSchema).max(COUNTER_ROWS_MAX),
+  }),
+});
+export type CounterTable = z.infer<typeof CounterTableSchema>;
+
+/** The data period of the counters: this patch (LoLalytics' default) or the last 7 days (`&patch=7`). */
+export const COUNTER_PERIODS = ["patch", "7d"] as const;
+export const CounterPeriodSchema = z.enum(COUNTER_PERIODS);
+export type CounterPeriod = z.infer<typeof CounterPeriodSchema>;
+
+/** `lane` is the enemy's lane (the row of the table they are in). */
+export const CounterRequestSchema = z.strictObject({
+  championId: z.number().int().positive(),
+  lane: LaneSchema,
+  period: CounterPeriodSchema.default("patch"),
+  force: z.boolean().optional(),
+});
+export type CounterRequest = z.infer<typeof CounterRequestSchema>;
+
+export const COUNTER_FAILURES = ["disabled", "invalid", "timeout", "http", "intercept-unavailable", "superseded", "too-large", "no-script", "bad-json", "bad-shape", "header-mismatch"] as const;
+export type CounterFailure = (typeof COUNTER_FAILURES)[number];
+export type CounterResult = { ok: true; table: CounterTable } | { ok: false; reason: CounterFailure };
+export const CounterResultSchema = z.union([
+  z.strictObject({ ok: z.literal(true), table: CounterTableSchema }),
+  z.strictObject({ ok: z.literal(false), reason: z.enum(COUNTER_FAILURES) }),
+]);
+
+export interface CountersApi {
+  /** One enemy's table (all lanes). Main opens the enemy's build page in a hidden view and reads what that view received (no direct fetch); cached 30 min. */
+  get(req: CounterRequest): Promise<CounterResult>;
+  /** Setting counterPicks. While false main refuses `get` and holds no hidden view. */
+  setEnabled(enabled: boolean): void;
+}

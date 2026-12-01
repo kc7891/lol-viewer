@@ -8,6 +8,9 @@ import { createServer, type Server } from "node:https";
 import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { CHAMPIONS, getChampionBySlug } from "../packages/core/src/index.ts";
+import { enemyStateHtml, type EnemyRowSpec } from "../packages/core/src/counters/test-helpers.ts";
+import { LANES, LaneSchema, type Lane } from "../packages/protocol/src/index.ts";
 import { AD_FRAME_HTML, qData, stateHtml, withAdFrame, withoutState } from "../packages/core/src/runes/test-helpers.ts";
 
 const tls = (name: string) => readFileSync(fileURLToPath(new URL(`./fixtures/tls/${name}`, import.meta.url)));
@@ -23,11 +26,52 @@ export type LolalyticsServer = {
   pages: { aatrox: () => string; darius: () => string };
   /** How many times each path was requested (without the query). */
   hits: Map<string, number>;
+  /** Every enemy build page that was requested (any slug but aatrox / darius), as `/lol/<slug>/build/?<query>` in order (M-048). */
+  counterHits: string[];
+  /** Every counters page (the old `/counters/` path) that was requested: the app must never ask for one (M-048). */
+  oldCounterHits: string[];
+  /** Slugs whose enemy build page answers 503 (M-048). */
+  counterFail: Set<string>;
+  /** Slugs whose page of THIS PATCH (no `patch=7`) has only a few games, as right after a new patch (design 12). */
+  counterThin: Set<string>;
   close(): Promise<void>;
 };
 
+/** Enemies and allies the E2E uses: never offered as counters, so never picked as a lane's synthetic best counter. */
+const E2E_PEOPLE = new Set(["aatrox", "ahri", "zed", "jinx", "darius", "ashe"]);
+/** The best counter of each lane in the synthetic data: a champion that plays that lane (lane suitability 5) and is none of the E2E's enemies. */
+export const LANE_COUNTER: Record<Lane, number> = Object.fromEntries(
+  LANES.map((lane) => [lane, CHAMPIONS.find((c) => c.lanes[lane] >= 5 && !E2E_PEOPLE.has(c.slug))!.id]),
+) as Record<Lane, number>;
+/** Few rows with 100 games each: a page of a patch that is only a few hours old (under 20,000 games in all). */
+const THIN_ROWS_PER_LANE = 30;
+
+/**
+ * The synthetic `enemy` rows of an enemy build page (M-048): `wr` is the PAGE champion's win rate against the row's champion.
+ * Only champions that play the lane (suitability >= 1) have a row, each with at least 100 games. LANE_COUNTER[lane] beats every
+ * page champion (wr 36 = it wins 64); the rest follow from a fixed formula. `thin`: a new patch's few games.
+ */
+function enemyRows(pageId: number, thin: boolean): Partial<Record<Lane, EnemyRowSpec[]>> {
+  const rows: Partial<Record<Lane, EnemyRowSpec[]>> = {};
+  LANES.forEach((lane, li) => {
+    const list = CHAMPIONS.filter((c) => c.id !== pageId && c.lanes[lane] >= 1)
+      .sort((x, y) => Number(y.id === LANE_COUNTER[lane]) - Number(x.id === LANE_COUNTER[lane]))
+      .map((c) => ({
+        id: c.id,
+        wr: c.id === LANE_COUNTER[lane] ? 36 : 100 - (44 + ((c.id * 7 + pageId + li * 3) % 16)),
+        n: thin ? 100 : c.id === LANE_COUNTER[lane] ? 500 : 120 + ((c.id * 13) % 300),
+      }));
+    rows[lane] = thin ? list.slice(0, THIN_ROWS_PER_LANE) : list;
+  });
+  return rows;
+}
+
 export async function startLolalyticsServer(): Promise<LolalyticsServer> {
   const hits = new Map<string, number>();
+  const counterHits: string[] = [];
+  const oldCounterHits: string[] = [];
+  const counterFail = new Set<string>();
+  const counterThin = new Set<string>();
   const pages = {
     /** With an ad iframe that reloads itself every second: it must not move the Runes row. */
     aatrox: () => withAdFrame(stateHtml()),
@@ -49,6 +93,23 @@ export async function startLolalyticsServer(): Promise<LolalyticsServer> {
       const lane = u.searchParams.get("lane") ?? "jungle";
       return send("application/json", qData({ lane, mutate: (o) => void (o[Number.parseInt("k", 36)] = 12) }));
     }
+    if (/^\/lol\/[a-z0-9]+\/counters\/$/.test(u.pathname)) {
+      oldCounterHits.push(u.pathname + u.search);
+      return send("text/plain", "not found", 404);
+    }
+    // Any other champion's build page: the enemy build page of the Counter picks hidden view (and of a viewer opened for it).
+    const enemy = /^\/lol\/([a-z0-9]+)\/build\/$/.exec(u.pathname);
+    if (enemy) {
+      counterHits.push(u.pathname + u.search);
+      const champion = getChampionBySlug(enemy[1]!);
+      const lane = LaneSchema.safeParse(u.searchParams.get("lane"));
+      if (counterFail.has(enemy[1]!)) return send("text/html; charset=utf-8", "unavailable", 503);
+      if (!champion || !lane.success) return send("text/plain", "not found", 404);
+      const patch = u.searchParams.get("patch");
+      if (patch !== null && patch !== "7") return send("text/plain", "not found", 404);
+      const thin = patch === null && counterThin.has(enemy[1]!);
+      return send("text/html; charset=utf-8", enemyStateHtml({ championId: champion.id, lane: lane.data, rows: enemyRows(champion.id, thin), patch: patch === "7" ? "7" : "16.23" }));
+    }
     return send("text/plain", "not found", 404);
   });
   await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
@@ -56,6 +117,10 @@ export async function startLolalyticsServer(): Promise<LolalyticsServer> {
     port: (srv.address() as { port: number }).port,
     pages,
     hits,
+    counterHits,
+    oldCounterHits,
+    counterFail,
+    counterThin,
     close: () => new Promise((r) => srv.close(() => r())),
   };
 }

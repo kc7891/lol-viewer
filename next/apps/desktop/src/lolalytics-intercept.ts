@@ -8,7 +8,7 @@
  * is core's classifyPaused. Parsing happens elsewhere (the monitor), after the page went on.
  */
 import { Buffer } from "node:buffer";
-import { classifyPaused, type PausedInfo } from "@lol-viewer/core";
+import { classifyPaused, type PausedInfo, type PausedScope } from "@lol-viewer/core";
 import { log } from "./log.ts";
 
 /** The whole CDP surface this app uses on a page. */
@@ -23,15 +23,27 @@ export const INTERCEPT_PATTERNS = [
   { urlPattern: "https://www.lolalytics.com/lol/*/build/q-data.json*", requestStage: "Response" },
 ] as const;
 
+/**
+ * What the hidden Counter picks view gets (M-048): only the main-frame build-page Document, at the response stage (its body goes
+ * to the counters parser, never to rune parsing). No q-data.json (the page is opened as a whole; no JSON is asked for).
+ */
+export const COUNTERS_PATTERNS = [
+  { urlPattern: "https://lolalytics.com/lol/*/build/*", resourceType: "Document", requestStage: "Response" },
+  { urlPattern: "https://www.lolalytics.com/lol/*/build/*", resourceType: "Document", requestStage: "Response" },
+] as const;
+
 const ATTACH_TIMEOUT_MS = 1000;
 const BODY_TIMEOUT_MS = 5000;
 
 export type OnBody = (viewId: string, kind: "document" | "q-data", pageUrl: string, body: Promise<string | null>) => void;
+/** The body of the enemy build-page document a hidden Counter picks view received (M-048). */
+export type OnCounters = (viewId: string, pageUrl: string, body: Promise<string | null>) => void;
 export type OnStatus = (viewId: string, pageUrl: string, http: number) => void;
 export type OnLost = (viewId: string, reason: string) => void;
 
 type ViewState = {
   wc: Electron.WebContents;
+  scope: PausedScope;
   mainFrameId: string;
   /** Reads of response bodies in progress: the debugger is not detached (and Fetch not disabled) before they settle. */
   reads: Set<Promise<void>>;
@@ -61,8 +73,10 @@ export class LolalyticsInterceptor {
   #onBody: OnBody;
   #onStatus: OnStatus;
   #onLost: OnLost;
+  #onCounters: OnCounters;
 
-  constructor(onBody: OnBody, onStatus: OnStatus, onLost: OnLost) {
+  constructor(onBody: OnBody, onStatus: OnStatus, onLost: OnLost, onCounters: OnCounters = () => {}) {
+    this.#onCounters = onCounters;
     this.#onBody = onBody;
     this.#onStatus = onStatus;
     this.#onLost = onLost;
@@ -77,21 +91,25 @@ export class LolalyticsInterceptor {
     return this.#views.has(viewId);
   }
 
-  /** Attach and enable the Fetch patterns (once per view; gives up after 1 s). false: not available (logged once per view). */
-  ensure(viewId: string, wc: Electron.WebContents): Promise<boolean> {
+  /**
+   * Attach and enable the Fetch patterns (once per view; gives up after 1 s). false: not available (logged once per view).
+   * `scope` is fixed per view: "build" (a normal view: the build page and its q-data.json) or "counters" (the hidden Counter
+   * picks view: only the main-frame build-page document, read for counters).
+   */
+  ensure(viewId: string, wc: Electron.WebContents, scope: PausedScope = "build"): Promise<boolean> {
     if (this.#disposed) return Promise.resolve(false);
     if (this.#views.has(viewId)) return Promise.resolve(true);
     const running = this.#pending.get(viewId);
     if (running) return running;
     const p = (async () => {
       await this.#releasing.get(viewId);
-      return this.#attach(viewId, wc);
+      return this.#attach(viewId, wc, scope);
     })().finally(() => this.#pending.delete(viewId));
     this.#pending.set(viewId, p);
     return p;
   }
 
-  async #attach(viewId: string, wc: Electron.WebContents): Promise<boolean> {
+  async #attach(viewId: string, wc: Electron.WebContents, scope: PausedScope): Promise<boolean> {
     if (wc.isDestroyed()) return false;
     const gen = this.#gen.get(viewId) ?? 0;
     const cancelled = () => this.#disposed || (this.#gen.get(viewId) ?? 0) !== gen || wc.isDestroyed();
@@ -113,10 +131,11 @@ export class LolalyticsInterceptor {
       if (cancelled()) return undo(), false;
       const mainFrameId = String(info?.targetInfo?.targetId ?? "");
       if (!mainFrameId) throw new Error("no target");
-      await withTimeout(this.#send(wc, "Fetch.enable", { patterns: INTERCEPT_PATTERNS }), ATTACH_TIMEOUT_MS);
+      await withTimeout(this.#send(wc, "Fetch.enable", { patterns: scope === "counters" ? COUNTERS_PATTERNS : INTERCEPT_PATTERNS }), ATTACH_TIMEOUT_MS);
       if (cancelled()) return undo(), false; // the setting was turned off (or the view released) while attaching
       const state: ViewState = {
         wc,
+        scope,
         mainFrameId,
         reads: new Set(),
         onMessage: (_e, method, params) => {
@@ -185,7 +204,7 @@ export class LolalyticsInterceptor {
       ...(Array.isArray(p.responseHeaders) ? { headers: p.responseHeaders as { name: string; value: string }[] } : {}),
       ...(typeof p.responseErrorReason === "string" ? { errorReason: p.responseErrorReason } : {}),
     };
-    const a = classifyPaused(info, state.mainFrameId);
+    const a = classifyPaused(info, state.mainFrameId, state.scope);
     if (a.action !== "read") {
       this.stats.continued++;
       void cont();
@@ -214,6 +233,8 @@ export class LolalyticsInterceptor {
     });
     state.reads.add(settled);
     void settled.finally(() => state.reads.delete(settled));
-    this.#onBody(viewId, a.kind, a.pageUrl, withTimeout(read, BODY_TIMEOUT_MS).catch(() => null));
+    const body = withTimeout(read, BODY_TIMEOUT_MS).catch(() => null);
+    if (a.kind === "counters") this.#onCounters(viewId, a.pageUrl, body);
+    else this.#onBody(viewId, a.kind, a.pageUrl, body);
   }
 }

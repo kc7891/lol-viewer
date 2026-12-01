@@ -2870,3 +2870,344 @@ code {
 .roster-edit input {
   font: inherit;
 }
+
+/* ── Counter picks (M-048) ───────────────────────────────────────────── */
+:root {
+  --fav: #ffc83d; /* a favorite pick's frame: gold, readable on the dark panels */
+  --fav-glow: rgba(255, 200, 61, 0.55);
+}
+.counter-picks .section-head h2 {
+  gap: 0.5rem;
+}
+.cp-spinner {
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: cp-spin 0.8s linear infinite;
+}
+@keyframes cp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.counter-picks .head-actions {
+  align-items: center;
+  gap: 0.3rem;
+}
+.cp-fav-hint {
+  margin-top: 0.4rem;
+  font-size: 0.7rem;
+}
+.cp-enemy {
+  position: relative;
+  display: inline-flex;
+  border-radius: var(--radius-s);
+  box-shadow: 0 0 0 1px var(--enemy);
+}
+.cp-enemy[data-status="failed"] .champ-icon,
+.cp-enemy[data-status="loading"] .champ-icon {
+  opacity: 0.4;
+}
+.cp-enemy-btn {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.cp-enemy-btn:hover .champ-icon {
+  opacity: 0.7;
+}
+.cp-mini-spin {
+  position: absolute;
+  inset: 5px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: cp-spin 0.8s linear infinite;
+}
+.cp-period {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.cp-period-btn {
+  height: 1.4rem;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
+  color: var(--text-2);
+  background: var(--bg-3);
+  border: 0;
+  cursor: pointer;
+}
+.cp-period-btn + .cp-period-btn {
+  border-left: 1px solid var(--line-strong);
+}
+.cp-period-btn:hover {
+  background: var(--bg-4);
+}
+.cp-period-btn[aria-pressed="true"] {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-3));
+  font-weight: 600;
+}
+.cp-thin {
+  margin: 0 0 0.3rem;
+  padding: 0 0.2rem;
+  font-size: 0.68rem;
+  /* Short enough for one line at 240px with common fonts; wraps (never clipped) where a font is wider (it was cut off on CI). */
+  overflow-wrap: anywhere;
+}
+.cp-warn {
+  position: absolute;
+  right: -0.2rem;
+  bottom: -0.2rem;
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--bg-1);
+  color: var(--warn);
+}
+.cp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.cp-row {
+  --cp-bg: var(--bg-1);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.2rem 0.3rem 0.2rem 0.2rem;
+  border-radius: var(--radius);
+}
+.cp-row[data-mine] {
+  --cp-bg: color-mix(in srgb, var(--accent) 12%, var(--bg-1));
+  background: var(--cp-bg);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.cp-lane-label {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 1.9rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+.cp-row[data-mine] .cp-lane-label {
+  color: var(--accent);
+}
+.cp-lane-label .you {
+  font-size: 0.5rem;
+  padding: 0 0.2rem;
+}
+.cp-enemy {
+  flex: none;
+}
+.cp-enemy-none {
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  box-shadow: 0 0 0 1px var(--line-strong);
+  color: var(--text-3);
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.cp-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 2.9rem;
+}
+.cp-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
+.cp-strip-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.cp-strip-wrap::before,
+.cp-strip-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.4rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 1;
+}
+.cp-strip-wrap::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--cp-bg, var(--bg-1)), transparent);
+}
+.cp-strip-wrap::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--cp-bg, var(--bg-1)), transparent);
+}
+.cp-strip-wrap[data-left]::before,
+.cp-strip-wrap[data-right]::after {
+  opacity: 1;
+}
+.cp-strip {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  /* No standard scrollbar-width / scrollbar-color here: in Chromium 121+ they override the ::-webkit-scrollbar rules below and
+     bring back the native bar with arrow buttons (it showed in Electron under every row). */
+  padding-bottom: 0.15rem;
+}
+.cp-strip::-webkit-scrollbar {
+  height: 4px;
+}
+.cp-strip::-webkit-scrollbar-button {
+  display: none;
+}
+.cp-strip::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 3px;
+}
+.cp-retry {
+  padding: 0.1rem;
+}
+.cp-icon {
+  position: relative;
+  flex: none;
+  width: 2.15rem;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.15rem 0 0.1rem;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+}
+.cp-icon:hover {
+  background: var(--bg-3);
+}
+.cp-icon .champ-icon {
+  border-radius: var(--radius-s);
+}
+.cp-icon[data-fav] .champ-icon {
+  box-shadow: 0 0 0 2px var(--fav), 0 0 8px 1px var(--fav-glow);
+}
+.cp-star {
+  position: absolute;
+  top: 0;
+  right: 0.12rem;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--fav);
+  color: #3b2a00;
+  box-shadow: 0 0 0 1px var(--bg-1);
+}
+.cp-score {
+  font-size: 0.62rem;
+  line-height: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.cp-icon[data-fav] .cp-score {
+  color: var(--fav);
+  font-weight: 700;
+}
+.cp-skeletons {
+  overflow: hidden;
+}
+.cp-skeleton {
+  flex: none;
+  width: 2.15rem;
+  height: 2.7rem;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--bg-2), var(--bg-3), var(--bg-2));
+  background-size: 200% 100%;
+  animation: cp-shimmer 1.2s linear infinite;
+}
+@keyframes cp-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.cp-divider {
+  flex: none;
+  align-self: stretch;
+  width: 0;
+  margin: 0 0.15rem;
+  border-left: 1px dashed var(--fav);
+  opacity: 0.7;
+}
+.cp-error {
+  color: var(--warn);
+}
+/* Settings > Counter picks */
+.fav-lane {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+.fav-lane-name {
+  flex: none;
+  width: 4.2rem;
+  font-weight: 600;
+}
+.fav-list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.fav-chip {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+}
+.fav-chip .champ-icon {
+  border-radius: var(--radius-s);
+  box-shadow: 0 0 0 2px var(--fav);
+}
+.fav-chip .fav-x {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  display: none;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+.fav-chip:hover .fav-x,
+.fav-chip:focus-visible .fav-x {
+  display: inline-flex;
+}
+.fav-add {
+  position: relative;
+}
+.fav-add .combo-list {
+  min-width: 14rem;
+}

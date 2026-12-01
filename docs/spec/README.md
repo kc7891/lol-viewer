@@ -17,6 +17,7 @@ LoL Viewer の仕様を、このディレクトリでまとめて管理する。
 | [teams-ui-v2-design.md](./teams-ui-v2-design.md) | Teams タブの UI の見直し（Match / People、行の中のレーンのチップ、ランクの札）と、人ごとの好みの JSON の書き出し / 読み込み。決定 M-040 | 実装済み（2026-11-27）。差異は末尾の実装メモ |
 | [lcu-probe-design.md](./lcu-probe-design.md) | LCU の確認（Settings → LCU check）。チーム分けで使う LCU の API が本物のクライアントで読めるかを調べる確認用の機能の設計。決定 M-039 | 実装したら new-app-spec.md に反映する |
 | [rune-import-design.md](./rune-import-design.md) | ルーンとサモナースペルの自動セット（LoLalytics のビルドページから League Client へ、設定 `runeImport`）の調査と設計。LCU への初めての書き込み（3 つだけ、試合中は送らない）、押せない理由の事前の検出（出来事で読み直す、ポーリングなし）。決定 M-044。**実装済み（2026-11-28）。実機は未確認** | 実装済み。仕様の実際は new-app-spec.md §2.2・§3.9。差異は末尾の実装メモと M-044 に書いた |
+| [counter-picks-design.md](./counter-picks-design.md) | 得意ピックの登録と、敵のピックへのカウンター候補（LoLalytics の counters ページを裏のビューで開いて読む、予想レーンごと）のサイドバー表示の設計。決定 M-048 | 実装済み（差異は末尾の実装メモ） |
 | [riot-developer-policies.md](./riot-developer-policies.md) | Riot の開発者ポリシーのうち、このアプリに関係する部分の解釈メモ（何が禁止で何が OK か、未対応の義務）。原文は載せず、リンクだけ | Riot のページが変わったら、持ち主がブラウザで原文を確かめて書き直す（自動取得は 403） |
 | [progress.md](./progress.md) | 新版への移植の進み具合（インベントリのチェックリストとの対応） | 作業のたびに更新する |
 

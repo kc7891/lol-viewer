@@ -28,7 +28,7 @@ describe("parseSettings", () => {
   });
 
   it("keeps good values", () => {
-    const s = { urls: { ...DEFAULT_URL_TEMPLATES, build: "https://x.test/{name}" }, uiSize: "large", qrButton: false, sidebarWidth: 400, inGameOverlay: true, overlayPosition: { horizontal: "right", vertical: "top" }, runeImport: true, teamPlayers: {}, teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null }, teamRosters: [], teamMatchups: [] };
+    const s = { urls: { ...DEFAULT_URL_TEMPLATES, build: "https://x.test/{name}" }, uiSize: "large", qrButton: false, sidebarWidth: 400, inGameOverlay: true, overlayPosition: { horizontal: "right", vertical: "top" }, runeImport: true, counterPicks: false, favoritePicks: { top: [266], jungle: [], middle: [103, 9], bottom: [], support: [] }, teamPlayers: {}, teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null }, teamRosters: [], teamMatchups: [] };
     expect(parseSettings(s)).toEqual(s);
   });
 
@@ -50,6 +50,8 @@ describe("parseSettings", () => {
       inGameOverlay: false,
       overlayPosition: { horizontal: "left", vertical: "top" },
       runeImport: false,
+      counterPicks: true,
+      favoritePicks: { top: [], jungle: [], middle: [], bottom: [], support: [] },
       teamPlayers: {},
       teams: { discordWithRank: true, discordWithTag: false, lastGroupId: null },
       teamRosters: [],

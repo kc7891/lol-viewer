@@ -27,6 +27,8 @@ for (const story of stories) {
     await page.goto(`/iframe.html?id=${story.id}&viewMode=story`);
     await page.locator("#storybook-root > *").first().waitFor();
     await page.waitForLoadState("networkidle");
+    // Counter picks stories that load tables from the mock bridge: wait for the lists (the spinner goes away).
+    if (/^components-counterpicks--(results|results-narrow|results-wide|no-favorites|two-enemies|one-enemy-failed)$/.test(story.id)) await page.locator(".counter-picks:not([data-loading])").waitFor();
     await page.screenshot({ path: `${shotDir}${story.id}.png`, fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -1617,4 +1619,200 @@ test("Settings: Rune import is off by default, says what it does, and the switch
   await expect(sw).toBeChecked();
   await open(page, "components-settingscards--rune-import-on");
   await expect(page.getByRole("switch", { name: "Show a Runes button on LoLalytics build pages" })).toBeChecked();
+});
+
+test("Counter picks: five lane rows, my lane emphasized (YOU), favorites framed per lane; right-click toggles the row's lane favorite", async ({ page }) => {
+  await open(page, "screens-app--champ-select-counter-picks");
+  const section = page.getByRole("region", { name: "Counter", exact: true });
+  const rows = section.getByTestId("cp-row");
+  await expect(rows).toHaveCount(5);
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
+  expect(await section.locator(".cp-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-lane")))).toEqual(["top", "jungle", "middle", "bottom", "support"]);
+  expect(await section.locator(".cp-row .cp-lane-label").allTextContents()).toEqual(["TOP", "JG", "MIDYOU", "BOT", "SUP"]);
+  await expect(section.locator(".cp-row[data-mine]")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-mine]")).toHaveAttribute("data-lane", "middle");
+  await expect(section.locator(".cp-row .you")).toHaveCount(1);
+  await expect(section.locator(".cp-row .cp-enemy")).toHaveCount(5); // every lane has an enemy in this scene
+  await expect(section.getByTestId("cp-vs")).toHaveCount(0); // no VS strip
+  await expect(section.locator(".cp-vs-chip")).toHaveCount(0);
+  await expect(section.getByRole("heading", { name: "Counter", exact: true })).toBeVisible();
+  // The emphasized row has a different background from the others.
+  const bg = (sel: string) => section.locator(sel).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg(".cp-row[data-lane='middle']")).not.toBe(await bg(".cp-row[data-lane='top']"));
+  // Every row is one strip of at most 15 counters (+ that lane's favorites that did not make it, after the divider).
+  for (const lane of ["top", "jungle", "middle", "bottom", "support"]) {
+    // Only champions that play the lane are offered, and Bot has few of them (about 23): fewer than 15 there is expected.
+    const n = await section.locator(`.cp-row[data-lane="${lane}"] .cp-strip .cp-icon`).count();
+    expect(n, lane).toBeGreaterThanOrEqual(lane === "bottom" || lane === "support" ? 8 : 15);
+    expect(n, lane).toBeLessThanOrEqual(18);
+  }
+  await expect(section.locator(".cp-row[data-lane='middle'] .cp-divider")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-lane='jungle'] .cp-divider")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-lane='top'] .cp-divider")).toHaveCount(0);
+  await expect(section.locator(".cp-row[data-lane='top'] .cp-icon[data-fav]")).toHaveCount(0); // no Top favorites
+  await expect(section.locator(".cp-row[data-lane='middle'] .cp-icon[data-fav]")).toHaveCount(3);
+  await expect(section.locator(".cp-yours")).toHaveCount(0);
+  await expect(section.getByLabel("Lane for counter picks")).toHaveCount(0); // my lane is the prediction only
+  await expect(section.getByRole("button", { name: "Patch", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(section.getByRole("button", { name: "7d", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await section.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shotDir}counter-picks-in-sidebar.png` });
+  // The sidebar section fits in the 1280x800 window next to Cooldowns.
+  const box = await section.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+  // The favorite's frame is a gold ring around the icon.
+  const ring = await section.locator(".cp-icon[data-fav] .champ-icon").first().evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(ring).toContain("rgb(255, 200, 61)");
+  await expect(section.locator(".cp-icon[data-fav] .cp-star").first()).toBeVisible();
+  // Right-click in the Top row: that lane's favorite (the frame shows in Top only), again: remove.
+  const target = section.locator(".cp-row[data-lane='top'] .cp-icon:not([data-fav])").first();
+  const id = await target.getAttribute("data-cp-id");
+  await target.click({ button: "right" });
+  await expect(section.locator(`.cp-row[data-lane='top'] .cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(1);
+  await expect(section.locator(`.cp-row[data-lane='middle'] .cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
+  await section.locator(`.cp-row[data-lane='top'] .cp-icon[data-cp-id="${id}"]`).click({ button: "right" });
+  await expect(section.locator(`.cp-icon[data-cp-id="${id}"][data-fav]`)).toHaveCount(0);
+});
+
+test("Counter picks: a strip scrolls sideways and a click opens a Build viewer in the row's lane against the row's enemy", async ({ page }) => {
+  await open(page, "screens-app--champ-select-counter-picks");
+  const section = page.getByRole("region", { name: "Counter", exact: true });
+  const row = section.locator(".cp-row[data-lane='jungle']");
+  const strip = row.getByTestId("cp-strip");
+  const dims = await strip.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  expect(dims.sw).toBeGreaterThan(dims.cw);
+  // The vertical wheel moves the strip, and the left edge then fades.
+  await expect(row.locator(".cp-strip-wrap[data-right]")).toHaveCount(1);
+  await strip.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(row.locator(".cp-strip-wrap[data-left]")).toHaveCount(1);
+  // A click on an icon at the end of the strip (after scrolling): a Build viewer in Jungle, the Jungle enemy as the opponent (even though I am Mid).
+  const enemy = (await row.locator(".cp-enemy").getAttribute("title"))!.split(" — ")[0]!;
+  const last = strip.locator(".cp-icon").last();
+  await last.scrollIntoViewIfNeeded();
+  const viewers = page.locator(".viewer-pane");
+  const before = await viewers.count();
+  await last.click();
+  await expect(viewers).toHaveCount(before + 1);
+  await expect(viewers.last().getByRole("button", { name: "Opponent", exact: true })).toContainText(enemy);
+  await expect(viewers.last().getByRole("button", { name: "Lane", exact: true })).toContainText("Jungle");
+});
+
+test("Counter picks: the period toggle asks for the other period; going back uses what is held; Refresh asks again", async ({ page }) => {
+  await open(page, "components-counterpicks--results");
+  const section = page.getByRole("region", { name: "Counter", exact: true });
+  await expect(section.locator(".cp-row .cp-icon").first()).toBeVisible();
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
+  const calls = () => page.evaluate(() => (window as unknown as { __cpCalls: { period: string }[] }).__cpCalls.map((c) => c.period));
+  expect(await calls()).toEqual(Array(5).fill("patch"));
+  await section.getByRole("button", { name: "7d", exact: true }).click();
+  await expect(section.getByRole("button", { name: "7d", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(calls).toEqual([...Array(5).fill("patch"), ...Array(5).fill("7d")]);
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
+  await expect(section.getByTestId("cp-thin")).toHaveCount(0); // chosen by hand: no note
+  await section.getByRole("button", { name: "Patch", exact: true }).click();
+  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(5);
+  expect((await calls()).length).toBe(10); // nothing asked again
+  await section.getByRole("button", { name: "Refresh counter picks" }).click();
+  await expect.poll(async () => (await calls()).length).toBe(15);
+});
+
+test("Counter picks: thin Patch data switches to 7d by itself with a note; a manual choice sticks; a new match starts on Patch again", async ({ page }) => {
+  await open(page, "components-counterpicks--new-match-resets");
+  const section = page.getByRole("region", { name: "Counter", exact: true });
+  const patchBtn = section.getByRole("button", { name: "Patch", exact: true });
+  const sevenBtn = section.getByRole("button", { name: "7d", exact: true });
+  const calls = () => page.evaluate(() => (window as unknown as { __cpCalls: { period: string }[] }).__cpCalls.map((c) => c.period));
+  // Automatic: the 5 Patch pages are thin, so the 7d pages follow and the note shows.
+  await expect(sevenBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(section.getByTestId("cp-thin")).toHaveText("New patch, few games: showing 7d.");
+  await expect.poll(calls).toEqual([...Array(5).fill("patch"), ...Array(5).fill("7d")]);
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
+  await expect(section.locator(".cp-row[data-state='ok']")).toHaveCount(5);
+  // Manual Patch wins: still thin, but no switching and no note.
+  await patchBtn.click();
+  await expect(patchBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(section.getByTestId("cp-thin")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(patchBtn).toHaveAttribute("aria-pressed", "true");
+  expect((await calls()).length).toBe(10);
+  // The match ends (no enemies) and a new one starts (a new matchSeq): automatic again, so it switches to 7d by itself.
+  await page.getByRole("button", { name: "End match" }).click();
+  await expect(section).toHaveCount(0); // no enemies: no section
+  await page.getByRole("button", { name: "New match" }).click();
+  await expect(sevenBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(section.getByTestId("cp-thin")).toBeVisible();
+});
+
+test("Counter picks: the thin-data note is short and never cut off at 240px and 300px, and the header stays one line", async ({ page }) => {
+  for (const [id, w] of [["auto-switched-narrow", 240], ["auto-switched", 300]] as const) {
+    await open(page, `components-counterpicks--${id}`);
+    const section = page.getByRole("region", { name: "Counter", exact: true });
+    await expect(section.getByTestId("cp-thin")).toBeVisible();
+    await page.locator(".counter-picks:not([data-loading])").waitFor();
+    const head = await section.locator(".section-head").boundingBox();
+    expect(head!.height, `${w}px header`).toBeLessThan(40);
+    const note = await section.getByTestId("cp-thin").boundingBox();
+    // One line where the font allows; never more than two, and never clipped (fonts differ between machines: CI's is wider).
+    expect(note!.height, `${w}px note`).toBeLessThan(36);
+    expect(await section.getByTestId("cp-thin").evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis"), `${w}px note is not cut off`).toBe(true);
+    await page.screenshot({ path: `${shotDir}counter-picks-thin-${w}.png` });
+  }
+});
+
+test("Counter picks: a failed enemy's icon in its row is dimmed with a warning and retries on its own; the rows stay", async ({ page }) => {
+  await open(page, "components-counterpicks--one-enemy-failed");
+  const section = page.getByRole("region", { name: "Counter", exact: true });
+  await expect(section.locator(".cp-row .cp-enemy[data-status='failed']")).toHaveCount(1);
+  await expect(section.locator(".cp-row .cp-enemy[data-status='failed'] .cp-warn")).toHaveCount(1);
+  await expect(section.locator(".cp-row[data-lane='middle'] .cp-enemy[data-status='failed']")).toHaveCount(1);
+  await expect(section.getByTestId("cp-row")).toHaveCount(5);
+  await expect(section.getByText("Could not load LoLalytics counters.")).toHaveCount(0);
+  await expect(section.locator(".cp-row .cp-icon").first()).toBeVisible();
+  const retry = section.getByRole("button", { name: "Could not load counters for Zed. Click to retry." });
+  await expect(retry).toBeVisible();
+  await expect(retry).toHaveAttribute("title", "Could not load counters for Zed. Click to retry.");
+});
+
+test("Counter picks: loading, one enemy loading, all failed, two enemies, no lane, and narrow / wide sidebars", async ({ page }) => {
+  await open(page, "components-counterpicks--loading");
+  await expect(page.locator(".cp-row[data-state='loading'] .cp-skeleton")).toHaveCount(30);
+  await open(page, "components-counterpicks--one-enemy-loading");
+  await expect(page.locator(".cp-row .cp-enemy[data-status='loading']")).toHaveCount(1);
+  await expect(page.locator(".cp-row .cp-skeleton")).toHaveCount(0);
+  await expect(page.locator(".cp-row .cp-icon").first()).toBeVisible();
+  await open(page, "components-counterpicks--one-enemy-failed-model");
+  await expect(page.locator(".cp-row .cp-enemy[data-status='failed']")).toHaveCount(1);
+  await open(page, "components-counterpicks--all-failed");
+  await expect(page.getByText("Could not load LoLalytics counters.")).toBeVisible();
+  await expect(page.getByTestId("cp-row")).toHaveCount(0);
+  await open(page, "components-counterpicks--two-enemies");
+  await expect(page.getByTestId("cp-row")).toHaveCount(5);
+  await expect(page.locator(".cp-enemy-none")).toHaveCount(3);
+  await expect(page.locator(".cp-row .cp-enemy[data-enemy]")).toHaveCount(2);
+  for (const id of ["results-narrow", "results", "results-wide"]) {
+    await open(page, `components-counterpicks--${id}`);
+    await expect(page.getByTestId("cp-row")).toHaveCount(5);
+    for (const strip of await page.getByTestId("cp-strip").all()) {
+      const h = await strip.evaluate((el) => el.getBoundingClientRect().height);
+      expect(h).toBeLessThan(60); // never wraps to a second line
+    }
+  }
+  await open(page, "components-counterpicks--no-lane");
+  await expect(page.getByTestId("cp-row")).toHaveCount(5);
+  await expect(page.locator(".cp-row[data-mine]")).toHaveCount(0);
+  await expect(page.getByText("Lane?")).toHaveCount(0);
+});
+
+test("Settings: favorite picks are added by search and removed with a click, and the switch is on by default", async ({ page }) => {
+  await open(page, "screens-app--settings");
+  const card = page.getByRole("region", { name: "Counter picks" });
+  await expect(card.getByRole("switch")).toBeChecked();
+  await card.getByRole("button", { name: "Add a Mid favorite pick" }).click();
+  await card.getByLabel("Add a Mid favorite pick").fill("ahri");
+  await card.getByRole("option").first().click();
+  await expect(card.locator('.fav-lane[data-lane="middle"] .fav-chip')).toHaveCount(1);
+  await card.getByRole("button", { name: "Remove Ahri from Mid" }).click();
+  await expect(card.locator('.fav-lane[data-lane="middle"] .fav-chip')).toHaveCount(0);
 });
