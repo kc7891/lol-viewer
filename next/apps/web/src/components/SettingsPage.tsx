@@ -401,8 +401,8 @@ export function CounterPicksCard({ notify }: { notify: (text: string, kind?: Toa
             Show counter picks in the sidebar
           </label>
           <span className="hint" id="counter-picks-switch-desc">
-            Lists the champions that win most against the enemies in the matchup, for the lane you are predicted to play, and frames your favorite picks. LoLalytics
-            counters pages are opened in a hidden window, one at a time, and only while there are enemies to look up. Off: nothing is opened.
+            For every lane, lists the champions that do best against the enemies in the matchup, and frames your favorite picks. Each enemy&apos;s LoLalytics
+            build page is opened in a hidden window, one at a time, and only while there are enemies to look up. Off: nothing is opened.
           </span>
           {!desktop && <span className="hint flag-note">Available in the desktop app.</span>}
         </div>
