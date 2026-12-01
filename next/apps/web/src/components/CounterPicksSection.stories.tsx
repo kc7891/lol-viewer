@@ -109,7 +109,10 @@ export const SevenDaysByHand: Story = { render: () => view(counterModel(scene, "
 /** The same section, with a button that ends the match (the seen enemies are gone) and one that starts a new one with the same enemies: each match starts on Patch, automatic. */
 const NewMatch = () => {
   const [over, setOver] = useState(false);
-  const ws = over ? { ...scene.ws, seenEnemies: [], rows: scene.ws.rows.map((r) => ({ ...r, enemy: null })) } : scene.ws;
+  // How many matches have started since the first: a new match has a new matchSeq, as the client reports it.
+  const [matches, setMatches] = useState(0);
+  const last = scene.ws.last ? { ...scene.ws.last, matchSeq: scene.ws.last.matchSeq + matches } : null;
+  const ws = over ? { ...scene.ws, last, seenEnemies: [], rows: scene.ws.rows.map((r) => ({ ...r, enemy: null })) } : { ...scene.ws, last };
   const counters = useMemo(() => {
     const calls: CounterRequest[] = [];
     (window as unknown as { __cpCalls: CounterRequest[] }).__cpCalls = calls;
@@ -118,7 +121,13 @@ const NewMatch = () => {
   return (
     <Harness match={scene.match} bridgeOptions={{ counters }} height="auto" width={300}>
       <Frame>
-        <button type="button" onClick={() => setOver((o) => !o)}>
+        <button
+          type="button"
+          onClick={() => {
+            if (over) setMatches((n) => n + 1); // "New match"
+            setOver((o) => !o);
+          }}
+        >
           {over ? "New match" : "End match"}
         </button>
         <CounterPicksSection ws={ws} onOpen={() => {}} notify={() => {}} />

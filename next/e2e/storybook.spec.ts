@@ -1737,7 +1737,7 @@ test("Counter picks: thin Patch data switches to 7d by itself with a note; a man
   await page.waitForTimeout(500);
   await expect(patchBtn).toHaveAttribute("aria-pressed", "true");
   expect((await calls()).length).toBe(10);
-  // The match ends (the seen enemies are gone) and a new one starts: automatic again, so it switches to 7d by itself.
+  // The match ends (no enemies) and a new one starts (a new matchSeq): automatic again, so it switches to 7d by itself.
   await page.getByRole("button", { name: "End match" }).click();
   await expect(section).toHaveCount(0); // no enemies: no section
   await page.getByRole("button", { name: "New match" }).click();
