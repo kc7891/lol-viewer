@@ -1,5 +1,5 @@
 /**
- * Counter picks in the real app (M-047, design 11), against the fake LCU and a LOCAL https server that stands in for
+ * Counter picks in the real app (M-048, design 11), against the fake LCU and a LOCAL https server that stands in for
  * lolalytics.com (e2e/lolalytics-server.ts, synthetic enemy build pages with the `enemy` table; the same harness as electron-runes.spec.ts).
  *  - no enemy in the table: no section, no hidden view, no page requested
  *  - Debug > Add enemy: the hidden view opens that enemy's BUILD page in the enemy's lane (one page per enemy, never a counters

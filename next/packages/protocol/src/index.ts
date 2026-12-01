@@ -310,7 +310,7 @@ export interface LolViewerBridge {
   readonly teams?: TeamsApi;
   /** Present only in the desktop app (and the mock bridges for stories): Rune import, M-044. */
   readonly runes?: RunesApi;
-  /** Present only in the desktop app (and the mock bridges for stories): Counter picks, M-047. */
+  /** Present only in the desktop app (and the mock bridges for stories): Counter picks, M-048. */
   readonly counters?: CountersApi;
 }
 
@@ -893,7 +893,7 @@ export const SpellDataSchema = z.object({
 });
 export type SpellData = z.infer<typeof SpellDataSchema>;
 
-// ── Counter picks (M-047) ──
+// ── Counter picks (M-048) ──
 
 /** One row of an enemy's table: `championId` (played in the table's lane) wins `vsWr` % (over `n` games) against the enemy. */
 export const CounterRowSchema = z.strictObject({

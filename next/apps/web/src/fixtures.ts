@@ -296,7 +296,7 @@ const counterIds = (scene: Scene) => ({
 const mockTables = (scene: Scene): CounterTable[] => counterRequests(scene.ws).map((r) => mockCounterTable({ championId: r.enemyId, lane: r.enemyLane }));
 
 /**
- * Favorite picks of a lane for the Counter picks stories (M-047): from the mock tables, the 2nd and 5th counters (framed in that
+ * Favorite picks of a lane for the Counter picks stories (M-048): from the mock tables, the 2nd and 5th counters (framed in that
  * row) and one champion beyond the top 15 (after the divider at the end of that row). Same every time.
  */
 export function counterFavorites(scene: Scene, lane: Lane): { inTop: number[]; outside: number[]; all: number[] } {

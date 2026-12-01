@@ -1,5 +1,5 @@
 /**
- * Counter picks in the main process (🔴 zone, M-047, design counter-picks-design.md 3.3 and 6). The tables come from the
+ * Counter picks in the main process (🔴 zone, M-048, design counter-picks-design.md 3.3 and 6). The tables come from the
  * enemies' LoLalytics build pages (`/lol/{slug}/build/?lane=..`), opened one at a time in ONE hidden background view (not attached to any window, the same partition and the
  * same locked-down webPreferences as the external views: no preload, no Node, sandboxed, muted). What that view receives is read
  * through the same LolalyticsInterceptor (CDP Fetch domain only, the build-page document only, read for counters and never for runes). Nothing is fetched directly: no

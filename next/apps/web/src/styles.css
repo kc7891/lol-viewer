@@ -2871,7 +2871,7 @@ code {
   font: inherit;
 }
 
-/* ── Counter picks (M-047) ───────────────────────────────────────────── */
+/* ── Counter picks (M-048) ───────────────────────────────────────────── */
 :root {
   --fav: #ffc83d; /* a favorite pick's frame: gold, readable on the dark panels */
   --fav-glow: rgba(255, 200, 61, 0.55);

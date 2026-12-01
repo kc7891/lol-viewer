@@ -24,7 +24,7 @@ export const INTERCEPT_PATTERNS = [
 ] as const;
 
 /**
- * What the hidden Counter picks view gets (M-047): only the main-frame build-page Document, at the response stage (its body goes
+ * What the hidden Counter picks view gets (M-048): only the main-frame build-page Document, at the response stage (its body goes
  * to the counters parser, never to rune parsing). No q-data.json (the page is opened as a whole; no JSON is asked for).
  */
 export const COUNTERS_PATTERNS = [
@@ -36,7 +36,7 @@ const ATTACH_TIMEOUT_MS = 1000;
 const BODY_TIMEOUT_MS = 5000;
 
 export type OnBody = (viewId: string, kind: "document" | "q-data", pageUrl: string, body: Promise<string | null>) => void;
-/** The body of the enemy build-page document a hidden Counter picks view received (M-047). */
+/** The body of the enemy build-page document a hidden Counter picks view received (M-048). */
 export type OnCounters = (viewId: string, pageUrl: string, body: Promise<string | null>) => void;
 export type OnStatus = (viewId: string, pageUrl: string, http: number) => void;
 export type OnLost = (viewId: string, reason: string) => void;

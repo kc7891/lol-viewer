@@ -171,7 +171,7 @@ if (gotLock) void app.whenReady().then(async () => {
       if (!win.isDestroyed()) win.webContents.send("runes:status", s);
     },
   });
-  // M-047: Counter picks (setting counterPicks, default on): a hidden view that opens the enemies' LoLalytics build pages, on request only.
+  // M-048: Counter picks (setting counterPicks, default on): a hidden view that opens the enemies' LoLalytics build pages, on request only.
   const counters = setupCounters({ fromApp, partition: PARTITION });
   hub.subscribe((s) => runes.matchChanged(s));
   win.on("restore", () => runes.windowShown());

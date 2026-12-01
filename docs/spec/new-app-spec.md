@@ -62,7 +62,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 #### Sidebar 全体
 - 幅は 240〜480（既定 300）。右端のハンドルをドラッグすると変わり、**ドラッグを離したときに保存**する。ハンドルにフォーカスして ← → を押すと 16 ずつ変わり、すぐ保存する。
 - ドラッグ中は外部ページ（ネイティブ）を一時的に隠す（ネイティブ表示が UI の上に描かれるため）。
-- 内容は上から Matchup、Cooldowns、Counter（M-047。デスクトップ版で設定が ON、表に敵がいるときだけ。レーンごとに 1 行。見出しは `Counter`）、Viewers、Enemy picks（保留があるときだけ）。Counter を Viewers より上に置くのは、チャンピオンセレクトで Enemy picks が 5 行あっても画面の中に収まるようにするため。通知は下部。
+- 内容は上から Matchup、Cooldowns、Counter（M-048。デスクトップ版で設定が ON、表に敵がいるときだけ。レーンごとに 1 行。見出しは `Counter`）、Viewers、Enemy picks（保留があるときだけ）。Counter を Viewers より上に置くのは、チャンピオンセレクトで Enemy picks が 5 行あっても画面の中に収まるようにするため。通知は下部。
 
 #### Matchup（対面表）
 5 行固定（TOP / JG / MID / BOT / SUP）。各行は `[レーン] [味方アイコン+名前] vs [敵アイコン+名前] [⧉]`。空は「—」。試合中のデータがある行（両側にいて、試合中のデータにも両方いる）は、`vs` の代わりに**味方 − 敵のアイテムゴールド差**（`+1.4k` / `-150` / `0`。50 未満は `0`。緑 = 味方が多い、赤 = 少ない、灰 = ほぼ同じ）を出し、レベル差があれば下に小さく `Lv+1`。ツールチップに両方のアイテム金額とレベル（`Item gold: Garen 4,500 vs Pantheon 4,350 · Level 11 vs 10`）。1 行でも出るときは中央の列を広げる。試合中のデータがあり両チームに 1 人以上いれば、5 行の下に `TEAM` 行を足し、**チーム合計のアイテムゴールド**（`21.1k` のように常に小数 1 桁）と、その差（味方 − 敵。行の差と同じ書式と色）を出す。合計は表に置けたかどうかに関係なく、試合中のデータの全員で数える。ツールチップに両チームの合計と人数（M-033）。
@@ -104,7 +104,7 @@ League of Legends の分析サイト（lolalytics.com / u.gg）を、アプリ�
 | `+`、または行をダブルクリック | その敵の Counter ビューアを作ってすぐ開く。位置は picked のビューアが 1 つでもあれば**左から 2 番目**、なければ**左端**。保留から外れる。20 枚なら作らず警告 |
 | × | 保留から外す（ビューアは作らない） |
 
-#### Counter picks（M-047、設定 `counterPicks`（既定 ON）。設計は counter-picks-design.md）
+#### Counter picks（M-048、設定 `counterPicks`（既定 ON）。設計は counter-picks-design.md）
 デスクトップ版（bridge に `counters` がある）で、設定が ON、試合中でも ARAM でもなく、対面表に敵が 1 体以上いるときだけ、Enemy picks の下に出る。見出しは `Counter`（`aria-label` も）。右に**期間の切り替え**（小さな 2 つのボタン `Patch` / `7d`、`aria-pressed`）と `⟳`。レーンの選択は無い。
 
 - **レーン（自分のレーン）**: 自分の LCU の assignedPosition、自分の行のレーン、自分のピックのビューアのレーンの順の予想（`core.predictedLane`。手動の選択は無い）。**強調する行（YOU）を決めるだけ**で、取得には関係しない。予想できなければ 5 行とも強調なしで出し、それ以上は何も出さない。
@@ -196,7 +196,7 @@ Runes が OFF なら、どの幅でも 1 段少ない。
 | Display | UI size（Small / Medium / Large）。**押した瞬間に反映**（再起動不要。M-012）。`Show the QR button on viewers`（既定オン）。オフにすると Viewer pane と Live Game の QR ボタンが消える |
 | In-game overlay | スイッチ `Show the overlay while holding Tab`（`inGameOverlay`、既定オフ、M-034、M-043）。Windows 以外（ブラウザを含む）では「Windows only」と注記する。**押した瞬間に保存して反映**（再起動不要）し、`In-game overlay: on.` / `off.` を通知する。スイッチの直下に「Overlay position」（16:9 の小さな画面に 3×2 のラジオ。Top left〜Bottom right の 6 つ、既定 Bottom left、M-036）。オーバーレイがオフの間は無効で、選んだ瞬間に保存して反映する。Live game data は標準機能なので前提の注記は無い |
 | Rune import | スイッチ `Show a Runes button on LoLalytics build pages`（`runeImport`、既定オフ、M-044）。ペインの Runes の行（§2.2）と LoLalytics のビルドページのデータの読み取り（ビューが受け取った応答を覗く。§3.9）、League Client への書き込みを入れる。説明に「ボタンを押したときだけ書き込み、試合中は書き込まない」と書く。**押した瞬間に保存して反映**（再起動不要）。オフ: Runes の行は無く、debugger は付かず、main は何も読まず書かず、`runes:apply` と `runes:reload` は断る |
-| Counter picks | スイッチ `Show counter picks in the sidebar`（`counterPicks`、既定オン、M-047）と、**Favorite picks**（レーンごとの行。登録したチャンピオンのアイコン（クリックで外す）と `+`（チャンピオン検索）。各レーン 10 体まで）。オフの間は、サイドバーのセクションも、LoLalytics のページを開く裏のビューも無い |
+| Counter picks | スイッチ `Show counter picks in the sidebar`（`counterPicks`、既定オン、M-048）と、**Favorite picks**（レーンごとの行。登録したチャンピオンのアイコン（クリックで外す）と `+`（チャンピオン検索）。各レーン 10 体まで）。オフの間は、サイドバーのセクションも、LoLalytics のページを開く裏のビューも無い |
 | Version | 現在のバージョンとプラットフォーム（例 `0.0.1 (win32)`）。ブラウザ（モック）では `dev` と「Updates are available in the desktop app.」。デスクトップ版では、`Latest version`（確認中は `Checking…`、未確認は `—`）、状態の文、ボタンを出す。状態の文: `Not checked yet.` / `Checking…` / `You have the latest version.` / `A new version is available.` / `Downloading… n%`（進行バー付き）/ `Ready to install. The app restarts.` / 失敗時は短い理由（下記）/ `Update checks are off in this build.`。ボタン: 未確認・最新・失敗のとき `Check for updates`（確認中は無効）、新しい版があるとき `Download`（ダウンロード中は無効）、ダウンロード済みのとき `Restart and update`、無効なビルドでは出さない。詳細は §7 |
 | Debug | チャンピオンを検索して選び、`Add ally` / `Add enemy`。対面表の**その側の最初の空き行**に入れる（レーン適性も重複も見ない）。成功すると結果を表示して入力を消す。その側が埋まっていれば「full」と表示 |
 | Record session | `Start recording` / `Stop` / `Open recordings folder`。LCU のイベントをファイルへ保存する（他のプレイヤーの名前と ID は伏せる）。記録中は経過時間とイベント数を表示。デスクトップ版だけ（PoC で追加した機能） |
@@ -353,7 +353,7 @@ MatchState が届くたびに、次の順に処理する。
 - **データ**: ルーンの系統・スロット・名前とスペルの名前は Data Dragon から生成（`pnpm champion-data` → `core/data/runes.json`、`spells.json`）。
 - テスト: core の単体（state の fixture の解析と上限、URL の正規化、覗く要求の判定、monitor、readiness、計画、適用、メッセージ）、lcu（門）、fake-lcu、`packages/hub/src/runes-integration.test.ts`、Storybook（`Components/RunesRow`、`Components/ViewerPane` など）、Electron E2E `e2e/electron-runes.spec.ts`（本物の https のローカルサーバー `e2e/lolalytics-server.ts` が lolalytics.com の代わり。ネットワーク不要）。設計: [rune-import-design.md](./rune-import-design.md)。
 
-### 3.10 Counter picks の取得（M-047、設定 `counterPicks`）
+### 3.10 Counter picks の取得（M-048、設定 `counterPicks`）
 
 - **直接は取りに行かない。** main がウィンドウに付けない裏のビュー（`counters-bg`。`persist:external`、preload なし・Node なし・sandbox、音は消す）を 1 つだけ持ち、敵 1 体（敵の id と、敵が表で入っているレーン）ごとに `https://lolalytics.com/lol/{slug}/build/?lane={敵のレーン}`（期間が `7d` のときだけ `&patch=7` が付く。ほかの `patch=` は受けない）を `loadURL` で 1 件ずつ開く（前のページの読み込み完了の 1.5 秒後、または 15 秒後。キューは最大 10、古いものは `superseded`）。1 ページに全レーン分の対面の表（`qwik/json` の `enemy` / `enemy_h`。`wr` はページのチャンピオンの勝率なので、相手の勝率は `100 - wr`）がある。ビューが受け取った**ビルドページの main frame の文書**の本文を、Rune import と同じ `LolalyticsInterceptor`（CDP の Fetch ドメインだけ。裏のビューのパターンはビルドページの Document だけ。本文は counters の解析にだけ回し、ルーンの解析には回さない）で読み、core の `parseEnemyPage`（見出しの `cid` / `lane`、`enemy_h` の列、レーンのキー、行の形、上限を検査）で表（`CounterTable`、全レーン）にして renderer に返す（生の本文は返さない）。`session.fetch` / `net.fetch` / `q-data.json` / counters ページの要求はしない。人が開いたビューはルーンの scope のまま。
 - キャッシュは main のメモリに 30 分（`敵の id|敵のレーン|期間`。**自分のレーンは含まない**。期間を切り替えるとその期間の分を取り、戻すときは取り直さない。ヘッダーの `patch` が `7d` なら `"7"`、`Patch` なら `"7"` でないことを確かめるので、レーンを変えても取り直さない。敵が別の行に移ると新しいレーンで取り直す）。失敗はキャッシュしない。同じキーの要求は 1 つにまとめる。定期的な取得はしない。10 秒で本文が読めなければ `timeout`。設定が OFF の間は `counters:get` を `disabled` で断り、裏のビューも debugger も無い。要求が 30 秒来なければ裏のビューを閉じる。
@@ -435,8 +435,8 @@ MatchState が届くたびに、次の順に処理する。
 | `inGameOverlay` | 真偽 | 偽 | ゲーム内オーバーレイ（M-034、M-043）。旧 `featureFlags.inGameOverlay` から引き継ぐ。旧 `featureFlags` のほかのキーは捨てる |
 | `overlayPosition` | 左・中央・右 × 上・下 | 左下 | M-036 |
 | `runeImport` | 真偽 | 偽 | Rune import（M-044）。旧 `featureFlags.runeImport` は公開前なので引き継がない |
-| `counterPicks` | 真偽 | 真 | Counter picks（M-047）。サイドバーの表示と、裏のビューでの LoLalytics の敵のビルドページの取得 |
-| `favoritePicks` | レーン → チャンピオン ID の配列（各 10 体まで、重複なし、`CHAMPIONS` にあるものだけ） | 全レーン空 | 得意ピック（M-047）。壊れたレーンだけ空に戻す |
+| `counterPicks` | 真偽 | 真 | Counter picks（M-048）。サイドバーの表示と、裏のビューでの LoLalytics の敵のビルドページの取得 |
+| `favoritePicks` | レーン → チャンピオン ID の配列（各 10 体まで、重複なし、`CHAMPIONS` にあるものだけ） | 全レーン空 | 得意ピック（M-048）。壊れたレーンだけ空に戻す |
 | `teamPlayers` | PUUID → `{ lock?, mains?（最大 2）, ng?, rankOverride? }` | 空 | Teams のレーンのチップとランクの札の設定（M-038、M-040）。最大 500 人。壊れた人・項目はその場で捨てる。JSON ファイルに書き出し / 読み込みできる |
 | `teams` | `{ discordWithRank, discordWithTag, lastGroupId }` | 真 / 偽 / なし | Teams の Discord のオプションと最後に選んだフレンドのグループ |
 | `teamRosters` | `{ id, name, puuids, savedAt }[]` | 空 | Match の `Rosters ▾` の保存（M-042）。名前は 1〜40 文字で重複なし（大文字小文字を区別しない）、1〜20 人、最大 50。壊れた組だけ捨てる |
@@ -534,7 +534,7 @@ M-018〜M-020、M-022 に基づく実装。**Windows CI（`next-windows.yml`）�
 関連する単体テスト: `update-core.test.ts`（状態遷移、フィード、エラー文）、`tools/release/src/version.test.ts`（タグの選択、bump、リリースノート）。Settings > Version の表示は Storybook の E2E（`storybook.spec.ts`）で確認する。
 
 ### 7.4 インストーラ（`electron-builder.yml`、M-022）
-NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-viewer-next`）。言語の選択、全ユーザーへの昇格、インストール先の選択は出さない。インストール後に起動する。スタートメニューとデスクトップにショートカット（名前は `LoL Viewer`）。アンインストールでユーザーデータは残す。依存の更新は、`next/` の npm も Dependabot のセキュリティ更新だけが対象（通常の更新は手動）。
+NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-viewer-next`）。言語の選択、全ユーザーへの昇格、インストール先の選択は出さない。インストール後に起動する。スタートメニューとデスクトップにショートカット（名前は `LoL Viewer`）。アンインストールでユーザーデータは残す。依存の更新は、`next/` の npm は Dependabot のセキュリティ更新と、週次の更新 PR（`next-deps-refresh.yml`、M-047）。メジャーの更新は手動。
 
 ---
 
@@ -1045,7 +1045,7 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 |---|---|---|---|
 | 直接依存と、ハッシュ固定のロックの 2 層 | ✨ | `package.json` + `pnpm-lock.yaml`（`--frozen-lockfile`） | `next-ci.yml` |
 | Qt と WebEngine のバージョンをそろえる | ➖ | Python / Qt 固有 | M-007 |
-| セキュリティ上の下限バージョンの考え方（requests、urllib3、pytest） | ✨ | `next/` の npm も Dependabot のセキュリティ更新が対象（通常の更新は手動）。下限の個別指定は無い | `.github/dependabot.yml` |
+| セキュリティ上の下限バージョンの考え方（requests、urllib3、pytest） | ✨ | `next/` の npm も Dependabot のセキュリティ更新が対象。通常の更新は週次の PR（M-047）。下限の個別指定は無い | `.github/dependabot.yml` |
 | CI: PR と main の push でヘッドレスのテスト | ✅ | `next-ci.yml` の linux ジョブ（型検査、Vitest、Storybook の E2E、Electron の E2E） | `next-ci.yml` |
 | CI: 依存の脆弱性監査（テストとは別ジョブ、毎週月曜） | ⏳ | `next/` 向けの定期的な監査ジョブは無い（Dependabot のセキュリティ更新だけ） | §9.2 |
 | CI: PR ごとの Windows ビルド（スモーク、ビルド、インストーラ、artifact） | ✅ | `next-ci.yml` の windows ジョブ（インストール、E2E、入れ直し、標準ユーザーでの確認、artifact） | `next-ci.yml` |
@@ -1057,8 +1057,8 @@ NSIS、ワンクリック、ユーザー単位（`%LOCALAPPDATA%\Programs\lol-vi
 | `champions.json` の形式（キーは小文字の id など） | ✨ | 新しい形（上記） | `champions.test.ts` |
 | Wukong と MonkeyKing の統一、生成処理は 1 つ | ✅ | 同上 | M-004 |
 | 公式サイトのスクレイピング経路を残すか捨てるか | ➖ | 捨てた。Data Dragon だけ | M-004、M-015 |
-| 週次のロック再生成（`automated/refresh-locks`） | ➖ | 作らない。通常の依存更新は手動（`next/` の全チェックを通して） | `.github/dependabot.yml` のコメント |
-| Dependabot（pip は security だけ、actions は週次） | ✅ | `next/` の npm も、セキュリティ更新だけ対象（バージョン更新の PR は 0 件）。actions は共通 | `.github/dependabot.yml` |
+| 週次のロック再生成（`automated/refresh-locks`） | ✅ | `next-deps-refresh.yml`（月曜 06:17 UTC、ブランチ `automated/next-deps-refresh`）。直接依存は同じメジャー（0.x は同じマイナー）の中で公開から 3 日以上の最新版へ、間接依存は `pnpm update -r`（同じく 3 日以上）。メジャーは PR 本文に挙げるだけで手動。PR を作る前に型検査と Vitest、作った後に `next-ci.yml` をそのブランチで起動する | M-047、`deps-refresh/plan.test.ts` |
+| Dependabot（pip は security だけ、actions は週次） | ✅ | `next/` の npm も、セキュリティ更新だけ対象（バージョン更新の PR は 0 件。通常の更新は `next-deps-refresh.yml`）。actions は共通 | `.github/dependabot.yml` |
 | 全 GitHub Action を SHA で固定 | ✅ | `next-ci.yml`、`next-champion-data.yml` とも SHA 固定 | ワークフローのコメント |
 | `GITHUB_TOKEN` で作った PR では checks が起動しない（案内） | ✅ | 週次の PR にも同じ制約がある。運用は同じ | `next-champion-data.yml` |
 | commit-msg フック（Conventional Commits）とセットアップスクリプト | ✅ | リポジトリ共通のものを使う | progress.md、`.githooks/commit-msg` |

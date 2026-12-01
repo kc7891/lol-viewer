@@ -10,7 +10,7 @@
     "dist": "electron-builder --config electron-builder.yml"
   },
   "dependencies": {
-    "koffi": "3.3.5"
+    "koffi": "3.3.8"
   },
   "devDependencies": {
     "@lol-viewer/core": "workspace:*",
@@ -18,7 +18,7 @@
     "@lol-viewer/lcu": "workspace:*",
     "@lol-viewer/protocol": "workspace:*",
     "@lol-viewer/recorder": "workspace:*",
-    "electron": "45.2.2",
+    "electron": "45.5.0",
     "electron-builder": "26.18.1",
     "electron-updater": "6.8.11",
     "esbuild": "0.28.2"

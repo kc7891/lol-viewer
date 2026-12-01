@@ -9,7 +9,7 @@
   "dependencies": {
     "@lol-viewer/protocol": "workspace:*",
     "@lol-viewer/core": "workspace:*",
-    "ws": "8.22.1"
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",

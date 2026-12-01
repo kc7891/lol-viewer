@@ -113,7 +113,7 @@ function Opponent({ r, name }: { r: CounterLaneRow; name: string }) {
   );
 }
 
-/** The sidebar's Counter picks (M-047, design 11.4): one row per lane, the best counters to the enemies in that lane. */
+/** The sidebar's Counter picks (M-048, design 11.4): one row per lane, the best counters to the enemies in that lane. */
 export function CounterPicksView({ model, onOpen, onToggleFavorite, noFavorites = false }: CounterPicksViewProps) {
   const { rows, loading, pending, allFailed, period, setPeriod, autoSwitched } = model;
   const name = (id: number) => getChampion(id)?.name ?? "?";

@@ -43,6 +43,7 @@ packages/lcu        🔴 LCU クライアント（GET + WAMP 購読と、ゲー�
 packages/hub        状態ストア + 購読用サーバ（127.0.0.1 / トークン / Origin・Host 検証）
 tools/fake-lcu      シナリオを LCU と同じプロトコルで再生する偽サーバ
 tools/champion-data Data Dragon からチャンピオン表（ID・名前・URL 名・レーン適性・スキルのクールダウン）を生成
+tools/deps-refresh  依存の週次更新（同じメジャーの中で、公開から 3 日以上の最新版へ）
 packages/recorder   実際の League Client の試合データを記録（個人情報は保存前に伏せる）
 scenarios/          試合のイベント列（JSONL）。テスト・Storybook・E2E で共用
 apps/web            React UI。Electron・ブラウザ・Storybook で同じものが動く
@@ -50,7 +51,7 @@ apps/desktop        🔴 Electron main / preload / ExternalViewManager / electro
 e2e/                Playwright（Storybook スクショ、Electron E2E）
 ```
 
-## PoC で確認できたこと
+## 初期の検証（PoC）で確認したこと
 
 1. **1 ウィンドウに複数の外部 WebView を並べられる**（iframe なし）
    - `WebContentsView` を 1〜3 枚、UI 側のスロットにぴったり重ねられる。レイアウト変更・ウィンドウのリサイズ・新しい試合のあとも追従する（E2E で座標を突き合わせて検証）。
@@ -116,6 +117,15 @@ pnpm champion-data --version 16.22.1    # パッチを指定
 1. ファイルを `scenarios/` にコピーする（例: `scenarios/practice-tool.jsonl`）。
 2. `pnpm test` を実行する。`scenarios/` の全ファイルに個人情報が残っていないかを自動で検査する（残っていると失敗する）。
 3. そのシナリオを使うテスト（reducer の期待値、Storybook の fixture、E2E）を足す。
+
+## 依存の更新
+
+- [`.github/workflows/next-deps-refresh.yml`](../.github/workflows/next-deps-refresh.yml) が毎週月曜に `pnpm deps-refresh` を実行し、変化があれば PR を出す（M-047）。
+  - 直接依存: 同じメジャー（0.x は同じマイナー）の中で、公開から 3 日以上たった最新版へ。`package.json` は固定のバージョンのまま。
+  - 間接依存: `pnpm update -r`（同じく 3 日以上たった版だけ）でロックを更新。
+  - メジャーの更新は PR 本文に挙げるだけ。手で上げて、上の「チェック」を全部通す。
+- PR を作る前に型検査と単体テストを通し、作った後に `next-ci.yml` をそのブランチで起動する（結果は PR の checks に出る）。
+- セキュリティ更新は Dependabot が別に PR を出す。
 
 ## インストーラ
 

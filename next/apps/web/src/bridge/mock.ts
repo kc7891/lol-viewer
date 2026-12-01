@@ -75,7 +75,7 @@ export function mockRunes(status: RunesStatus = MOCK_RUNES_STATUS, result: RuneA
 }
 
 /**
- * A synthetic enemy table for the mock bridges (M-047): in every lane every champion has a row, with win rates and game counts
+ * A synthetic enemy table for the mock bridges (M-048): in every lane every champion has a row, with win rates and game counts
  * made from a fixed formula of the ids (no data from anywhere), so stories and screenshots are the same every time.
  */
 export function mockCounterTable(req: Pick<CounterRequest, "championId" | "lane"> & { period?: CounterPeriod }, opts: { thin?: boolean } = {}): CounterTable {

@@ -26,11 +26,11 @@ export type LolalyticsServer = {
   pages: { aatrox: () => string; darius: () => string };
   /** How many times each path was requested (without the query). */
   hits: Map<string, number>;
-  /** Every enemy build page that was requested (any slug but aatrox / darius), as `/lol/<slug>/build/?<query>` in order (M-047). */
+  /** Every enemy build page that was requested (any slug but aatrox / darius), as `/lol/<slug>/build/?<query>` in order (M-048). */
   counterHits: string[];
-  /** Every counters page (the old `/counters/` path) that was requested: the app must never ask for one (M-047). */
+  /** Every counters page (the old `/counters/` path) that was requested: the app must never ask for one (M-048). */
   oldCounterHits: string[];
-  /** Slugs whose enemy build page answers 503 (M-047). */
+  /** Slugs whose enemy build page answers 503 (M-048). */
   counterFail: Set<string>;
   /** Slugs whose page of THIS PATCH (no `patch=7`) has only a few games, as right after a new patch (design 12). */
   counterThin: Set<string>;
@@ -47,7 +47,7 @@ export const LANE_COUNTER: Record<Lane, number> = Object.fromEntries(
 const THIN_ROWS_PER_LANE = 30;
 
 /**
- * The synthetic `enemy` rows of an enemy build page (M-047): `wr` is the PAGE champion's win rate against the row's champion.
+ * The synthetic `enemy` rows of an enemy build page (M-048): `wr` is the PAGE champion's win rate against the row's champion.
  * Only champions that play the lane (suitability >= 1) have a row, each with at least 100 games. LANE_COUNTER[lane] beats every
  * page champion (wr 36 = it wins 64); the rest follow from a fixed formula. `thin`: a new patch's few games.
  */

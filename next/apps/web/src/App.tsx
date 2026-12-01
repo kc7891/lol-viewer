@@ -73,7 +73,7 @@ export function App({
   useEffect(() => {
     bridge.runes?.setEnabled(runesOn);
   }, [bridge, runesOn]);
-  // M-047: Counter picks (Settings > Counter picks, on by default). Off: main opens no counters page and holds no hidden view.
+  // M-048: Counter picks (Settings > Counter picks, on by default). Off: main opens no counters page and holds no hidden view.
   const counterPicksOn = settings.counterPicks;
   useEffect(() => {
     bridge.counters?.setEnabled(counterPicksOn);

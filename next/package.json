@@ -2,7 +2,7 @@
   "name": "lol-viewer-next",
   "private": true,
   "version": "0.0.0",
-  "description": "PoC: Electron + Web UI rewrite of LoL Viewer (see ../docs/design/next-architecture.md)",
+  "description": "LoL Viewer Next: the Electron + Web UI rewrite of LoL Viewer",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22"
@@ -22,16 +22,17 @@
     "e2e:electron": "playwright test -c e2e/playwright.electron.config.ts",
     "check": "pnpm typecheck && pnpm test && pnpm storybook:build && pnpm e2e:storybook",
     "champion-data": "tsx tools/champion-data/src/cli.ts",
+    "deps-refresh": "tsx tools/deps-refresh/src/cli.ts",
     "lolalytics-fixture": "tsx packages/core/scripts/trim-lolalytics.ts",
     "record": "tsx packages/recorder/src/cli.ts",
     "make-teams-scenario": "tsx tools/fake-lcu/src/make-teams-scenario.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
-    "@types/node": "26.6.6",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "type": "module"
 }

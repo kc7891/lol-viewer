@@ -1,5 +1,5 @@
 /**
- * Reading an enemy's counters out of its LoLalytics build page's own Qwik state (M-047, design counter-picks-design.md 11.1).
+ * Reading an enemy's counters out of its LoLalytics build page's own Qwik state (M-048, design counter-picks-design.md 11.1).
  * Pure. The text is what a hidden view received (an HTML document: `<script type="qwik/json">` -> `objs`). It is untrusted:
  * parsed with JSON.parse only, walked within fixed limits, every value checked.
  *

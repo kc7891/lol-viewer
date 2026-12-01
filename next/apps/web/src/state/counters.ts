@@ -57,7 +57,7 @@ type Held = { at: number; result: CounterResult };
 const STALE_RETRY_MS = 5 * 60_000;
 
 /**
- * The Counter picks data (M-047, design 3.4 and 11): for the enemies in the table it asks main for one table per enemy (all
+ * The Counter picks data (M-048, design 3.4 and 11): for the enemies in the table it asks main for one table per enemy (all
  * lanes; only the ones this hook does not hold yet), keeps the results per key (enemy + the enemy's lane, so my own lane never
  * asks again), and ranks each lane's row over every enemy's table. null when the section does not apply (no desktop bridge,
  * setting off, in game, ARAM, no enemy in the table).

@@ -1,5 +1,5 @@
 /**
- * Counter picks, the part of main that does not touch Electron (M-047, design counter-picks-design.md 3.3 and 11.2): the cache (30 min,
+ * Counter picks, the part of main that does not touch Electron (M-048, design counter-picks-design.md 3.3 and 11.2): the cache (30 min,
  * failures never cached), joining of identical requests, the one-at-a-time queue (cap 10, the oldest is dropped as `superseded`),
  * the pacing (the next page is opened 1.5 s after the previous one finished loading, or 15 s after it was opened), the timeouts
  * and the switch-off. The view itself (open a URL, close it, what it received) is injected: see counters.ts.

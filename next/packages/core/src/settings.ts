@@ -100,7 +100,7 @@ export const SavedMatchupSchema = z.object({
 });
 export type SavedMatchup = z.infer<typeof SavedMatchupSchema>;
 
-/** Favorite picks (M-047): per lane, at most 10 champion ids, no duplicates. */
+/** Favorite picks (M-048): per lane, at most 10 champion ids, no duplicates. */
 export const FAVORITES_PER_LANE_MAX = 10;
 const FavoriteListSchema = z.array(z.number().int().positive()).max(FAVORITES_PER_LANE_MAX);
 export const FavoritePicksSchema = z.object({
@@ -139,7 +139,7 @@ export const SettingsSchema = z.object({
   overlayPosition: OverlayPositionSchema.default({ ...DEFAULT_OVERLAY_POSITION }),
   /** Rune import (M-044). Off by default: while off, main reads no LoLalytics page, writes nothing to the League Client and refuses runes:apply. */
   runeImport: z.boolean().default(false),
-  /** Counter picks (M-047). On by default; off: no hidden view, no page opened for it. */
+  /** Counter picks (M-048). On by default; off: no hidden view, no page opened for it. */
   counterPicks: z.boolean().default(true),
   favoritePicks: FavoritePicksSchema.default(emptyFavoritePicks()),
   teamPlayers: z.record(z.string(), TeamPlayerPrefSchema).default({}),

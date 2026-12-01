@@ -1,4 +1,4 @@
-/** Counter picks: which lane I play, which enemies to ask about, and the ranking of the counter champions (M-047). Pure. */
+/** Counter picks: which lane I play, which enemies to ask about, and the ranking of the counter champions (M-048). Pure. */
 import { IN_GAME_PHASES, LANES, type CounterPeriod, type CounterTable, type Lane } from "@lol-viewer/protocol";
 import { getChampion } from "../champions.ts";
 import { MAX_ENEMY_PICKS, type Workspace } from "../workspace.ts";

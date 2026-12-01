@@ -1,5 +1,5 @@
 /**
- * Synthetic LoLalytics enemy build pages for the unit tests and the Electron E2E (M-047). The numbers are made up; the shape is
+ * Synthetic LoLalytics enemy build pages for the unit tests and the Electron E2E (M-048). The numbers are made up; the shape is
  * the real one (Qwik state: members of objects / arrays are base-36 references into `objs`). NOT exported from the package index.
  */
 import { LANES, type Lane } from "@lol-viewer/protocol";

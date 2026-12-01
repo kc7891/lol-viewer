@@ -2,7 +2,7 @@ import { LaneSchema, type CounterPeriod, type Lane } from "@lol-viewer/protocol"
 import { parseLolalyticsBuildUrl } from "../runes/url.ts";
 
 /**
- * The URL shapes the Counter picks feature opens (M-047, design 11.2 and 12.2): the enemy's own build page in the enemy's lane,
+ * The URL shapes the Counter picks feature opens (M-048, design 11.2 and 12.2): the enemy's own build page in the enemy's lane,
  * with `&patch=7` added only for the last 7 days. Fixed host, fixed path. Nothing else is ever built.
  */
 export function enemyPageUrl(slug: string, lane: Lane, period: CounterPeriod = "patch"): string {

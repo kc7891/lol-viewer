@@ -1,6 +1,6 @@
 # Counter picks（得意ピックの登録と、敵 5 体へのカウンター候補の表示）設計
 
-決定 M-047。状態: **実装済み（2026-11-30。本物の LoLalytics では未確認）**。new-app-spec.md に反映済み。差異は末尾の実装メモ。
+決定 M-048。状態: **実装済み（2026-11-30。本物の LoLalytics では未確認）**。new-app-spec.md に反映済み。差異は末尾の実装メモ。
 
 ## 1. 要望（持ち主、2026-11-30）
 
@@ -148,7 +148,7 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 - preload に `counters: { get, setEnabled }` を足す。
 - ログ: 失敗のときだけ 1 行（`counters: failed <reason> <slug> <lane>/<vsLane>`）。成功はログしない。
 - E2E 用の診断（`LOL_VIEWER_E2E` のときだけ）: 裏のビューの有無と、開いた URL の数。
-- next/CLAUDE.md の 🔴 の項を直す: 「Counter picks（設定 ON）の間だけ、ウィンドウに付けない裏のビュー 1 つで LoLalytics の counters のページを開き、同じ Fetch ドメインで counters の文書だけを覗く（M-047）」。
+- next/CLAUDE.md の 🔴 の項を直す: 「Counter picks（設定 ON）の間だけ、ウィンドウに付けない裏のビュー 1 つで LoLalytics の counters のページを開き、同じ Fetch ドメインで counters の文書だけを覗く（M-048）」。
 
 ## 7. web
 

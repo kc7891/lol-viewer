@@ -21,7 +21,7 @@ export type PausedAction =
   | { action: "continue" } // not ours: continue at once, read nothing
   | { action: "status"; kind: "document"; pageUrl: string; http: number } // our main-frame document, not 200: record it, read nothing
   | { action: "read"; kind: "document" | "q-data"; pageUrl: string; maxChars: number }
-  // Counter picks' hidden view (M-047): only an enemy's build-page document of the main frame (read for counters, never for runes).
+  // Counter picks' hidden view (M-048): only an enemy's build-page document of the main frame (read for counters, never for runes).
   | { action: "status"; kind: "counters"; pageUrl: string; http: number }
   | { action: "read"; kind: "counters"; pageUrl: string; maxChars: number };
 
