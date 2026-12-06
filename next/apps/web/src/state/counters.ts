@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { counterAutoRefresh, counterKey, counterPicksActive, counterRequests, laneOpponentId, nextCounterPeriod, predictedLane, rankCounterPicks, type CounterRanking, type Workspace } from "@lol-viewer/core";
 import { CounterResultSchema, LANES, type CounterPeriod, type CounterResult, type CounterTable, type CountersApi, type Lane } from "@lol-viewer/protocol";
 
-/** How long the renderer trusts a table it holds (main keeps 30 minutes too). */
-const RESULT_TTL_MS = 30 * 60_000;
+/** How long the renderer trusts a table it holds (main keeps 12 hours too, M-051). */
+const RESULT_TTL_MS = 12 * 60 * 60_000;
 const KEEP = 60;
 
 export type EnemyState = "loading" | "failed" | "ok";

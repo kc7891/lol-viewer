@@ -1768,14 +1768,14 @@ test("Counter picks: after the game nothing is asked again on its own; Refresh a
   await page.clock.runFor(1000);
   await expect.poll(count).toBe(5); // four ok, Zed failed
   await expect(section.locator(".cp-enemy[data-status='failed']")).toHaveCount(1);
-  // Champ select keeps asking again: past 30 minutes the four expired tables and Zed's failed one are asked for.
-  await page.clock.fastForward("31:00");
+  // Champ select keeps asking again: past 12 hours the four expired tables and Zed's failed one are asked for.
+  await page.clock.fastForward("12:01:00");
   await expect.poll(count).toBe(10);
   await page.locator(".counter-picks:not([data-loading])").waitFor();
   // In game the section is gone; time passes.
   await page.getByRole("button", { name: "Start game" }).click();
   await expect(section).toHaveCount(0);
-  await page.clock.fastForward("31:00");
+  await page.clock.fastForward("12:01:00");
   // After the game it comes back with what it held, and asks for nothing.
   await page.getByRole("button", { name: "End game" }).click();
   await expect(section).toBeVisible();

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enemyPageUrl } from "@lol-viewer/core";
+import { CHAMPIONS, enemyPageUrl } from "@lol-viewer/core";
 import { enemyStateHtml } from "../../../packages/core/src/counters/test-helpers.ts";
-import { COUNTER_CACHE_MS, COUNTER_GAP_MS, COUNTER_IDLE_MS, COUNTER_LOAD_TIMEOUT_MS, COUNTER_QUEUE_MAX, CountersController } from "./counters-core.ts";
+import { COUNTER_CACHE_MAX, COUNTER_CACHE_MS, COUNTER_GAP_MS, COUNTER_IDLE_MS, COUNTER_LOAD_TIMEOUT_MS, COUNTER_QUEUE_MAX, CountersController } from "./counters-core.ts";
 
 const AHRI = 103;
 const ZED = 238;
@@ -87,7 +87,7 @@ describe("CountersController", () => {
     expect(await wrong).toEqual({ ok: false, reason: "header-mismatch" });
   });
 
-  it("caches for 30 minutes without opening again, then asks again", async () => {
+  it("caches for 12 hours without opening again, then asks again", async () => {
     const t = setup();
     const p = t.c.get(req(AHRI));
     await t.serve(AHRI);
@@ -100,6 +100,30 @@ describe("CountersController", () => {
     await t.serve(AHRI);
     await again;
     expect(t.opened).toHaveLength(2);
+  });
+
+  it("keeps at most COUNTER_CACHE_MAX tables, dropping the oldest first", async () => {
+    const t = setup();
+    const champs = CHAMPIONS.slice(0, COUNTER_CACHE_MAX + 1);
+    expect(champs).toHaveLength(COUNTER_CACHE_MAX + 1);
+    for (const ch of champs) {
+      const p = t.c.get(req(ch.id));
+      await vi.advanceTimersByTimeAsync(0);
+      t.c.onDocument(enemyPageUrl(ch.slug, "middle"), Promise.resolve(enemyStateHtml({ championId: ch.id, lane: "middle", rows: { middle: [{ id: 9, wr: 41, n: 90 }] } })));
+      await vi.advanceTimersByTimeAsync(0);
+      t.c.onFinished();
+      expect((await p).ok).toBe(true);
+      await vi.advanceTimersByTimeAsync(COUNTER_GAP_MS);
+    }
+    expect(t.opened).toHaveLength(COUNTER_CACHE_MAX + 1);
+    // The newest ones are still cached; the first one was dropped and is opened again.
+    expect((await t.c.get(req(champs[COUNTER_CACHE_MAX]!.id))).ok).toBe(true);
+    expect((await t.c.get(req(champs[1]!.id))).ok).toBe(true);
+    expect(t.opened).toHaveLength(COUNTER_CACHE_MAX + 1);
+    void t.c.get(req(champs[0]!.id));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.opened).toHaveLength(COUNTER_CACHE_MAX + 2);
+    expect(t.opened.at(-1)).toBe(enemyPageUrl(champs[0]!.slug, "middle"));
   });
 
   it("force ignores the cache", async () => {

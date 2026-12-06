@@ -1,6 +1,6 @@
 /**
- * Counter picks, the part of main that does not touch Electron (M-048, design counter-picks-design.md 3.3 and 11.2): the cache (30 min,
- * failures never cached), joining of identical requests, the one-at-a-time queue (cap 10, the oldest is dropped as `superseded`),
+ * Counter picks, the part of main that does not touch Electron (M-048, design counter-picks-design.md 3.3 and 11.2): the cache (12 h, at most
+ * COUNTER_CACHE_MAX tables, failures never cached), joining of identical requests, the one-at-a-time queue (cap 10, the oldest is dropped as `superseded`),
  * the pacing (the next page is opened 1.5 s after the previous one finished loading, or 15 s after it was opened), the timeouts
  * and the switch-off. The view itself (open a URL, close it, what it received) is injected: see counters.ts.
  * Nothing here fetches anything: a table can only come from the document the hidden view itself received.
@@ -9,7 +9,10 @@ import { counterKey, enemyPageUrl, getChampion, parseEnemyPage } from "@lol-view
 import type { CounterFailure, CounterPeriod, CounterRequest, CounterResult } from "@lol-viewer/protocol";
 import { CounterRequestSchema } from "@lol-viewer/protocol";
 
-export const COUNTER_CACHE_MS = 30 * 60_000;
+/** The tables change slowly (a patch's games add up over days): 12 h (M-051). */
+export const COUNTER_CACHE_MS = 12 * 60 * 60_000;
+/** At most this many tables are kept (the oldest is dropped first). */
+export const COUNTER_CACHE_MAX = 100;
 export const COUNTER_QUEUE_MAX = 10;
 /** The document must arrive (and be read) within this time of the page being opened. */
 export const COUNTER_DOCUMENT_TIMEOUT_MS = 10_000;
@@ -206,7 +209,9 @@ export class CountersController {
     if (c.resultDone) return;
     const now = this.#deps.now();
     for (const [k, v] of this.#cache) if (now - v.at >= COUNTER_CACHE_MS) this.#cache.delete(k); // expired ones are never served
+    this.#cache.delete(c.job.key); // a refreshed table goes to the end (the newest)
     this.#cache.set(c.job.key, { at: now, result: r });
+    while (this.#cache.size > COUNTER_CACHE_MAX) this.#cache.delete(this.#cache.keys().next().value!);
     this.#done(c, r);
   }
 
