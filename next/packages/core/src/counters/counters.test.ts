@@ -3,7 +3,7 @@ import { LANES, type CounterTable, type Lane, type MatchState } from "@lol-viewe
 import { initialWorkspace, workspaceReducer, type Workspace } from "../workspace.ts";
 import { classifyPaused, type PausedInfo } from "../runes/intercept.ts";
 import { parseSettings } from "../settings.ts";
-import { COUNTER_THIN_GAMES, COUNTER_MIN_GAMES, COUNTER_MIN_LANE_SCORE, counterEdge, counterKey, counterPicksActive, counterRequests, isThinTable, nextCounterPeriod, laneBaseline, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
+import { COUNTER_THIN_GAMES, COUNTER_MIN_GAMES, COUNTER_MIN_LANE_SCORE, counterEdge, counterAutoRefresh, counterKey, counterPicksActive, counterRequests, isThinTable, nextCounterPeriod, laneBaseline, laneOpponentId, predictedLane, rankCounterPicks, shrunkWinRate } from "./rank.ts";
 import { CHAMPIONS } from "../champions.ts";
 import { COUNTER_LIMITS, parseEnemyPage } from "./parse.ts";
 import { enemyObjs, enemyStateHtml, type EnemyPageOpts } from "./test-helpers.ts";
@@ -418,5 +418,27 @@ describe("period (design 12)", () => {
     expect(nextCounterPeriod({ current: "patch", manual: true, tables: thin })).toBe("patch");
     expect(nextCounterPeriod({ current: "7d", manual: false, tables: thin })).toBe("7d");
     expect(nextCounterPeriod({ current: "7d", manual: true, tables: full })).toBe("7d");
+  });
+});
+
+describe("counterAutoRefresh (M-050)", () => {
+  it("is on in champ select and before any client state, off in every other phase", () => {
+    expect(counterAutoRefresh(withRows([]))).toBe(true);
+    expect(counterAutoRefresh(withRows([], { last: ms({}) }))).toBe(true);
+    for (const phase of ["None", "Lobby", "Matchmaking", "ReadyCheck", "EndOfGame", "InProgress"] as const) {
+      expect(counterAutoRefresh(withRows([], { last: ms({ phase }) })), phase).toBe(false);
+    }
+  });
+  it("after the game the finished match's enemies are still asked about but not refreshed on their own; a new match is", () => {
+    const at = (state: MatchState, ws: Workspace) => workspaceReducer(ws, { type: "match", state });
+    let ws = at(ms({ matchSeq: 1, enemies: [266, AHRI] }), initialWorkspace());
+    ws = at(ms({ matchSeq: 1, enemies: [266, AHRI], phase: "InProgress" }), ws);
+    ws = at(ms({ matchSeq: 1, enemies: [266, AHRI], phase: "Lobby" }), ws);
+    expect(counterRequests(ws).length).toBe(2);
+    expect(counterPicksActive(ws)).toBe(true);
+    expect(counterAutoRefresh(ws)).toBe(false);
+    ws = at(ms({ matchSeq: 2, enemies: [] }), ws);
+    expect(counterRequests(ws)).toEqual([]);
+    expect(counterAutoRefresh(ws)).toBe(true);
   });
 });

@@ -54,7 +54,7 @@
 - 1 件ずつ順番に開く（同時 1 件）。次を開くのは、前のページの `did-finish-load`（または 15 秒）の後、さらに 1.5 秒あけてから。ページは最後まで普通に読み込ませる（途中で止めない）。
 - 文書の本文を読んだら core の `parseCounterPage(text, "document", expect)`（§4）で解析する。文書の HTTP の状態が 200 でない、10 秒たっても本文が読めない、debugger が付けられない / 外れた → その要求は失敗（`timeout` / `http` / `intercept-unavailable`）。**直接取りに行く代わりの手段（`session.fetch`）は使わない。**
 - main はその結果（`CounterTable`）だけを renderer に返す。生の本文は返さない。
-- キャッシュ: main のメモリに `key = slug|enemyLane|myLane` で 30 分。失敗はキャッシュしない（次の要求で取り直す）。同じキーの要求が並んでいる / 開いている間は同じ Promise を返す。待ち行列が 10 件を超えたら古いものから `superseded` で捨てる（レーンを何度も切り替えたとき）。
+- キャッシュ: main のメモリに `key = slug|enemyLane|myLane` で 12 時間（M-051。当初は 30 分）、100 件まで。失敗はキャッシュしない（次の要求で取り直す）。同じキーの要求が並んでいる / 開いている間は同じ Promise を返す。待ち行列が 10 件を超えたら古いものから `superseded` で捨てる（レーンを何度も切り替えたとき）。
 - 取りに行くきっかけは renderer の要求だけ。**定期的なポーリングはしない**。
 - ついで: 人が自分で開いた Counter のビューア（モード counter）は覗かない（Rune import の範囲を広げない）。
 - 設定 `counterPicks`（既定 ON）が OFF の間は、renderer は要求せず、main も `counters:get` を断る（`{ ok: false, reason: "disabled" }`）。裏のビューも debugger も無い。
@@ -62,6 +62,8 @@
 ### 3.4 取り直し
 
 renderer は `(myLane, [enemyId+enemyLane]...)` が変わったとき（敵が増えた、表で敵の行を入れ替えた、自分のレーンが変わった）に、足りないキーだけを要求する（main 側のキャッシュがあるので、全部要求し直しても実害は無いが、renderer も直近の結果を key ごとに持つ）。手動の `⟳` ボタンで、そのレーンの全キーを `force: true`（main のキャッシュを無視）で取り直す。
+
+チャンピオンセレクトの後は自動で取り直さない（§13）。
 
 ### 3.5 点数とリスト（core、純粋）
 
@@ -144,7 +146,7 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 
 - `lolalytics-intercept.ts`: `attach(viewId, wc, patterns)` のように、パターンをビューごとに渡せるようにする。今の呼び出しはビルドページのパターンのまま。`ALLOWED_COMMANDS` は増やさない。
 - `apps/desktop/src/counters.ts`（新規）: `setupCounters({ fromApp, partition, log })`。裏のビューの作成・破棄、待ち行列、`counters:get` / `counters:set-enabled` の IPC（`fromApp` でなければ断る。`CounterRequestSchema` で検査、`getChampion` で slug を引けなければ `invalid`）。
-- Electron に依存しない部分（キャッシュ 30 分、重複の束ね、待ち行列と間隔、上限 10、タイムアウト、force、disabled）は `counters-core.ts` に置き、`counters-core.test.ts` でテストする（`teams-core.ts` と同じ分け方。ビューの操作は注入する: `open(url)`、`onDocument`、`onFinished`）。
+- Electron に依存しない部分（キャッシュ 12 時間・100 件、重複の束ね、待ち行列と間隔、上限 10、タイムアウト、force、disabled）は `counters-core.ts` に置き、`counters-core.test.ts` でテストする（`teams-core.ts` と同じ分け方。ビューの操作は注入する: `open(url)`、`onDocument`、`onFinished`）。
 - preload に `counters: { get, setEnabled }` を足す。
 - ログ: 失敗のときだけ 1 行（`counters: failed <reason> <slug> <lane>/<vsLane>`）。成功はログしない。
 - E2E 用の診断（`LOL_VIEWER_E2E` のときだけ）: 裏のビューの有無と、開いた URL の数。
@@ -161,7 +163,7 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 ## 8. テストと確認
 
 - core: §4 のテスト。workspace の `openCounterPick`。
-- desktop: `counters-core.test.ts`（キャッシュ 30 分、失敗はキャッシュしない、重複の束ね、同時 2 件、force、disabled）。
+- desktop: `counters-core.test.ts`（キャッシュ 12 時間・100 件、失敗はキャッシュしない、重複の束ね、同時 2 件、force、disabled）。
 - e2e storybook: CounterPicksSection の story のスクショ（得意ピックの枠が見えること）と、クリックでビューアができること、右クリックで得意ピックが切り替わること。
 - e2e electron: `e2e/lolalytics-server.ts` に `/lol/{slug}/counters/` の文書（合成の qwik/json 入り HTML）を足し、Debug で敵を足す → サイドバーに Counter picks のアイコンが出る、サーバーへの counters の文書の要求が敵の数だけ（同じ組で 2 回目は来ない）、`q-data.json` への直接の要求が 0、レーンを変えると取り直す、設定 OFF で裏のビューが消える。
 - 完了の定義（next/CLAUDE.md）を全部通す。スクショを自分で開いて確認する。
@@ -176,7 +178,7 @@ export type CountersApi = { get(req: CounterRequest): Promise<CounterResult> };
 
 ## 10. 改訂: 敵ごとに 1 行ずつ出す（持ち主、2026-11-30）
 
-**経緯:** 最初は「全レーンを 1 行ずつ」と考えたが、全部のレーンを取ると 25 ページ（最大 9 ページに絞る案も）になる。持ち主の判断で、**取得は今までどおり予想レーン（§3.1）だけ**にし、表示を**敵ごとに 1 行**にする。手でレーンを変えたら、そのレーンの分（最大 5 ページ）を取り直す（前に取ったレーンは 30 分キャッシュから）。全レーン案の途中のコミット（`counterRequestsAllLanes`、待ち行列の上限 15）は取り消す（上限は 10 に戻す）。
+**経緯:** 最初は「全レーンを 1 行ずつ」と考えたが、全部のレーンを取ると 25 ページ（最大 9 ページに絞る案も）になる。持ち主の判断で、**取得は今までどおり予想レーン（§3.1）だけ**にし、表示を**敵ごとに 1 行**にする。手でレーンを変えたら、そのレーンの分（最大 5 ページ）を取り直す（前に取ったレーンはキャッシュから）。全レーン案の途中のコミット（`counterRequestsAllLanes`、待ち行列の上限 15）は取り消す（上限は 10 に戻す）。
 
 ### 10.1 データ
 
@@ -228,7 +230,7 @@ SUP [Leona] ⚠  Could not load ⟳
 
 ### 11.2 取得
 
-- 要求 1 件 = `(敵の id, 敵のレーン)`。裏のビュー（§3.3 のまま: 1 件ずつ、1.5 秒あける、キャッシュ 30 分、上限 10、ポーリングなし、直接の fetch なし）で `https://lolalytics.com/lol/{slug}/build/?lane={敵のレーン}` を開く。
+- 要求 1 件 = `(敵の id, 敵のレーン)`。裏のビュー（§3.3 のまま: 1 件ずつ、1.5 秒あける、キャッシュ 12 時間（M-051）、上限 10、ポーリングなし、直接の fetch なし）で `https://lolalytics.com/lol/{slug}/build/?lane={敵のレーン}` を開く。
 - 裏のビューの覗きのパターンは、counters の文書をやめ、**ビルドページの文書（main frame の Document）だけ**にする（`q-data.json` は裏のビューでは読まない）。読んだ本文は counters の解析に回す（ルーンの解析には回さない。人が開いたビューは今までどおりルーンの scope のまま）。`ALLOWED_COMMANDS` は増やさない。
 - キャッシュのキーは `敵の id|敵のレーン`。**自分のレーンを変えても取り直さない**（行の強調が動くだけ）。敵が表の別の行に移ったとき（入れ替え）だけ、新しいレーンで取り直す。
 - 最大 5 ページ（敵の数）。
@@ -292,7 +294,7 @@ SUP —          [i][i]…                       ← 対面がまだいない
 
 - 期間は `"patch" | "7d"`（`CounterPeriod`。protocol）。**設定には保存しない**。renderer の試合ごとの状態（`useCounterPicks`）。
 - `"7d"` のときだけ URL に `&patch=7` を付ける。URL の形はこの 2 つだけ（`enemyPageUrl(slug, lane, period)`。`parseEnemyPageUrl` / `normalizeEnemyPageUrl` は `patch` が無いか `7` ちょうどのときだけ受け、ほかの `patch=`・複数の `patch` は断る。結果に `period` が入る）。覗く対象（裏のビューのビルドページの文書）は変えない。
-- キャッシュと要求のキーに期間を入れる（`counterKey(敵の id, 敵のレーン, 期間)` = `id|lane|period`）。`CounterRequest` は `period`（既定 `"patch"`）を持つ。期間を切り替えたら、その期間の分（敵の数、最大 5 ページ）を取る。前の期間の結果は 30 分キャッシュ（main も renderer も）に残るので、戻すときは取り直さない。
+- キャッシュと要求のキーに期間を入れる（`counterKey(敵の id, 敵のレーン, 期間)` = `id|lane|period`）。`CounterRequest` は `period`（既定 `"patch"`）を持つ。期間を切り替えたら、その期間の分（敵の数、最大 5 ページ）を取る。前の期間の結果はキャッシュ（main も renderer も 12 時間、M-051）に残るので、戻すときは取り直さない。
 - 解析: `parseEnemyPage(text, { championId, lane, period })` が、ヘッダーの `patch` が `"7d"` なら `"7"`、`"patch"` なら `"7"` でないことを確かめる（違うページを読まないため。違えば `header-mismatch`）。
 - **自動の切り替え（純関数）**: `nextCounterPeriod({ current, manual, tables })`（core）。`manual` か `current` が `"7d"` なら `current` のまま。`current` が `"patch"` で、`tables`（読めた `Patch` の表）のどれかが `isThinTable`（全レーンの試合数の合計が `COUNTER_THIN_GAMES` = 20,000 未満）なら `"7d"`。それ以外は `"patch"`。
 - **試合ごとの状態**: 試合は自動の `Patch` で始まる。自動のとき、薄い `Patch` の表が来たら一度だけ `7d` に切り替える（7d のページを取る。**取れるまでは `Patch` の行をそのまま見せる**。敵ごとに、その期間の表が読み込み中の間だけ、もう一方の期間の表を使う。空にちらつかない）。利用者がトグルを押したら `manual` になり、その試合の間はもう自動で切り替えない。新しい試合（`ws.seenEnemies` が空でなくなった後に空に戻る。今までの「新しい試合」の検出と同じ）で、自動の `Patch` に戻る。
@@ -315,6 +317,33 @@ SUP —          [i][i]…                       ← 対面がまだいない
 - Storybook: 期間の切り替え（`7d` を押すと要求の期間が変わり、戻すと増えない）、薄いデータの自動の切り替えと案内、手動の `Patch` が続く、新しい試合で自動に戻る、行の敵のアイコンの状態（読み込み中・失敗とクリックでの取り直し）、VS の段とレーンの選択が無いこと、見出しが `Counter`、幅 240px / 300px で見出しと案内が 1 行。
 - Electron: `lolalytics-server.ts` が `patch=7` の要求に `patch: "7"` のページを返し、薄い `Patch` のページ（`counterThin`）も返す。薄い敵を足す → `&patch=7` の要求が敵の数だけ自動で続く（案内が出る）。手動で `Patch` に戻すと自動では切り替わらず、戻したり進めたりしても要求は増えない。
 
+## 13. 改訂: 試合の後は取り直さない（持ち主、2026-12-06）
+
+**要望:** 試合が終わった後に取り直すのは無駄なのでやめる（M-050）。
+
+**原因:** セクションは `IN_GAME_PHASES` と ARAM の間だけ消える。試合の後は Lobby / None に戻り（続けて Matchmaking / ReadyCheck）、また出る。`ws.rows` は新しい `matchSeq`（ChampSelect に入ったとき）まで消えないので、終わった試合の敵が残っている。試合中は `requests` が空になり、戻ると keySig が元に戻って取得の effect が走る。試合は 30 分を超えるので、期限切れと失敗した表が全部対象になり、main の 30 分のキャッシュも切れていて、最大 5 ページを開き直していた。30 分ごとの tick も同じ。
+
+### 13.1 振る舞い
+
+- `counterAutoRefresh(ws)`（core）: `ws.last == null` か `ws.last.phase === "ChampSelect"` のときだけ true。
+- true（ChampSelect）: 今までどおり。足りない・期限切れ・失敗した表を自動で取り、期限の tick も動く。
+- false（それ以外でセクションが出るフェーズ）: 持っている表はそのまま（期限切れでも失敗でも取り直さない）、tick も止める。**一度も持っていないキーだけ**取る。
+- どのフェーズでも動く: `⟳`（force）、敵ごとの取り直し、期間の切り替え（まだ持っていない期間は取る）。
+- main（🔴）は変えない。
+
+### 13.2 端ケース
+
+- 新しい試合: ChampSelect に入ると新しい `matchSeq` で `ws.rows` が空になり、敵が決まるたびに通常どおり取る。
+- ドッジ: ロビーに戻る。持っている表をそのまま出し、取り直さない。
+- 試合の途中や後にアプリを起動: `ws.last` が無い間は自動の取り直し（持っている表が無いので取るだけ）。フェーズが分かった後で、持っていないキーだけ取る。
+- 試合の後に設定を ON にした: 表を一度も持っていないので取る。
+- 期間の切り替え: 持っていない期間は取る。持っている期間は取り直さない。
+
+### 13.3 テスト
+
+- core: `counterAutoRefresh` のフェーズ別の表。ChampSelect → InProgress → Lobby で `counterRequests` が 2 件のまま、`counterPicksActive` が true、`counterAutoRefresh` が false。新しい `matchSeq` で要求が空になり true に戻る。
+- Storybook `AfterTheGame` と e2e: ChampSelect で 31 分後に取り直す（5 → 10）、試合中は出ない、試合の後は 5 行（Zed は失敗のまま）で呼び出しが増えない、Zed の取り直しで 11、`⟳` で 16。
+
 ## 実装メモ（2026-11-30）
 
 設計どおりに実装した。差異と補足:
@@ -325,7 +354,7 @@ SUP —          [i][i]…                       ← 対面がまだいない
 - **`classifyPaused`**: 第 3 引数 `scope`（`"build"` 既定 / `"counters"`）を足した。counters の scope は、メインフレームの counters の Document だけを `{ kind: "counters" }` で読み（200 以外は `status`）、ビルドページと `q-data.json` は読まない。ビルドの scope は counters の文書を読まない（どちらもテストあり）。`LolalyticsInterceptor.ensure(viewId, wc, scope)` でビューごとに scope とパターン（`COUNTERS_PATTERNS`）を決め、counters の本文は 4 つ目のコンストラクタ引数 `onCounters` に渡す。`ALLOWED_COMMANDS` は増やしていない。
 - **制限**: `parseCounterPage` の `objs` の上限は、文書が 100,000 要素（設計は 50,000）、q-data が 50,000。約 1.4MB の文書の要素数を実物で確かめていないので、文書は `LOLALYTICS_LIMITS.objs` に合わせて広くした（文字数の上限 4,000,000 / 1,000,000 は設計どおり）。
 - **間隔**: ページごとに、本文が読めた（または失敗した）後、`did-finish-load` / `did-fail-load`（または開いてから 15 秒）の 1.5 秒後に次を開く。本文が 10 秒で読めなければ `timeout`。裏のビューは、キューが空になって 30 秒後に閉じる。裏のビューは LoLalytics 以外へのナビゲーション（`will-navigate` / `will-redirect`）を止め、ポップアップは断る。`open` は固定の URL の形（`parseCounterPageUrl`）だけ読み込む。
-- **renderer**: 取得済みの表は 30 分、60 件まで持つ。失敗は、まだ有効な表を置き換えない。設定を OFF → ON にしても renderer の表は残る（main のキャッシュは OFF で捨てるので、`⟳` で開き直す）。レーンの手動の選択は、`ws.seenEnemies` が空でなくなった後に空に戻ったとき（新しい試合）に Auto に戻す。
+- **renderer**: 取得済みの表は 12 時間（M-051。当初は 30 分）、60 件まで持つ。失敗は、まだ有効な表を置き換えない。設定を OFF → ON にしても renderer の表は残る（main のキャッシュは OFF で捨てるので、`⟳` で開き直す）。レーンの手動の選択は、`ws.seenEnemies` が空でなくなった後に空に戻ったとき（新しい試合）に Auto に戻す。
 - **操作**: 行の `☆` ボタンは作らず、右クリックと、アイコンにフォーカスして `F` キーで得意ピックを切り替える（キーボードの代わり）。10 体いっぱいのレーンに足そうとすると警告を出す。`openCounterPick` は未知のチャンピオンも断る。
 - **表示**: `Auto` の選択肢は、予想できているとき `Auto (Mid)`、できていないとき `Auto`。表に敵がいればレーンが決まらなくてもセクションを出す（`Pick a lane to see counters.`）。`--fav`（金）はこの機能のために CSS の変数を足した。
 - **ログ**: 失敗だけ `[counters] failed <reason> <slug> <lane>/<vsLane>`（warn）。オン / オフは info。E2E の診断（`__lolViewer.counters.diagnostics()`）は裏のビューの有無・debugger・開いた数・キャッシュの命中数・失敗数・URL。

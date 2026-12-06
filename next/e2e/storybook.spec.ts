@@ -1760,6 +1760,39 @@ test("Counter picks: thin Patch data switches to 7d by itself with a note; a man
   await expect(section.getByTestId("cp-thin")).toBeVisible();
 });
 
+test("Counter picks: after the game nothing is asked again on its own; Refresh and an enemy's retry still ask", async ({ page }) => {
+  await page.clock.install();
+  await open(page, "components-counterpicks--after-the-game");
+  const section = page.getByRole("region", { name: "Counter", exact: true });
+  const count = () => page.evaluate(() => (window as unknown as { __cpCalls: unknown[] }).__cpCalls.length);
+  await page.clock.runFor(1000);
+  await expect.poll(count).toBe(5); // four ok, Zed failed
+  await expect(section.locator(".cp-enemy[data-status='failed']")).toHaveCount(1);
+  // Champ select keeps asking again: past 12 hours the four expired tables and Zed's failed one are asked for.
+  await page.clock.fastForward("12:01:00");
+  await expect.poll(count).toBe(10);
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
+  // In game the section is gone; time passes.
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(section).toHaveCount(0);
+  await page.clock.fastForward("12:01:00");
+  // After the game it comes back with what it held, and asks for nothing.
+  await page.getByRole("button", { name: "End game" }).click();
+  await expect(section).toBeVisible();
+  await expect(section.getByTestId("cp-row")).toHaveCount(5);
+  await expect(section.locator(".cp-enemy[data-status='failed']")).toHaveCount(1);
+  await expect(section.locator(".cp-row .cp-icon").first()).toBeVisible();
+  await page.clock.runFor(500);
+  await page.waitForTimeout(500);
+  expect(await count()).toBe(10);
+  // An enemy's retry and Refresh still ask.
+  await section.getByRole("button", { name: "Could not load counters for Zed. Click to retry." }).click();
+  await expect.poll(count).toBe(11);
+  await page.locator(".counter-picks:not([data-loading])").waitFor();
+  await section.getByRole("button", { name: "Refresh counter picks" }).click();
+  await expect.poll(count).toBe(16);
+});
+
 test("Counter picks: the thin-data note is short and never cut off at 240px and 300px, and the header stays one line", async ({ page }) => {
   for (const [id, w] of [["auto-switched-narrow", 240], ["auto-switched", 300]] as const) {
     await open(page, `components-counterpicks--${id}`);

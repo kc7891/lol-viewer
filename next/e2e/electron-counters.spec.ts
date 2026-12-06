@@ -233,7 +233,7 @@ test("setting off: no hidden view, no debugger, no section, and counters:get is 
   await tab("Viewers").click();
   await expect.poll(() => site.counterHits.filter((h) => h.startsWith("/lol/leona/build/")).length, { timeout: 25_000 }).toBe(1);
   await expect(section().locator('.cp-enemy[data-status="failed"]')).toHaveCount(0);
-  // The tables the renderer still holds (30 min) show at once.
+  // The tables the renderer still holds (12 h) show at once.
   await expect(row("top").locator(".cp-icon").first()).toBeVisible({ timeout: 25_000 });
   expect(await diag()).toMatchObject({ enabled: true, hasView: true, debugger: true });
 });
