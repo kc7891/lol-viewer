@@ -318,6 +318,12 @@ lolalytics を実際のブラウザ（Playwright）で開いた結果: `/lol/ahr
   - 言い回し: サイドバーの `Viewers` → `Tabs`（`Add tab`、`Close all tabs`、`No tabs`、`New tab`、`Tab limit reached`、ペインの `Close tab`）。上のナビの `Viewers` は変えない。`Opponent` → `Enemy laner`（LoL でよく使う言い方）、ペイン上部の敵アイコンの group `Enemy picks` → `Enemy team`、`Set X as enemy laner`。Counter の行の説明は `enemy team` / `enemy laner`。
 - 採らなかった案: 失敗した敵のアイコンでも counters ページを開く（取り直しの操作が無くなる）。
 
+## M-050 Counter picks: 試合の後は取り直さない（M-048 の改訂、2026-12-06）
+- **要望（持ち主）:** 試合が終わると取り直すのは無駄なのでやめる。
+- **原因:** セクションは `IN_GAME_PHASES` の間だけ消え、`ws.rows`（終わった試合の敵）は次の ChampSelect（新しい `matchSeq`）まで残る。試合は 30 分を超えるので、renderer の 30 分も main の 30 分も切れていて、ロビーに戻ると最大 5 ページを開き直していた。失敗した敵と、30 分ごとの tick も同じ。
+- **決定:** 自動の取り直し（期限切れ・失敗）は ChampSelect の間（`ws.last` が無いときを含む）だけ。それ以外のフェーズ（試合の後のロビー、ドッジの後など）では、持っている表を期限切れでもそのまま出し、一度も持っていないキーだけを取る。⟳・敵の取り直し・期間の切り替えは今までどおり。core の `counterAutoRefresh`。main（🔴）は変えない。設計書 §13。
+- 採らなかった案: 試合の後にセクションを消す（頼まれていない UI の変更）、キャッシュを延ばす（🔴 の変更で、それでも取る）。
+
 ---
 
 ## 未決事項

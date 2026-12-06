@@ -135,4 +135,27 @@ const NewMatch = () => {
     </Harness>
   );
 };
+/** After the game the section shows what it holds and asks for nothing on its own; ⟳ and Zed's retry still ask. */
+const AfterGame = () => {
+  const [phase, setPhase] = useState<"ChampSelect" | "InProgress" | "Lobby">("ChampSelect");
+  const ws = useMemo(() => ({ ...scene.ws, last: scene.ws.last ? { ...scene.ws.last, phase } : null }), [phase]);
+  const counters = useMemo(() => {
+    const calls: CounterRequest[] = [];
+    (window as unknown as { __cpCalls: CounterRequest[] }).__cpCalls = calls;
+    return mockCounters({ delayMs: 100, fail: [champ("Zed")], calls });
+  }, []);
+  return (
+    <Harness match={scene.match} bridgeOptions={{ counters }} height="auto" width={300}>
+      <Frame>
+        {phase !== "Lobby" && (
+          <button type="button" onClick={() => setPhase(phase === "ChampSelect" ? "InProgress" : "Lobby")}>
+            {phase === "ChampSelect" ? "Start game" : "End game"}
+          </button>
+        )}
+        <CounterPicksSection ws={ws} onOpen={() => {}} onOpenEnemy={() => {}} notify={() => {}} />
+      </Frame>
+    </Harness>
+  );
+};
+export const AfterTheGame: Story = { render: () => <AfterGame /> };
 export const NewMatchResets: Story = { render: () => <NewMatch /> };

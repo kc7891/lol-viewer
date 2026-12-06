@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { counterKey, counterPicksActive, counterRequests, laneOpponentId, nextCounterPeriod, predictedLane, rankCounterPicks, type CounterRanking, type Workspace } from "@lol-viewer/core";
+import { counterAutoRefresh, counterKey, counterPicksActive, counterRequests, laneOpponentId, nextCounterPeriod, predictedLane, rankCounterPicks, type CounterRanking, type Workspace } from "@lol-viewer/core";
 import { CounterResultSchema, LANES, type CounterPeriod, type CounterResult, type CounterTable, type CountersApi, type Lane } from "@lol-viewer/protocol";
 
 /** How long the renderer trusts a table it holds (main keeps 30 minutes too). */
@@ -60,7 +60,7 @@ const STALE_RETRY_MS = 5 * 60_000;
  * The Counter picks data (M-048, design 3.4 and 11): for the enemies in the table it asks main for one table per enemy (all
  * lanes; only the ones this hook does not hold yet), keeps the results per key (enemy + the enemy's lane, so my own lane never
  * asks again), and ranks each lane's row over every enemy's table. null when the section does not apply (no desktop bridge,
- * setting off, in game, ARAM, no enemy in the table).
+ * setting off, in game, ARAM, no enemy in the table). After champ select it asks only for tables it never held (M-050).
  */
 export function useCounterPicks(
   ws: Workspace,
@@ -93,6 +93,7 @@ export function useCounterPicks(
   }, [matchSeq]);
 
   const applicable = !!api && enabled && counterPicksActive(ws);
+  const autoRefresh = applicable && counterAutoRefresh(ws);
   const lane = applicable ? predictedLane(ws) : null;
   const requests = useMemo(() => (applicable ? counterRequests(ws, period) : []), [applicable, ws.rows, period]); // eslint-disable-line react-hooks/exhaustive-deps
   const keySig = requests.map((r) => r.key).join(",");
@@ -141,9 +142,11 @@ export function useCounterPicks(
     [api],
   );
 
-  // A table is good for RESULT_TTL_MS: wake up when the first one we use runs out, so it is asked for again (it stays shown).
+  // A table is good for RESULT_TTL_MS: in champ select, wake up when the first one we use runs out, so it is asked for again
+  // (it stays shown). After champ select nothing is asked for again on its own (M-050).
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (!autoRefresh) return;
     let first = Infinity;
     for (const r of requests) {
       const h = held.get(r.key);
@@ -152,19 +155,21 @@ export function useCounterPicks(
     if (!Number.isFinite(first)) return;
     const t = setTimeout(() => setTick((n) => n + 1), Math.max(0, first - Date.now()) + 1000);
     return () => clearTimeout(t);
-  }, [requests, held]);
+  }, [requests, held, autoRefresh]);
 
-  // Ask for what is missing (or expired, or failed) whenever the set of tables wanted changes, or a table runs out.
+  // Ask for what is missing; in champ select also what is expired or failed. Whenever the set of tables wanted changes, or a table runs out.
   useEffect(() => {
     if (requests.length === 0) return;
     const now = Date.now();
     const missing = requests.filter((r) => {
       const h = held.get(r.key);
-      return !h || !h.result.ok || now - h.at > RESULT_TTL_MS;
+      if (!h) return true;
+      if (!autoRefresh) return false; // after champ select: what is held stays (M-050)
+      return !h.result.ok || now - h.at > RESULT_TTL_MS;
     });
     fetchKeys(missing, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keySig, fetchKeys, tick]);
+  }, [keySig, fetchKeys, tick, autoRefresh]);
 
   // Automatic: a thin table of this patch switches to 7d once. The Patch rows stay until the 7d pages arrive.
   const patchTables = useMemo(

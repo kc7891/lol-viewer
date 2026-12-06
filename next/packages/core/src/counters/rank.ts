@@ -48,6 +48,15 @@ export function counterPicksActive(ws: Workspace): boolean {
   return !last.isAram && !(IN_GAME_PHASES as readonly string[]).includes(last.phase);
 }
 
+/**
+ * Whether tables already held are asked for again on their own (past their time, or failed): only in champ select (or before
+ * any client state). After champ select (the game is over, a dodge, the next queue) the rows are a past match's: what is held
+ * stays shown and only tables never held are asked for; ⟳ and an enemy's retry still ask (M-050).
+ */
+export function counterAutoRefresh(ws: Workspace): boolean {
+  return ws.last == null || ws.last.phase === "ChampSelect";
+}
+
 export type CounterRequestSpec = { enemyId: number; enemyLane: Lane; period: CounterPeriod; key: string };
 
 /** The enemies in the table (at most 5, row order), each with their row's lane, and the key of the table to ask for. */

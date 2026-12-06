@@ -63,6 +63,8 @@
 
 renderer は `(myLane, [enemyId+enemyLane]...)` が変わったとき（敵が増えた、表で敵の行を入れ替えた、自分のレーンが変わった）に、足りないキーだけを要求する（main 側のキャッシュがあるので、全部要求し直しても実害は無いが、renderer も直近の結果を key ごとに持つ）。手動の `⟳` ボタンで、そのレーンの全キーを `force: true`（main のキャッシュを無視）で取り直す。
 
+チャンピオンセレクトの後は自動で取り直さない（§13）。
+
 ### 3.5 点数とリスト（core、純粋）
 
 `rankCounterPicks({ tables, myLane, laneOpponentId, favorites, max })`:
@@ -314,6 +316,33 @@ SUP —          [i][i]…                       ← 対面がまだいない
 - desktop: キャッシュのキーに期間が入る（`&patch=7` の別ページを開く、戻すと開かない、違う期間のページは `header-mismatch`）。
 - Storybook: 期間の切り替え（`7d` を押すと要求の期間が変わり、戻すと増えない）、薄いデータの自動の切り替えと案内、手動の `Patch` が続く、新しい試合で自動に戻る、行の敵のアイコンの状態（読み込み中・失敗とクリックでの取り直し）、VS の段とレーンの選択が無いこと、見出しが `Counter`、幅 240px / 300px で見出しと案内が 1 行。
 - Electron: `lolalytics-server.ts` が `patch=7` の要求に `patch: "7"` のページを返し、薄い `Patch` のページ（`counterThin`）も返す。薄い敵を足す → `&patch=7` の要求が敵の数だけ自動で続く（案内が出る）。手動で `Patch` に戻すと自動では切り替わらず、戻したり進めたりしても要求は増えない。
+
+## 13. 改訂: 試合の後は取り直さない（持ち主、2026-12-06）
+
+**要望:** 試合が終わった後に取り直すのは無駄なのでやめる（M-050）。
+
+**原因:** セクションは `IN_GAME_PHASES` と ARAM の間だけ消える。試合の後は Lobby / None に戻り（続けて Matchmaking / ReadyCheck）、また出る。`ws.rows` は新しい `matchSeq`（ChampSelect に入ったとき）まで消えないので、終わった試合の敵が残っている。試合中は `requests` が空になり、戻ると keySig が元に戻って取得の effect が走る。試合は 30 分を超えるので、期限切れと失敗した表が全部対象になり、main の 30 分のキャッシュも切れていて、最大 5 ページを開き直していた。30 分ごとの tick も同じ。
+
+### 13.1 振る舞い
+
+- `counterAutoRefresh(ws)`（core）: `ws.last == null` か `ws.last.phase === "ChampSelect"` のときだけ true。
+- true（ChampSelect）: 今までどおり。足りない・期限切れ・失敗した表を自動で取り、期限の tick も動く。
+- false（それ以外でセクションが出るフェーズ）: 持っている表はそのまま（期限切れでも失敗でも取り直さない）、tick も止める。**一度も持っていないキーだけ**取る。
+- どのフェーズでも動く: `⟳`（force）、敵ごとの取り直し、期間の切り替え（まだ持っていない期間は取る）。
+- main（🔴）は変えない。
+
+### 13.2 端ケース
+
+- 新しい試合: ChampSelect に入ると新しい `matchSeq` で `ws.rows` が空になり、敵が決まるたびに通常どおり取る。
+- ドッジ: ロビーに戻る。持っている表をそのまま出し、取り直さない。
+- 試合の途中や後にアプリを起動: `ws.last` が無い間は自動の取り直し（持っている表が無いので取るだけ）。フェーズが分かった後で、持っていないキーだけ取る。
+- 試合の後に設定を ON にした: 表を一度も持っていないので取る。
+- 期間の切り替え: 持っていない期間は取る。持っている期間は取り直さない。
+
+### 13.3 テスト
+
+- core: `counterAutoRefresh` のフェーズ別の表。ChampSelect → InProgress → Lobby で `counterRequests` が 2 件のまま、`counterPicksActive` が true、`counterAutoRefresh` が false。新しい `matchSeq` で要求が空になり true に戻る。
+- Storybook `AfterTheGame` と e2e: ChampSelect で 31 分後に取り直す（5 → 10）、試合中は出ない、試合の後は 5 行（Zed は失敗のまま）で呼び出しが増えない、Zed の取り直しで 11、`⟳` で 16。
 
 ## 実装メモ（2026-11-30）
 
